@@ -74,6 +74,18 @@ the first build, a chart of Annapolis is there too:
 sh scripts/try-on-a-mac.sh mac $(find zig-pkg -name US5MD1MC.000 | head -1)
 ```
 
+The same line starts Lookout again later, after a short build. For an app to put into the
+folder Applications, make the package. It needs a Mac with Apple silicon. It takes the
+Zig that the script above got, or the one on your `PATH`, and it writes
+`LookoutMarine-1.0.0-mine-macos-arm64.dmg`:
+
+```sh
+sh scripts/package-mac.sh 1.0.0-mine
+```
+
+An app that you build runs on your own Mac only. Apple has not checked it, so another Mac
+does not open it.
+
 ## Building for an iPhone or an iPad
 
 You need a Mac with Xcode and its iOS platform.
@@ -141,6 +153,19 @@ signed list. Give the build of the core all of this:
 Nothing else can change the address or the key: no setting, no plugin, and no file on the
 device. An app with a test key says so on the page **Charts**, and it does not start as a
 release. `ztk/test/core/store.sh` tests a store on your computer.
+
+## Building with your own tile57 or charttable
+
+Lookout always takes the commits that `build.zig.zon` names, also when a folder `tile57`
+or `charttable` lies beside it. To try a change of your own in one of them, name its
+folder:
+
+```sh
+zig build lib plugins -Doptimize=fast --fork=../tile57
+```
+
+The build prints the folder and its commit. After a change that draws a symbol in another
+way, delete Lookout's folder for symbols in the cache, as it keeps the old ones.
 
 ## Running the tests
 

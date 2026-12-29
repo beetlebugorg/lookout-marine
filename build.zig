@@ -1,23 +1,25 @@
 const std = @import("std");
 
-// tile57 (the chart engine) is a zig package dependency — see build.zig.zon.
-// A sibling checkout at ../tile57 wins (dev setups: engine edits rebuild
-// live); otherwise the pinned git dependency is fetched automatically. Either
-// way libtile57.a is built from source inside THIS build, and installed —
-// together with tile57.h and lookout.h — into the install prefix, so the
-// Xcode targets consume everything from zig-out*/ with no tile57 checkout,
-// TILE57_DIR, or manual pre-build.
+// tile57, the chart engine, and charttable, which draws the chart, are packages of
+// Zig: build.zig.zon names the commit of each. This build makes libtile57.a from
+// source, and installs it with tile57.h and lookout.h, so the app and Xcode take all
+// from zig-out. A folder beside this one counts only when a person names it, as in
+// `zig build --fork=../tile57`.
 
 /// The path of a file or directory below the build root.
 fn pathFromRoot(b: *std.Build, rel: []const u8) []const u8 {
     return b.root.joinString(b.allocator, rel) catch @panic("OOM");
 }
 
-/// True when a sibling checkout of `name` exists next to this repo.
-fn haveLocalDep(b: *std.Build, comptime name: []const u8) bool {
-    const probe = pathFromRoot(b, "../" ++ name ++ "/build.zig");
-    std.Io.Dir.cwd().access(b.graph.io, probe, .{}) catch return false;
-    return true;
+/// The folder of `dep` when `--fork` named one, and not the package with its hash.
+/// The build prints which folder it takes, and its commit.
+fn forkOf(b: *std.Build, dep: *std.Build.Dependency, name: []const u8) ?[]const u8 {
+    const root = dep.builder.root.joinString(b.allocator, "") catch @panic("OOM");
+    if (std.mem.indexOf(u8, root, dep.builder.pkg_hash) != null) return null;
+    var code: u8 = 0;
+    const commit = b.runAllowFail(&.{ "git", "-C", root, "log", "-1", "--format=%h of %cs" }, &code, .ignore) catch "no commit";
+    std.debug.print("{s} is from {s}, {s}\n", .{ name, root, std.mem.trim(u8, commit, " \r\n") });
+    return root;
 }
 
 fn haveFile(b: *std.Build, rel: []const u8) bool {
@@ -279,10 +281,7 @@ pub fn build(b: *std.Build) void {
     const sysroot_opt = b.option([]const u8, "sysroot", "SDK root for an Xcode cross build, beside --sysroot");
 
     const dep_args = .{ .target = target, .optimize = optimize, .@"android-ndk" = android_ndk, .@"android-api" = android_api, .sysroot = sysroot_opt };
-    const tile57_dep = (if (haveLocalDep(b, "tile57"))
-        b.lazyDependency("tile57_local", dep_args)
-    else
-        b.lazyDependency("tile57", dep_args)) orelse
+    const tile57_dep = b.lazyDependency("tile57", dep_args) orelse
         return; // fetch scheduled; the runner downloads it and re-runs build()
 
     // The engine archive rides a named lazy path, not dep.artifact() — tile57's
@@ -294,8 +293,9 @@ pub fn build(b: *std.Build) void {
     const tile57_lib = tile57_dep.builder.named_lazy_paths.get("libtile57_a") orelse return;
     const tile57_inc = tile57_dep.path("include");
     // Each commit of the engine has the version 0.0.0-dev. Its hash tells them
-    // apart. A checkout beside this one has its path there.
-    build_opts.addOption([]const u8, "engine", tile57_dep.builder.pkg_hash);
+    // apart. A folder that `--fork` names has the hash of the package that it stands
+    // for, and its code can be any, so it has a dot there.
+    build_opts.addOption([]const u8, "engine", if (forkOf(b, tile57_dep, "tile57") == null) tile57_dep.builder.pkg_hash else ".");
 
     // System image codecs, handed to charttable.
     //
@@ -315,8 +315,7 @@ pub fn build(b: *std.Build) void {
     const use_libpng = b.option(bool, "libpng", "Decode PNG with libpng") orelse true;
 
     // The renderer, as a Zig module: `@import("charttable")`. It carries its
-    // own Metal shim and frameworks, so nothing here declares them. Same
-    // local-or-pinned selection as tile57 above.
+    // own Metal shim and frameworks, so nothing here declares them.
     const charttable_args = .{
         .target = target,
         .optimize = optimize,
@@ -325,18 +324,14 @@ pub fn build(b: *std.Build) void {
         // charttable finds the headers of the NDK through its sysroot.
         .sysroot = if (sysroot_opt == null and is_android and android_ndk != null) ndkSysroot(b, android_ndk.?) else sysroot_opt,
     };
-    const charttable_dep = (if (haveLocalDep(b, "charttable"))
-        b.lazyDependency("charttable_local", charttable_args)
-    else
-        b.lazyDependency("charttable", charttable_args)) orelse
+    const charttable_dep = b.lazyDependency("charttable", charttable_args) orelse
         return; // fetch scheduled; the runner downloads it and re-runs build()
+    _ = forkOf(b, charttable_dep, "charttable");
     const charttable_mod = charttable_dep.module("charttable");
     // The Vulkan headers charttable's backend imports. Its published package
-    // omits its own vendor/ directory, so a build that fetches charttable
-    // instead of using a sibling checkout has no vulkan/vulkan.h unless the
-    // machine has one installed. vendor/vulkan/include here holds the same
-    // headers, so a fresh clone builds with no other checkout and no Vulkan
-    // SDK. Linux alone needs them: Apple builds Metal, Windows builds D3D12,
+    // omits its own vendor/ directory, so without the next line there is no
+    // vulkan/vulkan.h unless the machine has one installed. vendor/vulkan/include
+    // here holds the same headers, so a fresh clone builds with no Vulkan SDK. Linux alone needs them: Apple builds Metal, Windows builds D3D12,
     // and Android finds the headers in the NDK sysroot.
     const on_android = target.result.abi == .android or target.result.abi == .androideabi;
     if (is_linux and !on_android)
@@ -351,11 +346,7 @@ pub fn build(b: *std.Build) void {
     // their cross compile, that flag reaches every compile in the invocation,
     // and a host tool built under a phone's SDK has no libc to link against.
     const basemap_step = b.step("basemap", "Bake vendor/gshhg/coastline.geojson.gz into basemap.pmtiles");
-    if (if (haveLocalDep(b, "tile57"))
-        b.lazyDependency("tile57_local", .{ .target = b.graph.host, .optimize = .fast })
-    else
-        b.lazyDependency("tile57", .{ .target = b.graph.host, .optimize = .fast })) |host_t57|
-    {
+    if (b.lazyDependency("tile57", .{ .target = b.graph.host, .optimize = .fast })) |host_t57| {
         const bake_mod = b.createModule(.{
             .root_source_file = b.path("tools/basemap.zig"),
             .target = b.graph.host,
