@@ -856,10 +856,15 @@ proc page::Wrap {} {
     if {![shown] || ![winfo exists .page.view.rows]} return
     set all [winfo width .page.view]
     if {$all < 100} return
+    # Beside a map the foot stands below the map, and has at most the width of it. With
+    # the width of the rows, the two sides took width from each other for ever.
+    set rest $all
+    set low [expr {[Split] && [winfo exists .page.beside] ? [winfo width .page] * 49 / 100 : $all}]
     set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66) - ([winfo manager .page.top.sign] eq "" ? 0 : [winfo reqwidth .page.top.sign] + 14)}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {
+        set all [expr {[string match .page.foot.* $w] ? $low : $rest}]
         if {[winfo exists $w.c.b0]} { Choices $w $all } elseif {[winfo exists $w.b0]} { Buttons $w $all } elseif {[winfo exists $w.c.now]} {
             Under $w [expr {$all - 48 - [winfo reqwidth $w.c] < 75}]
             grid columnconfigure $w.c 1 -weight 1
