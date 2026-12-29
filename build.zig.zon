@@ -4,26 +4,21 @@
     .minimum_zig_version = "0.17.0",
     .fingerprint = 0x40d25cc1551ceccf,
     .dependencies = .{
-        // The tile57 chart engine, built from source inside this build. Both
-        // entries are lazy and build.zig picks exactly one: `tile57_local`
-        // when a sibling checkout exists at ../tile57 (dev setups — your
-        // engine edits rebuild live), otherwise the pinned `tile57` git
-        // dependency is fetched automatically, so a fresh clone of this repo
-        // alone builds. Bump the commit + hash here to move the pin.
+        // The tile57 chart engine, built from source inside this build. A new commit
+        // needs its hash too. A folder beside this one never counts by itself, as an
+        // old one would stop the build: name it with `zig build --fork=../tile57`.
         .tile57 = .{
             .url = "git+https://github.com/beetlebugorg/tile57#5c2a8f183f2946bdc393122f22097857b93d7429",
             .hash = "tile57-0.0.0-dev-SAveCFYtlwH4e_cEhelzfaalzi9zRccjWllub_dbzwad",
             .lazy = true,
         },
-        .tile57_local = .{ .path = "../tile57", .lazy = true },
         // charttable draws the chart: it holds the style, the tile sources, the
-        // tessellators and the GPU. Same local-or-pinned pair as tile57.
+        // tessellators and the GPU.
         .charttable = .{
             .url = "git+https://github.com/beetlebugorg/charttable?ref=main#7db1076e6363ffb4414b0d63faed47ea568a85f5",
             .hash = "charttable-0.0.0-dev-3P4mHuCgNwDEHgtHTwJLWZVh9toglcBX9v8FwL0zh1-J",
             .lazy = true,
         },
-        .charttable_local = .{ .path = "../charttable", .lazy = true },
         // The WebAssembly engine that runs the plugins: the module `wasm`.
         .ztcl = .{
             .url = "git+https://github.com/beetlebugorg/ztcl#bead8ac8da7e6d847247f868f1cabd7ecfe7c3e9",
