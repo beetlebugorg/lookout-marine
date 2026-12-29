@@ -77,7 +77,7 @@ test setup.terms-1 {nothing loads before a person agrees} -body {
     waters phone
     drive::click "Mid-Atlantic on the map"
     drive::click "Download"
-    set out [list [page::at] [drive::sees "No promise"]]
+    set out [list [page::at] [drive::sees "Many depths are old"]]
     drive::click "No, go back"
     lappend out [page::at] [core::calls {noaa apply *}] [on d5]
     drive::click "Download"
