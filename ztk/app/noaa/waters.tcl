@@ -359,7 +359,7 @@ proc noaa::AgainFor {ok answer} {
 proc noaa::Terms {} {
     page::say "The charts are free, and they come with three rules."
     page::state "Keep them new" "NOAA has new editions each week. You are the one who must have the newest." "" none
-    page::state "No promise" "NOAA gives no warranty, and is not liable for what happens with them." "" none
+    page::state "Many depths are old" "Much of the depth information comes from surveys made before 1940." "" none
     page::state "The full text counts" "This page is only a summary." "" none
     page::buttons {{"Read the full agreement" noaa::Read}}
     page::foot
