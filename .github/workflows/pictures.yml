@@ -3,8 +3,14 @@
 # `pictures` of this repository. docs/pictures.tsv names the set that the
 # guide uses; this job writes a new list, and a person commits it.
 #
-# Only `publish` may write, and only to that release. It adds a file and never
-# replaces one, so a list in git always finds its set unchanged.
+# A push to ztk/ on main only makes the set, and keeps it for seven days at
+# the run: a red run says that the app makes its pictures no more. It starts
+# once docs/pictures.tsv is in git. Only a start by hand publishes, so a person
+# looks at the pictures before they are online.
+#
+# Only `publish` has `contents: write`, which reaches the code and each release.
+# By what it runs, it writes only to the release `pictures`: it adds a file and
+# never replaces one, so a list in git always finds its set unchanged.
 name: Pictures
 
 on:
@@ -29,8 +35,31 @@ env:
   ZIG_VERSION: "0.17.0"
 
 jobs:
+  # A push stops here while there is no list in git.
+  plan:
+    name: Is there a list
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.list.outputs.go }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/pictures.tsv
+          sparse-checkout-cone-mode: false
+      - id: list
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] || [ -f docs/pictures.tsv ]; then echo go=true; else echo go=false; fi >> "$GITHUB_OUTPUT"
+
   take:
     name: Take the pictures
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -105,7 +134,7 @@ jobs:
   publish:
     name: Add the set to the release
     needs: take
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

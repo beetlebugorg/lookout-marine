@@ -49,8 +49,8 @@ sh docs/pictures.sh fetch
 
 A file whose sha256 is not the one of the list stops the fetch, and the folder stays as it was.
 
-The job "Pictures" (`.github/workflows/pictures.yml`) makes a new set with the real app and no window (`ztk/design/guide.sh`). It starts by hand, and at each change of `ztk/` on main. Each PNG becomes `NAME.webp` for the site and `NAME.jpg` for the book, each at most 200 KB. The job adds the set to the release, and never replaces a file there. Its summary shows the new list: look at the pictures, then commit the list. The charts of the pictures are a fixed set of the charts of Maryland of NOAA in the same release, also named in the list; for new charts, start the job by hand with `charts` set to `noaa`.
+The job "Pictures" (`.github/workflows/pictures.yml`) makes a new set with the real app and no window (`ztk/design/guide.sh`). At each change of `ztk/` on main it makes a set and keeps it at the run for seven days: a red run says that the app makes its pictures no more. Only a start by hand adds the set to the release. Each PNG becomes `NAME.webp` for the site and `NAME.jpg` for the book, each at most 200 KB. The job never replaces a file of the release. Its summary shows the new list: look at the pictures, then commit the list. The charts of the pictures are a fixed set of the charts of Maryland of NOAA in the same release, also named in the list; for new charts, start the job by hand with `charts` set to `noaa`.
 
-The owner makes the release once, as a pre-release with the tag `pictures` and this text: "The pictures of the guide of Lookout, for the build of the website. Nobody needs to download them."
+The owner makes the release once, as a pre-release with the tag `pictures` and this text: "The pictures of the guide of Lookout for the build of the website, and the NOAA charts they were made with, which are never for navigation. Nobody needs to download them."
 
 CI builds this site and deploys it to GitHub Pages. See `.github/workflows/docs.yml`.

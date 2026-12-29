@@ -46,7 +46,7 @@ get() {
   cache=${XDG_CACHE_HOME:-$HOME/.cache}/lookout-pictures
   mkdir -p "$cache"
   if [ ! -f "$cache/$name" ] || [ "$(sum "$cache/$name")" != "$want" ]; then
-    curl -fsSL --retry 3 -o "$cache/$name.part" "$base/$name" || die "no $name at $base"
+    curl -fsSL --proto-redir =https --retry 3 -o "$cache/$name.part" "$base/$name" || die "no $name at $base"
     got=$(sum "$cache/$name.part")
     [ "$got" = "$want" ] || { rm -f "$cache/$name.part"; die "$name has the sha256 $got, and the list says $want"; }
     mv "$cache/$name.part" "$cache/$name"
@@ -93,7 +93,7 @@ noaa_() {
   [ $# = 1 ] || die "name the folder: sh docs/pictures.sh noaa DIR"
   mkdir -p "$1"
   out=$1/cells-maryland-$(date -u +%Y-%m-%d).zip
-  curl -fsSL --retry 3 -o "$out" "$noaa" || die "NOAA does not give $noaa"
+  curl -fsSL --proto =https --proto-redir =https --retry 3 -o "$out" "$noaa" || die "NOAA does not give $noaa"
   unzip -l "$out" | grep -q 'ENC_ROOT/' || die "$noaa has no ENC_ROOT"
   printf 'cells\t%s\t%s\n' "$(basename "$out")" "$(sum "$out")"
 }
