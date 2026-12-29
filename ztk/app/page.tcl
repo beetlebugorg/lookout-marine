@@ -493,22 +493,33 @@ proc page::Named {kind name sub} {
 proc page::Form {w} {
     variable value
     set below $value($w,below)
-    set control [lindex [grid slaves $w -column 1] 0]
+    # The thin line below the row lies in this column too.
+    set control [lindex [lsearch -all -inline -not -exact [grid slaves $w -column 1] $w.rule] 0]
+    # An arrow over a long line is as low as the name: the whole row takes the press.
+    # With larger text (2) it is higher than its room there, and stays above the line.
+    set arrow [expr {$below < 2 && $control ne "" && "to" in [ztk::class $control]}]
     if {[$w.sub cget -text] eq ""} {
         grid $w.name -row 0 -column 0 -rowspan [expr {[info exists value($w,under)] ? 3 : 4}] -sticky w -padx {20 8}
         grid remove $w.sub
     } elseif {$below} {
-        grid $w.name -row 0 -column 0 -rowspan 2 -sticky w -padx {20 8}
+        grid $w.name -row 0 -column 0 -rowspan 2 -sticky [expr {$arrow ? "sw" : "w"}] -padx {20 8}
         grid $w.sub -row 2 -column 0 -columnspan 2 -sticky nw -padx 20
     } else {
         grid $w.name -row 1 -column 0 -rowspan 1 -sticky sw -padx {20 8}
         grid $w.sub -row 2 -column 0 -columnspan 1 -sticky nw -padx {20 8}
     }
-    if {$control ne ""} { grid configure $control -rowspan [expr {$below ? 2 : 4}] -pady [Pad $control $below] }
+    if {$control ne ""} { ztk::class $control [expr {$below && $arrow ? "add" : "remove"}] low }
+    # Its picture is higher than the name, and its foot lies over the end of the line.
+    if {$control ne ""} { grid configure $control -rowspan [expr {!$below ? 4 : $arrow ? 3 : 2}] -sticky [expr {$below && $arrow ? "ne" : "e"}] -pady [Pad $control $below] }
 }
 
 # A box with a border stays away from the lines above and below it.
-proc page::Pad {control below} { expr {"box" in [ztk::class $control] ? ($below ? {5 2} : 5) : ($below ? {4 0} : 0)} }
+proc page::Pad {control below} {
+    set class [ztk::class $control]
+    if {"box" in $class} { return [expr {$below ? {5 2} : 5}] }
+    if {!$below} { return 0 }
+    expr {"low" in $class ? {5 0} : {4 0}}
+}
 
 proc page::Control {w control} { grid $control -row 0 -column 1 -columnspan 1 -rowspan 4 -sticky e -padx {0 20} -pady [Pad $control 0] }
 
@@ -904,7 +915,7 @@ proc page::Wrap {} {
         set wrap [list $w.name $room $w.sub $room $w.text $room]
         if {[winfo exists $w.rule] && ![winfo exists $w.picture]} {
             set below [expr {[winfo exists $w.parts] ? 0 : [font measure [letters 14] [$w.sub cget -text]] > $room}]
-            if {$below} { dict set wrap $w.sub [expr {$all - 40}] }
+            if {$below} { dict set wrap $w.sub [expr {$all - 40}]; if {[letters::larger]} { set below 2 } }
             if {$below != $value($w,below)} { set value($w,below) $below; Form $w }
         }
         dict for {l room} $wrap {

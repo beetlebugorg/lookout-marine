@@ -48,6 +48,7 @@ proc letters::scale {} {
 }
 
 proc letters::huge {} { variable now; expr {$now > 1.5} }
+proc letters::larger {} { variable now; expr {$now > 1.1} }
 
 proc letters::whole {w room size {weight bold} {between " \n\t"}} {
     variable now

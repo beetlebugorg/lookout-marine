@@ -220,6 +220,7 @@ Label.badtext, Button.to.badtext { color: var(--badtext); }
 Frame.box { background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 Button.choice { min-height: 46px; min-width: 76px; }
 Button.to { min-height: 48px; min-width: 48px; font-weight: 400; color: var(--soft); }
+Button.to.low { min-height: 28px; }
 Button.chosen { color: var(--go); }
 Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; }
 Button.section { min-height: 48px; min-width: 176px; padding: 0 14px; }

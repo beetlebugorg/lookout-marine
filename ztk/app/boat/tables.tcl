@@ -27,7 +27,7 @@ namespace eval table {
     # The words of a sailor for the short ones of a plugin: the button that
     # sorts, and the text with the value
     variable words {
-        Ship {Name "%s"} Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "at %s"} SOG {Speed "%s"}
+        Ship {Name "%s"} Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "bearing %s"} SOG {Speed "%s"}
         CPA {Passes "passes at %s"} TCPA {Time "in %s"}
     }
     # Why a ship passes at no distance, by the words of the plugin (plugins/ais/cpa.zig)
@@ -243,7 +243,8 @@ proc table::Row {columns row} {
     # Two ships with one name have their numbers here. The page of a ship always has it.
     if {$number ne "" && $alike > 1} { lappend parts $number }
     if {$pass ne ""} { set parts [expr {$sort in {cpa tcpa} ? [linsert $parts 0 $pass] : [linsert $parts end $pass]}] }
-    set line [join $parts ", "]
+    # A line breaks between two parts, and never between a number and its unit.
+    set line [string map [list ", " ", " " " \u00a0] [join $parts ", "]]
     set line [string toupper [string index $line 0]][string range $line 1 end]
     if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] }
     set at [dict get $row at]

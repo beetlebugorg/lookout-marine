@@ -2888,14 +2888,17 @@ set ::ships {
     {id 3 at {} cells {"BAY PILOT" 899000003 "" "" 10.3 1852 4500 ahead ""}}
 }
 
+# The line of a ship breaks only after a comma.
+proc of_ship {line} { string map [list ", " ", " " " \u00a0] $line }
+
 test ais.target-list-1 {each vessel with what is known, and nothing for what is not} -body {
     screen_on phone table $::ships
     table::open
     drive::Settle
     after 50 {set ::go 1}; vwait ::go
     drive::Settle
-    list [drive::sees "Passes at 93 m, in 4 min, 0.92 nm away, at 045°, 8.0 kn"] \
-        [drive::sees "Moves away, at 270°, 0.0 kn"] [dict get [ztk::accessible [drive::find "Ship 899000002" -role button]] -description] [drive::sees "Passes at 1.00 nm, in 1 h 15 min, 20.0 kn"] \
+    list [drive::sees [of_ship "Passes at 93 m, in 4 min, 0.92 nm away, bearing 045°, 8.0 kn"]] \
+        [drive::sees [of_ship "Moves away, bearing 270°, 0.0 kn"]] [dict get [ztk::accessible [drive::find "Ship 899000002" -role button]] -description] [drive::sees [of_ship "Passes at 1.00 nm, in 1 h 15 min, 20.0 kn"]] \
         [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 899000002"] $::core::open
 } -result {1 1 {2.00 nm} 1 Alarm 1 1}
 
@@ -2908,9 +2911,9 @@ test ais.pass-1 {a ship under way with no course never moves away, and stands ab
         table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
         if {$sort eq "Time"} { drive::click Time; drive::Settle }
         set rows [lsearch -all -inline -regexp [drive::names] {^(AWAY|SAME|Buoy|UNKNOWN)$}]
-        lappend out $rows [drive::sees "Pass not known, at 045°, 7.8 kn"] [drive::sees "Moves away, at 045°, 7.8 kn"] [drive::sees "Keeps its distance, at 045°, 7.8 kn"] [drive::sees "At 045°"]
+        lappend out $rows [drive::sees [of_ship "Pass not known, bearing 045°, 7.8 kn"]] [drive::sees [of_ship "Moves away, bearing 045°, 7.8 kn"]] [drive::sees [of_ship "Keeps its distance, bearing 045°, 7.8 kn"]] [drive::sees [of_ship "Bearing 045°"]]
         drive::click Distance; drive::Settle
-        lappend out [drive::sees "At 045°, 7.8 kn, pass not known"]
+        lappend out [drive::sees [of_ship "Bearing 045°, 7.8 kn, pass not known"]]
         page::close
     }
     join [lsort -unique $out] /
@@ -2919,8 +2922,25 @@ test ais.pass-1 {a ship under way with no course never moves away, and stands ab
 test ais.pass-2 {two ships with one name have their numbers} -body {
     screen_on phone table {{id 1 at {} cells {ANNE 899000001 900 45 4 "" "" away ""}} {id 2 at {} cells {ANNE 899000002 900 45 4 "" "" away ""}} {id 3 at {} cells {BAY 899000003 900 45 4 "" "" away ""}}}
     table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
-    list [drive::sees "Moves away, at 045°, 7.8 kn, MMSI 899000001"] [drive::sees "Moves away, at 045°, 7.8 kn, MMSI 899000002"] [drive::sees "Moves away, at 045°, 7.8 kn"]
+    list [drive::sees [of_ship "Moves away, bearing 045°, 7.8 kn, MMSI 899000001"]] [drive::sees [of_ship "Moves away, bearing 045°, 7.8 kn, MMSI 899000002"]] [drive::sees [of_ship "Moves away, bearing 045°, 7.8 kn"]]
 } -result {1 1 1}
+
+test ais.line-1 {the name of each ship stands close above its line, and a thin line ends the row} -body {
+    screen_on phone table {
+        {id 1 at {-76.45 38.99} cells {"BALTIMORE EXPRESS" 899000001 1703.8 45.2 4.1 92.6 250 ahead alarm}}
+        {id 2 at {-76.45 38.99} cells {SHORT 899000002 900 45 "" "" "" away ""}}
+    }
+    table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
+    set out {}
+    foreach name {"BALTIMORE EXPRESS" SHORT} {
+        set c [drive::find $name -role button]
+        set w [winfo parent $c]
+        lappend out [expr {[winfo rooty $w.sub] - [winfo rooty $w.name] - [winfo height $w.name]}]
+    }
+    # The thin line below the first row is as wide as the row without its edges.
+    set w [winfo parent [drive::find "BALTIMORE EXPRESS" -role button]]
+    list {*}$out [expr {[winfo width $w] - [winfo width $w.rule]}]
+} -result {0 0 40}
 
 test ais.target-list-2 {a second press on a choice turns the order, and the plugin stops when the page goes} -body {
     screen_on computer table $::ships
