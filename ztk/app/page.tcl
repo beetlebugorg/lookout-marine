@@ -212,7 +212,8 @@ proc page::Make {} {
     ztk::accessible .page.top.close -name Close
     frame .page.side
     frame .page.line -width 1
-    ztk::class .page.side add clear
+    # In a low window the list is longer than the panel, so it scrolls too.
+    ztk::class .page.side add view
     ztk::class .page.line add rule
     # The part that scrolls
     frame .page.view
@@ -344,7 +345,7 @@ proc page::Side {} {
     if {[winfo exists .page.beside]} { grid .page.beside -row 1 -column 0 -sticky nsew }
     grid .page.view -rowspan [expr {[winfo exists .page.beside] ? 2 : 1}]
     if {![Beside]} { grid remove .page.side .page.line; return }
-    grid .page.side -row 1 -column 0 -sticky n -padx {12 0}
+    grid .page.side -row 1 -column 0 -sticky ns -padx {12 0}
     grid .page.line -row 1 -column 1 -sticky ns -padx {12 0} -pady {0 16}
     set n 0
     foreach name [dict keys $sections] {

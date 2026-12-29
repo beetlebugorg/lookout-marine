@@ -14,6 +14,8 @@ namespace eval app {
     variable finger 0
 }
 bind all <<TouchBegan>> {+app::Finger}
+# No picture of the app scrolls by itself. Without these the wheel over a small picture belongs to its page.
+foreach event {<MouseWheel> <Shift-MouseWheel> <TouchpadScroll>} { bind Canvas $event {} }
 
 # On Linux ztk draws the keyboard for a finger. The other systems have their own.
 # A phone says x11 as its windowing system too, so the question is for the OS.
