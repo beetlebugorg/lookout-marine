@@ -29,6 +29,7 @@ pub const run = command.area("noaa", .{
     .give = give,
     .refresh = refresh,
     .cost = cost,
+    .origin = origin,
     .apply = apply,
     .update = update,
     .check = check,
@@ -355,6 +356,19 @@ fn cost(c: Call) Result {
     return .empty;
 }
 
+/// A dict for each path of `library charts`, for the few that a page shows. `from` is
+/// `list` for a chart that was on the signed list, `app` for another one that the app
+/// loaded, and `person` for one that a person added. Empty for a path with no chart.
+fn origin(c: Call) Result {
+    try c.count(3, 3, "paths -command cmd");
+    const a = c.it.alloc();
+    const words = try c.it.list(c.args[0]);
+    const paths = try a.alloc([:0]const u8, words.len);
+    for (words, paths) |w, *p| p.* = try a.dupeSentinel(u8, try c.it.str(w), 0);
+    try command.app.chart.ask((try c.options(1, Command)).command, originJob, paths);
+    return .empty;
+}
+
 fn apply(c: Call) Result {
     try c.count(1, 3, "ids ?-again bool?");
     const o = try c.options(1, struct { again: bool = false });
@@ -503,6 +517,26 @@ fn seen(ch: *Chart, h: *core.Handle, v: core.View) core.NoaaBox {
 fn stopJob(ch: *Chart, _: void) void {
     if (ch.noaa.n.load(.acquire)) |n| ch.noaa.api.cancel(n);
     ch.noaa.publish(ch);
+}
+
+fn originJob(ch: *Chart, a: Allocator, paths: [][:0]const u8) chart.Failure!Data {
+    const x = &ch.noaa;
+    const n = x.n.load(.acquire) orelse return ch.fail("the app has no folder for its charts");
+    const out = try a.alloc(Data, paths.len);
+    for (paths, out) |p, *d| {
+        var o: core.NoaaOrigin = .{};
+        d.* = .{ .dict = &.{} };
+        if (x.api.origin_of(n, p, &o) == 0) continue;
+        d.* = .{ .dict = try a.dupe(Data.Field, &.{
+            .{ "name", .{ .text = try a.dupe(u8, std.mem.sliceTo(&o.name, 0)) } },
+            .{ "edition", .{ .int = o.edition } },
+            .{ "update", .{ .int = o.update } },
+            .{ "from", .{ .text = if (o.checked != 0) "list" else if (o.managed != 0) "app" else "person" } },
+            .{ "at", .{ .int = o.checked_at } },
+            .{ "hash", .{ .text = if (o.checked == 0) "" else try std.fmt.allocPrint(a, "{x}", .{&o.hash}) } },
+        }) };
+    }
+    return .{ .list = out };
 }
 
 fn costJob(ch: *Chart, a: Allocator, picked: [:0]const u8) chart.Failure!Data {
