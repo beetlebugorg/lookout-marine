@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/work hud/what hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/work hud/what hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -274,7 +274,7 @@ proc core::screen {} {
             state {
                 set waters {}
                 foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000} : {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0}}] }
-                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 waters $waters] $::core::noaa]
+                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 from noaa seen 0 updatesize 0 behind 0 waters $waters] $::core::noaa]
             }
             looks { dict set ::core::noaa looks [lindex $args 0]; event generate . <<LookoutNoaa>> -when tail }
             regions {

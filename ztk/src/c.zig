@@ -741,6 +741,8 @@ pub const NoaaApi = struct {
     apply: *const fn (*Noaa, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) u32,
     gives_back: *const fn (*Noaa, [*:0]const u8, ?[*]Text, usize) callconv(.c) usize,
     outdated: *const fn (*Noaa) callconv(.c) u32,
+    update_size: *const fn (*Noaa) callconv(.c) u64,
+    behind: *const fn (*Noaa) callconv(.c) u32,
     withdrawn: *const fn (*Noaa) callconv(.c) u32,
     update: *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
     @"resume": *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
@@ -768,6 +770,8 @@ pub const noaa: NoaaApi = .{
     .apply = lookout_noaa_apply,
     .gives_back = lookout_noaa_gives_back,
     .outdated = lookout_noaa_outdated,
+    .update_size = lookout_noaa_update_size,
+    .behind = lookout_noaa_behind,
     .withdrawn = lookout_noaa_withdrawn,
     .update = lookout_noaa_update,
     .@"resume" = lookout_noaa_resume,
@@ -986,6 +990,8 @@ extern fn lookout_noaa_region_state(a0: *Noaa, a1: [*:0]const u8, a2: *NoaaHeld)
 extern fn lookout_noaa_apply(a0: *Noaa, a1: [*:0]const u8, a2: [*:0]const u8, a3: c_int) u32;
 extern fn lookout_noaa_gives_back(a0: *Noaa, a1: [*:0]const u8, a2: ?[*]Text, a3: usize) usize;
 extern fn lookout_noaa_outdated(a0: *Noaa) u32;
+extern fn lookout_noaa_update_size(a0: *Noaa) u64;
+extern fn lookout_noaa_behind(a0: *Noaa) u32;
 extern fn lookout_noaa_withdrawn(a0: *Noaa) u32;
 extern fn lookout_noaa_update(a0: *Noaa, a1: [*:0]const u8) void;
 extern fn lookout_noaa_resume(a0: *Noaa, a1: [*:0]const u8) void;

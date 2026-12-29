@@ -56,6 +56,8 @@ const Service = struct {
         .apply = apply,
         .gives_back = givesBack,
         .outdated = outdated,
+        .update_size = updateSize,
+        .behind = behind,
         .withdrawn = withdrawn,
         .update = update,
         .@"resume" = goOn,
@@ -144,6 +146,12 @@ const Service = struct {
     }
     fn givesBack(_: *c.Noaa, _: [*:0]const u8, out: ?[*]c.Text, _: usize) callconv(.c) usize {
         out.?[0] = "d17";
+        return 1;
+    }
+    fn updateSize(_: *c.Noaa) callconv(.c) u64 {
+        return 2_000_000;
+    }
+    fn behind(_: *c.Noaa) callconv(.c) u32 {
         return 1;
     }
     fn outdated(_: *c.Noaa) callconv(.c) u32 {

@@ -215,6 +215,16 @@ export fn lookout_noaa_outdated(n: ?*lookout_noaa) u32 {
     return x.outdated();
 }
 
+export fn lookout_noaa_update_size(n: ?*lookout_noaa) u64 {
+    const x = n orelse return 0;
+    return x.updateSize();
+}
+
+export fn lookout_noaa_behind(n: ?*lookout_noaa) u32 {
+    const x = n orelse return 0;
+    return x.behind();
+}
+
 export fn lookout_noaa_withdrawn(n: ?*lookout_noaa) u32 {
     const x = n orelse return 0;
     return x.withdrawn();

@@ -650,3 +650,67 @@ test noaa.small-3 {the three rules and back: the map beside the rows has its siz
     drive::Settle
     lappend out [expr {[winfo width .page.beside.states] > 300}] [expr {[list [winfo width .page.beside.states] [winfo height .page.beside.states]] eq $was}]
 } -cleanup { drive::device phone } -result {1 0 1 1}
+
+# ---- A build with a store of its own
+
+proc copies {device args} {
+    screen_on $device sets [concat $::set_of_noaa {{path /d/Bay.000 name Bay.000 on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {}}}] here d5 \
+        noaa [dict merge [list from store seen [clock seconds]] $args]
+    set ::noaa::agreed 0
+    drive::choose Menu Charts
+}
+proc ago {days} { clock add [clock seconds] -$days days }
+
+test noaa.store-1 {the page says when the store looked at NOAA, and warns after a week} -body {
+    set out {}
+    foreach {days state} {0 {} 1 {} 7 {} 12 {} 0 {behind 2} 0 {outdated 3 updatesize 2000000} 12 {outdated 1 updatesize 2000000} 0 {catalog 0 problem gone} 0 {catalog 0 reading 1}} {
+        copies phone seen [ago $days] {*}$state
+        set at [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label" || ![winfo viewable $w] || ![string match *.name $w]} continue; if {![regexp {Up to date|Last checked|may have|updates?$|list of charts} [$w cget -text]]} continue; set w }] 0]
+        lappend out [list [$at cget -text] [[winfo parent $at].sub cget -text] [expr {"early" in [ztk::class $at]}]]
+    }
+    join $out \n
+} -result {{Up to date} {Checked today} 0
+{Up to date} {Checked yesterday} 0
+{Up to date} {Checked 7 days ago} 0
+{Last checked 12 days ago} {NOAA may have newer charts.} 1
+{NOAA may have newer charts} {Checked today} 1
+{3 of your charts have updates} {Checked today} 0
+{1 of your charts has an update} {Checked 12 days ago} 0
+{Can't get the list of charts} {Connect to the internet to check.} 1
+{Getting the list of charts…} {} 0}
+
+test noaa.store-2 {the updates load with one press, and the charts of a person stand on their own} -body {
+    copies phone outdated 3 updatesize 2000000
+    set out [list [drive::sees "On this device"] [drive::sees "Your own charts"] [drive::sees "Bay.000"] [drive::sees "NOAA ENC"] [drive::unnamed]]
+    drive::click "Download 3 updates, 2 MB"
+    lappend out [core::calls {noaa update}]
+    drive::click "Get more charts" -role button
+    lappend out [page::at]
+} -result {1 1 1 0 {} {{noaa update}} Waters}
+
+test noaa.store-3 {before the first download a person reads the whole agreement of NOAA} -body {
+    screen_on phone noaa {from store}
+    set ::noaa::agreed 0
+    drive::choose Menu Charts
+    drive::click "Get charts" -role button
+    drive::click Mid-Atlantic -role {check box}
+    drive::click Download
+    set out [list [page::at] [drive::sees "These copies are not official NOAA charts"] [drive::sees "The originals at NOAA"]]
+    set texts [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label"} continue; $w cget -text }]
+    set shown {}
+    foreach {kind line} [noaa::Agreement] {
+        if {$line ni $texts} { lappend out "not on the page: $line" }
+        lappend shown $line
+    }
+    # The lines of USERAGREEMENT.TXT in the ZIPs of NOAA, with no title and no empty ones
+    lappend out [binary encode hex [ztcl::crypto hash sha256 [encoding convertto utf-8 [join $shown \n]]]] [llength [core::calls {noaa apply *}]]
+    drive::click "I agree"
+    lappend out [core::calls {noaa apply *}]
+} -result {Terms 1 1 091aeae8daa926fcdb42a074ca20eca852c9e47ca12259098034728be51cef98 0 {{noaa apply d5}}}
+
+test noaa.store-4 {a build with a key for tests says so} -body {
+    copies phone from tests
+    set out [drive::sees "Test charts"]
+    copies phone
+    lappend out [drive::sees "Test charts"]
+} -result {1 0}

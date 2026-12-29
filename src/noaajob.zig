@@ -2903,6 +2903,37 @@ pub const Handle = struct {
 
     /// How many of the managed sets' cells NOAA has withdrawn, on the terms of
     /// `outdated`.
+    /// The bytes of the files that `update` loads
+    pub fn updateSize(self: *Handle) u64 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        if (!self.checkedCatalog()) return 0;
+        const cat = &(self.svc.cat orelse return 0);
+        const held = self.editionsNow() catch return 0;
+        var n: u64 = 0;
+        for (cat.cells) |c| {
+            const i = heldIndex(held, c.name) orelse continue;
+            if (isNewer(c, held[i])) n += c.zip_bytes;
+        }
+        return n;
+    }
+
+    /// How many charts here are the newest of the store, and NOAA has a newer one
+    pub fn behind(self: *Handle) u32 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        if (self.svc.store == null or !self.checkedCatalog()) return 0;
+        const cat = &(self.svc.cat orelse return 0);
+        const held = self.editionsNow() catch return 0;
+        var n: u32 = 0;
+        for (cat.cells) |c| {
+            if (!c.newer) continue;
+            const i = heldIndex(held, c.name) orelse continue;
+            if (!isNewer(c, held[i])) n += 1;
+        }
+        return n;
+    }
+
     pub fn withdrawn(self: *Handle) u32 {
         self.mu.lock();
         defer self.mu.unlock();
@@ -2913,6 +2944,12 @@ pub const Handle = struct {
     /// in the process before. Called with `mu` held.
     fn checkedCatalog(self: *Handle) bool {
         if (self.svc.fresh_reads != 0) return true;
+        // A signed list says when it was made, so the page can count by an old one.
+        if (self.svc.store != null) {
+            if (!self.cache_read) self.svc.loadCachedCatalog();
+            self.cache_read = true;
+            return self.svc.cat != null;
+        }
         const st = self.store orelse return false;
         if (st.number(settings.group_chartsets, found_key, 0) == 0) return false;
         if (!self.cache_read) self.svc.loadCachedCatalog();

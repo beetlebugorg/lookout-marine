@@ -705,7 +705,8 @@ proc page::state {name sub text sign {command ""}} {
         Control $w $w.word
     }
     Set $w.word $text
-    $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none ""} $sign]
+    $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none "" early ""} $sign]
+    ztk::class $w.name [expr {$sign eq "early" ? "add" : "remove"}] early
     ztk::class $w.word [expr {$sign eq "bad" ? "add" : "remove"}] badtext
     if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <Button-1> {page::Light %W}; bind $l <ButtonRelease-1> "if {\[page::Inside %W %x %y]} { $command }" } }
 }

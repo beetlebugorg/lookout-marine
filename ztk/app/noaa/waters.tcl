@@ -197,6 +197,51 @@ proc noaa::Near {} {
     }
 }
 
+# How fresh the copies of the store are: {STATE NAME SUB}. The day is the one when the store
+# looked at NOAA, and never the one when this device asked the store.
+proc noaa::Fresh {s} {
+    if {![dict get $s catalog]} {
+        if {[dict get $s reading] || [dict get $s problem] eq ""} { return {ok "Getting the list of charts…" ""} }
+        return [list old "Can't get the list of charts" "Connect to the internet to check."]
+    }
+    set days [Days [dict get $s seen]]
+    set checked [expr {$days < 1 ? "Checked today" : $days == 1 ? "Checked yesterday" : "Checked $days days ago"}]
+    if {[set n [dict get $s outdated]]} { return [list new "$n of your charts [expr {$n == 1 ? "has an update" : "have updates"}]" $checked] }
+    if {$days > 7} {
+        return [list old "Last checked $days days ago" "NOAA may have newer charts.[expr {[Offline] ? " Connect to the internet to check." : ""}]"]
+    }
+    if {[dict get $s behind]} { return [list old "NOAA may have newer charts" $checked] }
+    list ok "Up to date" $checked
+}
+# The days of the calendar since then. A clock that is slow says 0.
+proc noaa::Days {at} {
+    set day {{t} { clock scan [clock format $t -format %Y-%m-%d] -format %Y-%m-%d }}
+    expr {max(0, round(([apply $day [clock seconds]] - [apply $day $at]) / 86400.0))}
+}
+# A device that cannot say it has a network
+proc noaa::Offline {} { expr {![catch { ::ztcl::device network } n] && [string is dict $n] && ![dict getdef $n connected 1]} }
+
+# The part "Charts from NOAA" of the page "Charts"
+proc noaa::Section {} {
+    set s [::lookout::noaa state]
+    page::head "Charts from NOAA"
+    if {[dict get $s from] eq "tests"} { page::state "Test charts" "This is a test build. Do not use its charts." "" bad }
+    if {[dict get [::lookout::library progress] state] ni {reading working}} { charts::Work }
+    if {[here] && ![Busy $s]} {
+        lassign [Fresh $s] state name sub
+        page::state $name $sub "" [expr {$state eq "old" ? "early" : "none"}]
+        if {$state eq "new"} { page::buttons [list [list "Download [charts::Count [dict get $s outdated] update], [charts::Size [dict get $s updatesize]]" noaa::Update main]] }
+        if {[set n [dict get $s withdrawn]]} { page::state "NOAA has withdrawn [charts::Count $n chart]" "New charts of the same water can have other names." "" bad }
+    }
+    foreach set [::lookout::library list] {
+        if {![dict get $set noaa]} continue
+        set path [dict get $set path]
+        page::on "On this device" [charts::About $set 0] [dict get $set on] [list charts::Switch $path] noaa::open
+        page::parts [dict get $set bands]
+    }
+    page::to [expr {[here] ? "Get more charts" : "Get charts"}] "Free, U.S. waters only" "" noaa::open
+}
+
 proc noaa::Looked {s} {
     if {[dict get $s checking]} { return "Looking now…" }
     set at [dict get $s checked]
@@ -253,7 +298,7 @@ proc noaa::Foot {s} {
     }
 }
 # How much the list of NOAA is, where that can cost money
-proc noaa::Large {} { expr {[looks::Costly] ? ", 10 MB" : ""} }
+proc noaa::Large {} { expr {[looks::Costly] ? [Copies] ? ", 1 MB" : ", 10 MB" : ""} }
 proc noaa::Sentence {text} {
     if {$text eq ""} { return "" }
     string cat [string toupper $text 0 0] [expr {[string index $text end] in {. !} ? "" : "."}]
@@ -356,7 +401,36 @@ proc noaa::AgainFor {ok answer} {
 
 # ---- The three rules, before the first download
 
+# 1 when this build has a store of its own with copies of NOAA's charts
+proc noaa::Copies {} {
+    set s [::lookout::noaa state]
+    expr {$s ne "" && [dict get $s from] ne "noaa"}
+}
+
+# The agreement in the words of NOAA, as its ZIPs have it: {HEAD|LINE TEXT} for each line.
+proc noaa::Agreement {} {
+    variable terms
+    set out {}
+    foreach line [split $terms \n] {
+        if {$line eq ""} continue
+        lappend out [expr {[regexp {^\d\. } $line] && [string length $line] < 80 ? "head" : "line"}] $line
+    }
+    return $out
+}
+# NOAA asks of everybody who gives its charts on: this text is shown and accepted, and says
+# where the charts are from.
+proc noaa::CopyTerms {} {
+    page::say "Lookout loads free copies of NOAA's charts from our own server."
+    page::to "The originals at NOAA" "charts.noaa.gov" "" noaa::Read
+    page::head "NOAA's agreement"
+    foreach {kind line} [Agreement] { if {$kind eq "head"} { page::state $line "" "" none } else { page::say $line } }
+    page::foot
+    page::state "These copies are not official NOAA charts" "" "" none
+    page::buttons {{"No, go back" page::back} {"I agree" noaa::Agree main}}
+}
+
 proc noaa::Terms {} {
+    if {[Copies]} { CopyTerms; return }
     page::say "The charts are free, and they come with three rules."
     page::state "Keep them new" "NOAA has new editions each week. You are the one who must have the newest." "" none
     page::state "No promise" "NOAA gives no warranty, and is not liable for what happens with them." "" none

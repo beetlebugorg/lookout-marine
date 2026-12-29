@@ -1353,6 +1353,13 @@ size_t lookout_noaa_gives_back(lookout_noaa *n, const char *picked_ids,
  * lookout_chart_sets_changed returns 1. */
 uint32_t lookout_noaa_outdated(lookout_noaa *n);
 
+/* The bytes that lookout_noaa_update loads for those charts. */
+uint64_t lookout_noaa_update_size(lookout_noaa *n);
+
+/* How many of these cells are the newest ones of the store of this build, while
+ * NOAA has a newer one. 0 when the charts come from NOAA. */
+uint32_t lookout_noaa_behind(lookout_noaa *n);
+
 /* How many of the managed sets' cells NOAA has withdrawn: the catalog no longer
  * lists them, so they get no new edition and no update. On the terms of
  * lookout_noaa_outdated. A catalog that is cut off, or that lists far fewer

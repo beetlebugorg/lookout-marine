@@ -63,6 +63,15 @@ pub const Noaa = struct {
     pub fn open(x: *Noaa, ch: *Chart) void {
         x.n.store(x.api.open(ch.store, ch.library.sets orelse return), .release);
         x.due_at = ch.clock() + hour;
+        if (x.n.load(.acquire)) |n| {
+            var s: core.NoaaState = .{};
+            x.api.poll(n, &s);
+            // Everybody has the key of a test, so a release must not take a list with it.
+            if (s.store == .tests and !std.mem.startsWith(u8, @embedFile("build.txt"), "Build of ")) {
+                std.debug.print("lookout: this release has a store of charts with a key for tests\n", .{});
+                std.process.exit(1);
+            }
+        }
         x.publish(ch);
     }
 
@@ -229,6 +238,8 @@ pub const Noaa = struct {
                 .{ "checking", .{ .int = s.update_checking } },
                 .{ "checked", .{ .int = s.update_checked_at } },
                 .{ "outdated", .{ .int = x.api.outdated(n) } },
+                .{ "updatesize", .{ .int = std.math.lossyCast(i64, x.api.update_size(n)) } },
+                .{ "behind", .{ .int = x.api.behind(n) } },
                 .{ "withdrawn", .{ .int = x.api.withdrawn(n) } },
                 .{ "looks", .{ .int = x.api.looks(n) } },
                 .{ "look", .{ .text = @tagName(s.look) } },
