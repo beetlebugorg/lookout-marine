@@ -1304,8 +1304,9 @@ pub const Service = struct {
     const asks_a_second = 4;
     /// After a refusal nothing goes out for this long.
     const pause_ms = 60_000;
-    /// The refusals that a file can have before it counts as failed
-    const most_tries = 5;
+    /// The refusals that a file can have before it counts as failed. The store counts for
+    /// five minutes, and each device behind one address has a part of that.
+    const most_tries = 15;
 
     /// Takes one of the requests that a store allows now. True for NOAA, which has no limit
     /// that we know.
@@ -6737,7 +6738,7 @@ test "a store that wants fewer requests gets them later, and never too many" {
     try testing.expectEqual(3, rec.ids.items.len);
     try testing.expectEqualStrings(rec.urls.items[0], rec.urls.items[2]);
     // One that is refused each time fails at the end.
-    for (0..10) |_| {
+    for (0..20) |_| {
         if (s.phase != .downloading) break;
         s.respond(rec.ids.items[rec.ids.items.len - 1], "", 429);
         s.respond(rec.ids.items[1], "", 500);

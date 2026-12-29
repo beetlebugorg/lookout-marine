@@ -133,8 +133,9 @@ pub fn readIndex(gpa: std.mem.Allocator, bytes: []const u8, head: *const Head, b
         last = name;
         const state = std.enums.fromInt(State, e[8]) orelse return error.WrongFile;
         const boxes = e[9];
-        const districts = int(u16, e, 18);
-        if (boxes > most_boxes or districts >> noaa.regions.len != 0 or !zero(e[96..104])) return error.WrongFile;
+        // An old app must not lose all new charts over a district that it does not know.
+        const districts = int(u16, e, 18) & ((1 << noaa.regions.len) - 1);
+        if (boxes > most_boxes or !zero(e[96..104])) return error.WrongFile;
         if (at + @as(usize, boxes) * box_size > bytes.len) return error.WrongFile;
         const raw = bytes[at..][0 .. @as(usize, boxes) * box_size];
         at += raw.len;
@@ -394,7 +395,6 @@ test "an index that is signed and still wrong is refused" {
         .{ .at = 41, .to = 33 }, // boxes
         .{ .at = 41, .to = 0 },
         .{ .at = 42, .to = 0 }, // no edition
-        .{ .at = 51, .to = 0x02 }, // a district that nobody knows
         .{ .at = 59, .to = 0x7f }, // a file that is too large
         .{ .at = 63, .to = 0x7f },
         .{ .at = 128, .to = 1 }, // reserved
@@ -409,10 +409,10 @@ test "an index that is signed and still wrong is refused" {
             return error.TestUnexpectedResult;
         } else |e| try t.expectEqual(error.WrongFile, e);
     }
-    // The districts 1 and 17
+    // The districts 1 and 17, and one that is newer than this app
     var b = test_index;
     b[50] = 1;
-    b[51] = 1;
+    b[51] = 0x81;
     var cat = try readAll(&b);
     defer cat.deinit();
     const c = cat.find("US2GONEX").?;
