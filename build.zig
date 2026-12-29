@@ -510,6 +510,16 @@ pub fn build(b: *std.Build) void {
     const lib_step = b.step("lib", "Build the static core + headers only");
     lib_step.dependOn(&b.addInstallArtifact(lib, .{}).step);
     lib_step.dependOn(&b.addInstallLibFile(tile57_lib, "libtile57.a").step);
+    // The app reads it before it links this core, see ztk/tools/fits.zig. The same line
+    // is in ztk/build.zig. A source with no Git has no such file.
+    var code: u8 = 0;
+    if (b.runAllowFail(&.{ "git", "rev-parse", "HEAD:src" }, &code, .ignore)) |_| {
+        const trees = b.addSystemCommand(&.{ "git", "rev-parse", "HEAD:src", "HEAD:include", "HEAD:build.zig", "HEAD:build.zig.zon" });
+        trees.has_side_effects = true;
+        const file = b.addInstallLibFile(trees.captureStdOut(.{}), "core.txt");
+        lib_step.dependOn(&file.step);
+        b.getInstallStep().dependOn(&file.step);
+    } else |_| {}
 
     // ---- the demo executable + tests (host platforms only: an iOS cross-build
     // `-Dtarget=aarch64-ios` produces just the static libs for the app to link) ----

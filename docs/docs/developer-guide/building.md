@@ -170,6 +170,7 @@ file that you work on, such as `test/app/chart.test`. For all of them, build it 
 | What you see | What to do |
 |---|---|
 | `the app needs the core` or a missing `liblookout_marine.a` | Build the core first: `zig build lib plugins` in the root. |
+| `The core in zig-out/lib is from other sources than these` | After a pull or a change of branch, build the core again: `zig build lib plugins -Doptimize=fast` in the root. |
 | `glslc` is not found | Install it. On Ubuntu it is the package `glslc`. |
 | The build stops while it gets a package | Run `zig build --fetch=all` in the root and in `ztk/`, and build again. |
 | The app reports that it has no Vulkan | Install `mesa-vulkan-drivers`, or the driver of your GPU. |
