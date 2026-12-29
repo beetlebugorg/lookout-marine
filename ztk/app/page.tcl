@@ -786,6 +786,12 @@ proc page::Choices {w all} {
     set all [expr {$all - 42}]
     set list [lsearch -all -inline [winfo children $w.c] $w.c.b*]
     set one [tcl::mathfunc::max {*}[lmap b $list { winfo reqwidth $b }]]
+    # Each one has room for the arrow of the order, so no press changes the lines.
+    foreach b $list {
+        if {![regexp { [↑↓]$} [$b cget -text] arrow]} continue
+        set wide [font measure [$b cget -font] $arrow]
+        set one [tcl::mathfunc::max {*}[lmap x $list { expr {[winfo reqwidth $x] + ($x eq $b ? 0 : $wide)} }]]
+    }
     set n [llength $list]
     set line [expr {max(1, min($n, $all / $one))}]
     # Four stand better as two and two, and three below each other: none is alone.

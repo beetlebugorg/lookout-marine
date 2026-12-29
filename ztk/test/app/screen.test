@@ -2935,6 +2935,21 @@ test ais.target-list-2 {a second press on a choice turns the order, and the plug
     lappend out $::core::open
 } -result {{-sort cpa -down 1} {-sort range -down 0} 1 0}
 
+test ais.target-list-6 {the choices keep their places when another one is chosen} -body {
+    set out {}
+    foreach device {phone computer} {
+        screen_on $device table $::ships
+        table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
+        foreach by {Distance Time Name} {
+            set was [lmap b [lsearch -all -inline [drive::Widgets .page] *.c.b?] { list [winfo rootx $b] [winfo rooty $b] }]
+            drive::click $by; drive::Settle
+            lappend out [expr {$was eq [lmap b [lsearch -all -inline [drive::Widgets .page] *.c.b?] { list [winfo rootx $b] [winfo rooty $b] }]}] [llength $was]
+        }
+        page::close
+    }
+    lsort -unique $out
+} -result {1 4}
+
 test ais.target-list-3 {a press on a vessel shows it on the chart, and one with no place stays} -body {
     screen_on phone table $::ships
     table::open
