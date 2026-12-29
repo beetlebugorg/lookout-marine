@@ -123,6 +123,11 @@ int lookout_atlas_cache_ready(void);
  * platform default under HOME apply); Android must call it, having no cache path in its environment. */
 void lookout_set_cache_dir(const char *path);
 
+/* The folder where the shell can keep the files of online charts, in the same cache.
+ * The answer is the length, or 0 with no cache or with too little room in `out`. The
+ * core makes no folder and reads nothing there. */
+size_t lookout_online_cache_dir(char *out, size_t cap);
+
 /* ---- view -------------------------------------------------------------- */
 void lookout_fit_chart(lookout *h, lookout_view *out); /* fit the chart with the most detail */
 void lookout_fit_all(lookout *h, lookout_view *out); /* fit all open charts */

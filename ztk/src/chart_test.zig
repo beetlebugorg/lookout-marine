@@ -535,6 +535,7 @@ const Core = struct {
         .withdrawn = isWithdrawn,
         .scheme_shown = schemeShown,
         .atlas_cache_ready = symbolsReady,
+        .online_cache_dir = onlineFolder,
         .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
         .pan_logical = pan,
@@ -1174,6 +1175,12 @@ const Core = struct {
     var symbols: c_int = 1;
     fn symbolsReady() callconv(.c) c_int {
         return symbols;
+    }
+    fn onlineFolder(out: [*]u8, cap: usize) callconv(.c) usize {
+        const dir = "/cache/lookout/online";
+        if (cap <= dir.len) return 0;
+        @memcpy(out[0..dir.len], dir);
+        return dir.len;
     }
     fn isWithdrawn(h: *c.Handle) callconv(.c) c_int {
         return @intFromBool(of(h).withdrawn);

@@ -198,6 +198,15 @@ export fn lookout_set_cache_dir(path: [*:0]const u8) void {
     lk.setCacheRoot(std.mem.span(path));
 }
 
+export fn lookout_online_cache_dir(out: [*]u8, cap: usize) usize {
+    const dir = lk.onlineCacheDir(gpa) orelse return 0;
+    defer gpa.free(dir);
+    if (dir.len >= cap) return 0;
+    @memcpy(out[0..dir.len], dir);
+    out[dir.len] = 0;
+    return dir.len;
+}
+
 // ---- view ------------------------------------------------------------------
 export fn lookout_fit_chart(h: ?*lookout, out: *lookout_view) void {
     const l = locked(h);
