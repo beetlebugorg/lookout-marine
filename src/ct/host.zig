@@ -533,33 +533,37 @@ pub const Host = struct {
     /// One sheet of a sprite: its index and its PNG, both borrowed.
     pub const Sheet = struct { json: []const u8, png: []const u8 };
 
+    pub const Loaded = struct { sprite: ct.sprite.Sprite, whole: bool };
+
     /// The sprite of tile57's style. The area patterns have a sheet of their
     /// own, and the style names them "pat:ID". An area whose pattern is not
     /// here draws none, so a missing sheet is printed. It never takes the
     /// symbols away: a chart without buoys is worse than one without patterns.
-    fn loadSprite(alloc: std.mem.Allocator, symbols: Sheet, patterns: ?Sheet) !ct.sprite.Sprite {
+    /// `whole` is false then, and such a sprite never goes into a file.
+    pub fn loadSprite(alloc: std.mem.Allocator, symbols: Sheet, patterns: ?Sheet) !Loaded {
         var s = try ct.sprite.Sprite.load(alloc, symbols.json, symbols.png);
         errdefer s.deinit();
-        if (patterns) |p| {
-            s.addSheet("pat", p.json, p.png) catch |e| std.debug.print("pattern sheet: {s}, areas draw no pattern\n", .{@errorName(e)});
-        } else std.debug.print("pattern sheet: none, areas draw no pattern\n", .{});
-        return s;
+        const p = patterns orelse {
+            std.debug.print("pattern sheet: none, areas draw no pattern\n", .{});
+            return .{ .sprite = s, .whole = false };
+        };
+        s.addSheet("pat", p.json, p.png) catch |e| {
+            std.debug.print("pattern sheet: {s}, areas draw no pattern\n", .{@errorName(e)});
+            return .{ .sprite = s, .whole = false };
+        };
+        return .{ .sprite = s, .whole = true };
     }
 
-    /// The style's sprite sheet: tile57's MapLibre sprite index + its PNG.
-    /// charttable decodes the PNG itself, so the host hands over bytes and
-    /// keeps no atlas of its own.
-    pub fn setSprite(self: *Host, symbols: Sheet, patterns: ?Sheet, ratio: f32, scheme: cc.tile57_scheme) bool {
+    /// Draw with this sprite from now on. The host owns it.
+    pub fn setSprite(self: *Host, loaded: ct.sprite.Sprite, ratio: f32, scheme: cc.tile57_scheme) void {
         self.beforeSheets();
         // The sheet's index states the real pixelRatio per cell — tile57 writes
         // the bake scale into it (1 at a 1x bake, 2 at 2x) — so charttable
         // already draws each cell at its authored logical size. Do NOT correct
         // for the density here as well; that halves every symbol on a Retina
         // display.
-        var loaded = loadSprite(self.alloc, symbols, patterns) catch return false;
         if (self.sprite) |*s| s.deinit();
         self.sprite = loaded;
-        errdefer loaded.deinit();
         self.applyAssets();
         self.asset_ratio = ratio;
         self.asset_scheme = scheme;
@@ -569,7 +573,6 @@ pub const Host = struct {
         // Symbol runs answered for the old sheet were rendered in the old
         // palette at the old density.
         self.forgetReported();
-        return true;
     }
 
     /// Take the face the shell found for the scripts the bundled font has no
@@ -1298,16 +1301,18 @@ test "the sprite has the patterns of the areas" {
         .{ .json = sym.sprite_json[0..sym.sprite_json_len], .png = sym.sprite_png[0..sym.sprite_png_len] },
         .{ .json = pat.pattern_json[0..pat.pattern_json_len], .png = pat.pattern_png[0..pat.pattern_png_len] },
     );
-    defer s.deinit();
+    defer s.sprite.deinit();
+    try std.testing.expect(s.whole);
     // A buoy of the symbols, the shallow water, and the overscale lines.
     for ([_][]const u8{ "BOYLAT13", "pat:DIAMOND1", "pat:OVERSC01" }) |name|
-        try std.testing.expect(s.lookup(name) != null);
+        try std.testing.expect(s.sprite.lookup(name) != null);
 
     // With no patterns, or with a sheet that is broken, the symbols stay.
     for ([_]?Host.Sheet{ null, .{ .json = "{", .png = "" } }) |none| {
         var bare = try Host.loadSprite(std.testing.allocator, .{ .json = sym.sprite_json[0..sym.sprite_json_len], .png = sym.sprite_png[0..sym.sprite_png_len] }, none);
-        defer bare.deinit();
-        try std.testing.expect(bare.lookup("BOYLAT13") != null);
+        defer bare.sprite.deinit();
+        try std.testing.expect(bare.sprite.lookup("BOYLAT13") != null);
+        try std.testing.expect(!bare.whole);
     }
 }
 
