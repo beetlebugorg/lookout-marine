@@ -39,8 +39,9 @@ of the system has the commands too.
 A number that your boat sent some time ago shows a clock and its age. After two
 minutes it becomes a dash.
 
-With no boat data, the bar shows **Connect a GPS**. Press it to
-[connect your instruments](instrument-connections.md).
+With no boat data, the bar shows only **Connect a GPS**. Press it to
+[connect your instruments](instrument-connections.md). Each number comes with the first
+value of its instrument.
 
 When the position stops, the bar shows for how long, such as **No position for 40 s**.
 It never shows an old position.
@@ -110,7 +111,7 @@ and it opens large. In each window a warning has a line of its own at the top of
 1. **Lookout line.** Names what lies under the cross. Press it for the report.
 2. **Cross.** Move the chart until a thing is under it, or tap the thing.
 3. **Scale.** The line is as long as the distance beside it.
-4. **Numbers.** Speed, depth, and course, or the numbers that you choose.
+4. **Numbers.** What your boat sends, or the numbers that you choose.
 5. **Position.** Of the cross or of your boat. The word before it shows which.
 6. **Menu.** Charts, Boat data, Night, Settings, and more.
 7. **Compass.** The needle points north. Press it, and north is up again.

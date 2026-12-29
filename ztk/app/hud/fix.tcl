@@ -152,7 +152,7 @@ proc hud::Fix {} {
             set clock [after [expr {($step - $old % $step) * 1000}] hud::Fix]
         }
         none {
-            set text "Connect\na GPS"
+            set text [expr {[bare] ? "Connect a GPS" : "Connect\na GPS"}]
             set name "Connect a GPS"
         }
     }
