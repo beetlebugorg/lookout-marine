@@ -63,7 +63,9 @@ if {$gone ne ""} {
     # The first chart of a new home brings its own view when it opens.
     until {[lindex [lookout::chart state] 0] eq "open"}
     lookout::chart go -76.4767 38.9736 -scale 12000 -ease false
-    file rename $cell $cell.kept
+    # The file of a chart in a ZIP is the ZIP.
+    set file [regsub {(\.zip)/.*$} $cell {\1}]
+    file rename $file $file.kept
     check "gone: the ground is gray" [until {[share #dfe2e5] > 0.6}]
     until {![lookout::chart building]}
     real 1500
@@ -75,7 +77,7 @@ if {$gone ne ""} {
     # not asked for before. So each one is good, and nothing fails once more.
     until {![lookout::chart building]}
     real 4000
-    file rename $cell.kept $cell
+    file rename $file.kept $file
     if {$gone eq "still"} {
         # Nobody moves the map, so it is Lookout that looks for the file.
         check "still: the chart comes by itself" [until {[share #dfe2e5] < 0.02 && ![lookout::chart building]}]

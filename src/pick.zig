@@ -158,12 +158,32 @@ fn isDepth(name: []const u8) bool {
     return false;
 }
 
+/// The end of the name of a member that has the foot of a depth, such as `DRVAL1_FT`. The
+/// engine adds it when the paper chart has whole feet: 12 ft, which the cell holds as 3.6 m.
+const foot_suffix = "_FT";
+
+fn isFoot(name: []const u8) bool {
+    return std.mem.endsWith(u8, name, foot_suffix) and isDepth(name[0 .. name.len - foot_suffix.len]);
+}
+
+/// The foot of the depth `name` when it is the next member of the payload, or null.
+fn footAfter(s57: []const u8, name: []const u8) ?[]const u8 {
+    if (s57.len < 2 or s57[0] != ',' or s57[1] != '"') return null;
+    const key_end = stringEnd(s57, 1) orelse return null;
+    const key = s57[2 .. key_end - 1];
+    if (!isFoot(key) or !std.mem.startsWith(u8, key, name)) return null;
+    if (key_end + 1 >= s57.len or s57[key_end] != ':' or s57[key_end + 1] != '"') return null;
+    const end = stringEnd(s57, key_end + 1) orelse return null;
+    return s57[key_end + 2 .. end - 1];
+}
+
 /// One depth as the report shows it: the value, then its unit.
 ///
 /// Feet are WHOLE feet, truncated DOWN, which is what the chart draws — see
 /// sndfrm.safconSyms and sndfrm.depthText in the engine — so the report and the
 /// label agree digit for digit and both err SHALLOW. A 5.4 m contour reads
-/// 17 ft, never 18. A negative value is a drying height, which the chart draws
+/// 17 ft, never 18, unless the engine names the foot of the paper chart (`foot_suffix`).
+/// A negative value is a drying height, which the chart draws
 /// by magnitude, so the truncation applies to the magnitude and the sign stays.
 ///
 /// Metres keep the cell's own text, so the report loses no digit the cell
@@ -210,7 +230,6 @@ pub fn depthsInUnit(a: std.mem.Allocator, s57: []const u8, feet: bool) []const u
         if (n > 0) {
             if (s57[i] != ',') return s57;
             i += 1;
-            out.append(a, ',') catch return s57;
         }
         if (i >= s57.len or s57[i] != '"') return s57;
         const key_end = stringEnd(s57, i) orelse return s57;
@@ -219,10 +238,20 @@ pub fn depthsInUnit(a: std.mem.Allocator, s57: []const u8, feet: bool) []const u
         if (val_at >= s57.len or s57[val_at] != '"') return s57;
         const val_end = stringEnd(s57, val_at) orelse return s57;
 
-        // The key and its colon, then the value the report shows.
-        out.appendSlice(a, s57[i..val_at]) catch return s57;
         const key = s57[i + 1 .. key_end - 1];
-        const shown = if (isDepth(key)) depthText(a, s57[val_at + 1 .. val_end - 1], feet) else null;
+        if (isFoot(key)) {
+            i = val_end;
+            continue;
+        }
+        // The key and its colon, then the value the report shows.
+        if (out.items.len > 1) out.append(a, ',') catch return s57;
+        out.appendSlice(a, s57[i..val_at]) catch return s57;
+        const shown: ?[]const u8 = if (!isDepth(key))
+            null
+        else if (if (feet) footAfter(s57[val_end..], key) else null) |foot|
+            std.fmt.allocPrint(a, "{s} ft", .{foot}) catch null
+        else
+            depthText(a, s57[val_at + 1 .. val_end - 1], feet);
         if (shown) |text| {
             out.append(a, '"') catch return s57;
             out.appendSlice(a, text) catch return s57;
@@ -488,6 +517,7 @@ fn foldValue(
                 }
             }.lt);
             for (keys.items) |k| {
+                if (isFoot(k)) continue;
                 try foldValue(a, out, obj.get(k).?, k, if (name == null) depth else depth + 1);
             }
         },
@@ -578,6 +608,21 @@ test "a depth reads in the mariner's unit, and says which" {
         "{\"VALSOU\":\"15 ft\"}",
         depthsInUnit(a, "{\"VALSOU\":\"4.6\"}", true),
     );
+}
+
+test "a depth reads the foot of the paper chart when the engine names it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const area = "{\"DRVAL1\":\"3.6\",\"DRVAL1_FT\":\"12\",\"DRVAL2\":\"5.4\",\"DRVAL2_FT\":\"18\",\"QUASOU\":\"6\"}";
+    try std.testing.expectEqualStrings("{\"DRVAL1\":\"12 ft\",\"DRVAL2\":\"18 ft\",\"QUASOU\":\"6\"}", depthsInUnit(a, area, true));
+    try std.testing.expectEqualStrings("{\"DRVAL1\":\"3.6 m\",\"DRVAL2\":\"5.4 m\",\"QUASOU\":\"6\"}", depthsInUnit(a, area, false));
+    // Only one of the two has its foot.
+    try std.testing.expectEqualStrings("{\"DRVAL1\":\"0 ft\",\"DRVAL2\":\"12 ft\"}", depthsInUnit(a, "{\"DRVAL1\":\"0\",\"DRVAL2\":\"3.6\",\"DRVAL2_FT\":\"12\"}", true));
+    // The fold has only what the cell states.
+    var rows = std.ArrayList(Row).empty;
+    try foldRows(a, &rows, area);
+    try std.testing.expectEqual(3, rows.items.len);
 }
 
 test "a drying height keeps its sign, and a height stays metric" {

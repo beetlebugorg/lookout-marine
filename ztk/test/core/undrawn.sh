@@ -14,7 +14,14 @@ case $2 in *.000)
     cp "$2" "$t/"
     LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}" gone
     cp "$2" "$t/"
-    LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}" still ;;
+    LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/$(basename "$2")" 3000 "${3:-}" still
+    # The same chart in a ZIP, which goes away and comes back.
+    mkdir -p "$t/zip/ENC_ROOT/A"
+    cp "$2" "$t/zip/ENC_ROOT/A/"
+    (cd "$t/zip" && python3 -m zipfile -c "$t/set.zip" ENC_ROOT)
+    for how in gone still; do
+        LOOKOUT_TILE_WAIT_MS=3000 "$1" "$here/undrawn.tcl" "$t/set.zip/ENC_ROOT/A/$(basename "$2")" 3000 "${3:-}" $how
+    done ;;
 *)
     # The header and the directories stay whole, and each tile is damaged.
     python3 - "$2" "$t/bad.pmtiles" <<'END'

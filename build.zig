@@ -641,6 +641,7 @@ pub fn build(b: *std.Build) void {
         "src/clock.zig",
         "src/background.zig",
         "src/diskroom.zig",
+        "src/filewatch.zig",
         "src/cachedir.zig",
         "src/chartsets.zig",
         "src/plugins.zig",
@@ -1199,6 +1200,7 @@ pub fn build(b: *std.Build) void {
         // The bake job @cImports tile57, so it cannot be a root of its own:
         // only a compilation with the engine's include path analyses it.
         "src/bakejob.zig",
+        "src/zips.zig",
         "src/ct/host.zig",
         "src/ct/style.zig",
         "src/ct/tiles.zig",

@@ -57,6 +57,8 @@ the words **The position was lost**.
 
 Press the three lines at the right end of the bar.
 
+![The menu above the bar, with its nine buttons](../img/menu.webp)
+
 - **Go to a place**, **Ships around you**, and **Show all charts** change where you look.
 - **Night** or **Day** changes the colors at once. **Full screen** and **Change this bar**
   are beside it.
@@ -113,6 +115,10 @@ and it opens large. In each window a warning has a line of its own at the top of
 6. **Menu.** Charts, Boat data, Night, Settings, and more.
 7. **Compass.** The needle points north. Press it, and north is up again.
 8. **Back to boat.** Shows your boat, and keeps it on the screen.
+
+The menu and each page fill a small screen, with large signs. The cross at the top closes them.
+
+![The menu on a phone, over the whole screen](../img/phone-menu.webp)
 
 ## Letting the screen rest
 

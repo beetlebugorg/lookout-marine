@@ -399,11 +399,18 @@ pub fn Connections(comptime opts: Opts) type {
                 o.* = !n and (o.* or m.*);
                 m.* = n;
             }
-            if (!back[0] and !back[1]) return;
+            // A dial that was refused before this plugin knew of the switch
+            // gave the address as the reason. The switch is the reason.
+            var said = false;
+            for (&conns) |*r| {
+                if (!r.used or r.conn != .refused or !off[@intFromBool(r.ws)]) continue;
+                r.detail.set("permission to connect is off");
+                said = true;
+            }
             for (&conns) |*r| {
                 if (r.used and r.conn == .refused and back[@intFromBool(r.ws)]) open(P, r);
             }
-            postStatus(P);
+            if (said or back[0] or back[1]) postStatus(P);
         }
 
         /// True when the timer was the library's.
@@ -1299,4 +1306,27 @@ test "a permission that comes back dials again, and one that is off says so" {
     try t.expectEqual(@as(usize, 1), hooks.countSince(from, .tcp_connect));
     _ = F.List.lkEvent(F, .{ .tcp_connected = r.sock });
     try t.expectEqual(RowState.connected, r.conn);
+}
+
+test "a plugin that starts with the permission off says so, and not that the address is wrong" {
+    const F = Fixture("offstart", 30_000);
+    hooks.reset();
+    F.reset();
+    const cfg = try parseConfig(
+        \\{"offstart":[{"id":"a","host":"10.0.0.9","port":10110,"enabled":true}]}
+    );
+    defer cfg.deinit();
+    defer F.List.lkShutdown();
+
+    // The first dial is refused before Lookout has said which switches are off.
+    hooks.forceTcpConnect(-1, 1);
+    F.start(cfg.value);
+    const r = F.row("a");
+    try t.expectEqual(RowState.refused, r.conn);
+    F.List.lkGranted(F, false, true);
+    try t.expectEqualStrings("permission to connect is off", r.detail.text());
+
+    const from = hooks.mark();
+    F.List.lkGranted(F, true, true);
+    try t.expectEqual(@as(usize, 1), hooks.countSince(from, .tcp_connect));
 }
