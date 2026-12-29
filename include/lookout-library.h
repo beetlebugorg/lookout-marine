@@ -1374,6 +1374,8 @@ typedef struct {
  * None while work runs, as they can still come. One that nobody asked for yet, as
  * NOAA made it later, counts in lookout_noaa_outdated and comes with the update. */
 #define LOOKOUT_NOAA_UNLOADED 2
+/* The charts here that NOAA cancelled. They draw no more. */
+#define LOOKOUT_NOAA_CANCELLED 3
 
 /* Fill `out` with up to `cap` names of these charts, and return how many there
  * are. Only LOOKOUT_NOAA_ABSENT reads `region_id`. 0 when the charts come from

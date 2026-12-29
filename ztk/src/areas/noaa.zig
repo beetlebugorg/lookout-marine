@@ -246,6 +246,7 @@ pub const Noaa = struct {
                 // person ordered and that did not come
                 .{ "behind", try x.names(a, n, .behind, "") },
                 .{ "unloaded", try x.names(a, n, .unloaded, "") },
+                .{ "cancelled", try x.names(a, n, .cancelled, "") },
                 .{ "withdrawn", .{ .int = x.api.withdrawn(n) } },
                 .{ "looks", .{ .int = x.api.looks(n) } },
                 .{ "look", .{ .text = @tagName(s.look) } },

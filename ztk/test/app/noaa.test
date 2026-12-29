@@ -378,7 +378,7 @@ test noaa.updates-5 {a chart that NOAA has withdrawn is said at the top, in the 
     lappend out [drive::sees "118 charts, 96 MB. NOAA has withdrawn 3 charts"]
     noaa::open
     lappend out [drive::sees "New charts of the same water can have other names."]
-} -result {{NOAA has withdrawn charts} {NOAA has new editions} {} {} {NOAA has withdrawn charts} 1 1}
+} -result {{NOAA has withdrawn charts} {NOAA has withdrawn charts} {} {} {NOAA has withdrawn charts} 1 1}
 
 test noaa.pick-4 {the first screen leads there} -body {
     screen_on phone
@@ -723,6 +723,20 @@ test noaa.store-6 {a store build asks our server, and never NOAA} -body {
     list [drive::sees "Asking our server for the list of charts…"] [llength [lsearch -all [drive::names] "*Asking NOAA*"]] \
         [looks::Words [dict merge [::lookout::noaa state] {look refused again 20}]]
 } -result {1 0 {Our server does not answer. Trying again in a moment.}}
+
+test noaa.store-7 {a chart that NOAA took back has its name, and the page says that it draws no more} -body {
+    set out {}
+    foreach names {US5MD1MC {US5MD1MC US5MD1ND}} it {it them} {
+        copies phone withdrawn [llength $names] cancelled $names
+        set title "NOAA has withdrawn [charts::Count [llength $names] chart]"
+        lappend out [drive::sees $title] [drive::sees "Lookout does not draw $it any more. The map may show less detail there."]
+        noaa::open; drive::Settle
+        lappend out [drive::sees $title]
+        drive::click $title -role button
+        lappend out [.page.top.title cget -text] [drive::sees [join $names ", "]] [drive::unnamed]
+    }
+    set out
+} -result {1 1 1 Withdrawn 1 {} 1 1 1 Withdrawn 1 {}}
 
 test noaa.store-2 {the updates load with one press, and the charts of a person stand on their own} -body {
     copies phone outdated 3 updatesize 2000000

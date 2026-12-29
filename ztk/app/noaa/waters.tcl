@@ -132,7 +132,7 @@ proc noaa::Tell {} {
         if {$all || $gone < $gone_seen} { set gone_seen $gone }
         set seen [list $new_seen $gone_seen]
     }
-    hud::status editions [expr {$new > $new_seen ? "NOAA has new editions" : $gone > $gone_seen ? "NOAA has withdrawn charts" : ""}] noaa::open
+    hud::status editions [expr {$gone > $gone_seen ? "NOAA has withdrawn charts" : $new > $new_seen ? "NOAA has new editions" : ""}] noaa::open
 }
 
 # ---- The page
@@ -150,10 +150,7 @@ proc noaa::Page {} {
             page::buttons [list [list "Get [charts::Count $old {new edition}]" noaa::Update main]]
         }
     }
-    set gone [dict get $s withdrawn]
-    if {$gone && ![Busy $s]} {
-        page::state "NOAA has withdrawn [charts::Count $gone chart]" "New charts of the same water can have other names." "" bad
-    }
+    if {![Busy $s]} { Gone $s }
     foreach set [::lookout::library list] {
         if {[dict get $set noaa] && ![Busy $s]} { charts::Lacking $set {Press "Download all again" at the end of the page} }
     }
@@ -216,8 +213,8 @@ proc noaa::Fresh {s} {
     }
     list ok "Up to date" $checked
 }
-# The three ways in which a chart is not as NOAA has it: {NAMES TITLE SUB}. KIND is
-# `behind`, `absent`, or `unloaded`.
+# The four ways in which a chart is not as NOAA has it: {NAMES TITLE SUB}. KIND is
+# `behind`, `absent`, `unloaded`, or `cancelled`.
 proc noaa::Lacks {s kind} {
     variable picked
     if {$kind eq "absent"} {
@@ -231,6 +228,7 @@ proc noaa::Lacks {s kind} {
             [expr {$one ? "NOAA has a newer one. Our server doesn't have it yet." : "NOAA has newer ones. Our server doesn't have them yet."}] }
         absent { list "$charts [expr {$one ? "is" : "are"}] missing here" \
             "Our server doesn't have [expr {$one ? "it" : "them"}] yet. The map may show less detail there, and fewer dangers." }
+        cancelled { list "NOAA has withdrawn $charts" "Lookout does not draw [expr {$one ? "it" : "them"}] any more. The map may show less detail there." }
         unloaded { list "$charts did not load" "The map may show less detail there, and fewer dangers." }
     }]
 }
@@ -241,7 +239,12 @@ proc noaa::Lack {s kind} {
     page::to $title $sub "" [list page::go Names $kind] early
     return 1
 }
-proc noaa::NamesTitle {kind} { dict get {behind "Out of date" absent "Missing charts" unloaded "Did not load"} $kind }
+# The charts that NOAA took back. A store names them, and they draw no more.
+proc noaa::Gone {s} {
+    if {[Lack $s cancelled] || ![set n [dict get $s withdrawn]]} return
+    page::state "NOAA has withdrawn [charts::Count $n chart]" "New charts of the same water can have other names." "" bad
+}
+proc noaa::NamesTitle {kind} { dict get {behind "Out of date" absent "Missing charts" unloaded "Did not load" cancelled "Withdrawn"} $kind }
 proc noaa::ShowNames {kind} {
     lassign [Lacks [::lookout::noaa state] $kind] names title sub
     if {$names eq ""} { page::say "All of these charts are here now."; return }
@@ -273,7 +276,7 @@ proc noaa::Section {} {
         Newer $s
         Lack $s behind
         if {[Lack $s unloaded]} { page::buttons {{"Try again" noaa::Rest}} }
-        if {[set n [dict get $s withdrawn]]} { page::state "NOAA has withdrawn [charts::Count $n chart]" "New charts of the same water can have other names." "" bad }
+        Gone $s
     }
     foreach set [::lookout::library list] {
         if {![dict get $set noaa]} continue

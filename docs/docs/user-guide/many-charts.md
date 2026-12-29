@@ -103,12 +103,12 @@ Lookout has five messages about a chart that you must not trust.
 | Message | What it means | What to do |
 |---|---|---|
 | **NOAA has new editions** | NOAA changed the chart after you got it. A new wreck or a moved buoy can be missing | Press the line, and then the blue button, such as **Get 3 new editions** |
-| **NOAA has withdrawn charts** | NOAA does not list the chart any more. It gets no updates | Press the line. When NOAA has a chart in its place, press **Download** at the foot of the page. Leave the water switched on: a press on it switches it off |
+| **NOAA has withdrawn charts** | NOAA does not list the chart any more. It gets no updates. When your charts come from our server, Lookout does not draw it any more | Press the line. When NOAA has a chart in its place, press **Download** at the foot of the page. Leave the water switched on: a press on it switches it off |
 | **Old charts may be missing a danger** | A newer file is in your folder, or an older Lookout made the chart | Press the line, press the name of the folder, and then the blue button, such as **Get 2 files ready**. With no such button, the source files are gone: get these charts again |
 | **1 chart is missing an update**, on the page **Charts** | The file of an update is damaged or missing. The status line shows **Old charts may be missing a danger** | Press the name of the folder to see which chart it is. Get its files again and add them. For charts from NOAA, press **Download all again** on that page |
 | **2 files not ready**, on the page **Charts** | Lookout made no chart from these files yet | Press the name of the folder, and then **Get 2 files ready** |
 
-A chart that is old still draws. An old chart with a warning is better than an empty
+A chart that is old still draws, but one of our server that NOAA has withdrawn does not. An old chart with a warning is better than an empty
 sea, but it is not a chart to steer by.
 
 ## Adding charts from other offices

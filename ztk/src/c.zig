@@ -211,7 +211,7 @@ pub const NoaaRegion = extern struct { id: Text, name: Text, blurb: Text = null,
 /// `lookout_noaa_region_info`
 pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0, ordered: u8 = 0, newer: u32 = 0, waiting: u32 = 0, older_engine: u32 = 0, ahead: u32 = 0, unknown: u32 = 0, same_at: i64 = 0 };
 /// `LOOKOUT_NOAA_BEHIND` and the others
-pub const NoaaNames = enum(c_int) { behind = 0, absent = 1, unloaded = 2 };
+pub const NoaaNames = enum(c_int) { behind = 0, absent = 1, unloaded = 2, cancelled = 3 };
 pub const NoaaName = extern struct { text: [12]u8 = @splat(0) };
 /// `lookout_noaa_state`
 pub const NoaaState = extern struct {

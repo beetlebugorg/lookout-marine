@@ -78,7 +78,7 @@ error {there is no catalogue yet}
 
 `look` tells what the charts that load by themselves do: `off`, `done`, `getting`, `network` when NOAA does not answer, `store` when this device cannot keep a chart, `refused`, `stopped`, or `full`. `lacks` counts the charts that the view still needs, `again` has the seconds until the next try, and `own` is 1 when nobody ordered the work of now.
 
-`from` tells where the charts come from: `noaa`, `store` for a store with copies of NOAA's charts, or `tests` for such a store with a key that everybody knows. `seen` is the time when that store last looked at NOAA, in seconds, and 0 with `noaa`. `behind` has the names of the charts here that are the newest ones of the store while NOAA has a newer one, and `unloaded` those of the charts that a person ordered and that did not come. `outdated` counts the charts that have an update, and `updatesize` is its size in bytes.
+`from` tells where the charts come from: `noaa`, `store` for a store with copies of NOAA's charts, or `tests` for such a store with a key that everybody knows. `seen` is the time when that store last looked at NOAA, in seconds, and 0 with `noaa`. `behind` has the names of the charts here that are the newest ones of the store while NOAA has a newer one, and `unloaded` those of the charts that a person ordered and that did not come. `cancelled` has the names of the charts here that NOAA cancelled, which draw no more. `outdated` counts the charts that have an update, and `updatesize` is its size in bytes.
 
 `waters` has a dict for each water:
 

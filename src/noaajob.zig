@@ -2208,6 +2208,8 @@ pub const NamesOf = enum(c_int) {
     absent = 1,
     /// In a water that a person ordered, and not here though the store has it
     unloaded = 2,
+    /// Here, and NOAA cancelled them. They draw no more.
+    cancelled = 3,
 };
 
 /// The name of a chart, with a zero at its end.
@@ -3072,6 +3074,10 @@ pub const Handle = struct {
                     const c = cat.cells[i];
                     if (c.zip_url.len == 0 and !noaa.isHeld(self.svc.held.items, c.name)) Name.put(out, &n, c.name);
                 }
+            },
+            .cancelled => {
+                const held = self.editionsNow() catch return 0;
+                for (cat.cancelled) |name| if (heldIndex(held, name) != null) Name.put(out, &n, name);
             },
             .unloaded => {
                 const picked = self.lacking(cat) catch return 0;

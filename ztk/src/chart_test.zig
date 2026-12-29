@@ -155,7 +155,7 @@ const Service = struct {
         const name = switch (of_what) {
             .behind => "US5MD1MC",
             .absent => if (std.mem.eql(u8, std.mem.span(region), "d5")) "US5MD1ND" else return 0,
-            .unloaded => return 0,
+            .unloaded, .cancelled => return 0,
         };
         if (cap > 0) @memcpy(out.?[0].text[0..name.len], name);
         return 1;
