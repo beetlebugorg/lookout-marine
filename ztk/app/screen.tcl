@@ -659,6 +659,8 @@ proc screen::Bar {width h} {
     if {$is eq $form} return
     set form $is
     set bare [hud::bare]
+    # A number that comes by itself leaves the tray.
+    if {$ids ne $::hud::cells && [change::on]} { after idle change::Fill }
     set ::hud::cells $ids
     if {[hud::bare] != $bare} hud::Fix
     foreach w [grid slaves $n] { grid forget $w }

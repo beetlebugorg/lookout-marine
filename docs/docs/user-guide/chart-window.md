@@ -78,6 +78,9 @@ it is in **Settings**, on the page **Display**. With a mouse, a right click on t
    and the zoom buttons go to another place in it too. A press does it as well.
 3. Press **Done**.
 
+A number that you put there stays, also with no data. So put **Depth** there, and you see it
+when the depth sounder sends nothing.
+
 While your boat has no position, that stands in the bar, also when you took the position
 out. Lookout remembers your choice. **Automatic** gives it back to the app: it shows what your
 boat sends and what has room.
