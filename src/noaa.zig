@@ -7,8 +7,8 @@
 //!
 //! A region here is a Coast Guard district, the unit NOAA files a cell under.
 //! A district is an administrative boundary and water is continuous across it.
-//! NOAA files each cell under one district, so a cell on a district line
-//! covers water in two of them and ships with only one. Selecting a district
+//! NOAA files most cells under one district, so a cell on a district line
+//! covers water in two of them and mostly ships with only one. Selecting a district
 //! and taking its tagged cells alone leaves a gap along that line.
 //!
 //! selectRegions therefore includes a cell when NOAA files it under a chosen
@@ -40,8 +40,9 @@ pub const Cell = struct {
     /// This cell's own exchange-set zip.
     zip_url: []const u8 = "",
     zip_bytes: u64 = 0,
-    /// The Coast Guard district NOAA files it under. 0 when absent.
-    district: u8 = 0,
+    /// The Coast Guard districts NOAA files it under, a bit for each region in the order of
+    /// `regions`. Most cells have one, and some at a border have two or three.
+    districts: u16 = 0,
     /// Usage band, 1 overview to 6 berthing, from the third character of the
     /// cell name (US5MD1MC is band 5). 0 when the name does not carry one.
     band: u8 = 0,
@@ -50,6 +51,10 @@ pub const Cell = struct {
     /// The box of each panel, when it has more than one. The water between two
     /// panels has no chart.
     panels: []const Box = &.{},
+
+    pub fn isIn(self: *const Cell, district: u8) bool {
+        return self.districts & bitOf(district) != 0;
+    }
 
     /// The boxes that have a chart in them: `box`, or one for each panel.
     pub fn boxes(self: *const Cell) []const Box {
@@ -136,6 +141,12 @@ pub const regions = [_]Region{
     .{ .id = "d14", .district = 14, .name = "Pacific Islands", .blurb = "Hawaii, Guam and American Samoa", .west = -160.6, .south = 18.6, .east = -154.6, .north = 22.4, .panel = .hawaii },
     .{ .id = "d17", .district = 17, .name = "Alaska", .blurb = "All of Alaska", .west = -169.0, .south = 51.5, .east = -130.5, .north = 71.4, .panel = .alaska },
 };
+
+/// The bit of a district in `Cell.districts`, or 0 for one that no region has.
+pub fn bitOf(district: u8) u16 {
+    for (regions, 0..) |r, i| if (r.district == district) return @as(u16, 1) << @intCast(i);
+    return 0;
+}
 
 /// The region with this id, or null.
 pub fn regionById(id: []const u8) ?Region {
@@ -282,7 +293,7 @@ pub fn planFetches(
         if (d == 0) continue;
         var missing: u32 = 0;
         for (cat.cells) |c| {
-            if (c.district != d or c.zip_url.len == 0) continue;
+            if (!c.isIn(d) or c.zip_url.len == 0) continue;
             if (again or !isHeld(held, c.name)) missing += 1;
         }
         if (missing >= bundle_at) bundled[d] = true;
@@ -294,14 +305,17 @@ pub fn planFetches(
     // A bundle counts only the cells this device lacks, so the download's
     // total matches the picker's count. Its bytes are the whole district's,
     // because the whole district transfers.
+    var before: u16 = 0;
     for (0..256) |d| {
         if (!bundled[d]) continue;
+        defer before |= bitOf(@intCast(d));
         var cells: u32 = 0;
         var bytes: u64 = 0;
         for (cat.cells) |c| {
-            if (c.district != d or c.zip_url.len == 0) continue;
+            if (!c.isIn(@intCast(d)) or c.zip_url.len == 0) continue;
             bytes += c.zip_bytes;
-            if (again or !isHeld(held, c.name)) cells += 1;
+            // One in two bundles is one chart.
+            if (c.districts & before == 0 and (again or !isHeld(held, c.name))) cells += 1;
         }
         try out.append(alloc, .{ .district = @intCast(d), .cells = cells, .bytes = bytes });
     }
@@ -311,7 +325,7 @@ pub fn planFetches(
     for (picked) |i| {
         const c = cat.cells[i];
         if (c.zip_url.len == 0) continue;
-        if (c.district != 0 and bundled[c.district]) continue;
+        if (c.districts & before != 0) continue;
         if (!again and isHeld(held, c.name)) continue;
         try out.append(alloc, .{ .cell = i, .cells = 1, .bytes = c.zip_bytes });
     }
@@ -347,6 +361,17 @@ fn tagInt(s: []const u8, comptime name: []const u8, comptime T: type) T {
     const v = tag(s, name) orelse return 0;
     if (v.len == 0) return 0;
     return std.fmt.parseInt(T, v, 10) catch 0;
+}
+
+/// Every district that the cell has.
+fn districtsOf(block: []const u8) u16 {
+    const open = "<coast_guard_district>";
+    var out: u16 = 0;
+    var rest = block;
+    while (std.mem.indexOf(u8, rest, open)) |i| : (rest = rest[i + open.len ..]) {
+        out |= bitOf(tagInt(rest[i..], "coast_guard_district", u8));
+    }
+    return out;
 }
 
 /// The usage band a cell name states. S-57 puts it in the third character.
@@ -462,7 +487,7 @@ pub fn parse(gpa: std.mem.Allocator, xml: []const u8) !Catalog {
             .issued = try a.dupe(u8, tag(block, "isdt") orelse ""),
             .zip_url = try a.dupe(u8, tag(block, "zipfile_location") orelse ""),
             .zip_bytes = tagInt(block, "zipfile_size", u64),
-            .district = tagInt(block, "coast_guard_district", u8),
+            .districts = districtsOf(block),
             .band = bandOf(name),
             .box = try coverage(a, block),
             .panels = try panelBoxes(a, block),
@@ -500,9 +525,8 @@ pub fn selectRegions(
     var members: std.ArrayList(u32) = .empty;
     defer members.deinit(alloc);
     for (cat.cells, 0..) |c, i| {
-        if (c.district == 0) continue;
         for (districts) |d| {
-            if (c.district == d) {
+            if (c.isIn(d)) {
                 in[i] = true;
                 try members.append(alloc, @intCast(i));
                 break;
@@ -751,7 +775,7 @@ test "parse reads every field the picker shows" {
     try testing.expectEqualStrings("20250801", c.issued);
     try testing.expectEqualStrings("https://charts.noaa.gov/ENCs/US5MD1MC.zip", c.zip_url);
     try testing.expectEqual(@as(u64, 1048576), c.zip_bytes);
-    try testing.expectEqual(@as(u8, 5), c.district);
+    try testing.expect(c.isIn(5) and c.districts == bitOf(5));
     try testing.expect(c.box.known);
 }
 
@@ -1045,7 +1069,7 @@ fn planCovers(
             continue;
         }
         for (cat.cells, 0..) |c, i| {
-            if (c.district != t.district or c.zip_url.len == 0) continue;
+            if (!c.isIn(t.district) or c.zip_url.len == 0) continue;
             try testing.expect(!seen[i]);
             seen[i] = true;
         }
@@ -1108,7 +1132,7 @@ test "a district mostly held comes cell by cell instead of whole" {
     var names: std.ArrayList([]const u8) = .empty;
     defer names.deinit(testing.allocator);
     for (cat.cells) |c| {
-        if (c.district == d and names.items.len < 38) try names.append(testing.allocator, c.name);
+        if (c.isIn(d) and names.items.len < 38) try names.append(testing.allocator, c.name);
     }
     std.mem.sort([]const u8, names.items, {}, struct {
         fn lt(_: void, a: []const u8, b: []const u8) bool {
@@ -1134,7 +1158,7 @@ test "a bundle over held water counts only the charts it adds" {
     defer names.deinit(testing.allocator);
     var district_bytes: u64 = 0;
     for (cat.cells) |c| {
-        if (c.district != d) continue;
+        if (!c.isIn(d)) continue;
         district_bytes += c.zip_bytes;
         if (names.items.len < 10) try names.append(testing.allocator, c.name);
     }
@@ -1170,7 +1194,7 @@ test "repairing a held district fetches the bundle again" {
 
     var names: std.ArrayList([]const u8) = .empty;
     defer names.deinit(testing.allocator);
-    for (cat.cells) |c| if (c.district == d) try names.append(testing.allocator, c.name);
+    for (cat.cells) |c| if (c.isIn(d)) try names.append(testing.allocator, c.name);
     std.mem.sort([]const u8, names.items, {}, struct {
         fn lt(_: void, a: []const u8, b: []const u8) bool {
             return std.mem.order(u8, a, b) == .lt;
@@ -1307,4 +1331,34 @@ test "a chart that NOAA cancelled is withdrawn, and no water loads or counts it"
     try testing.expectEqual(1, cost(&cat, picked, &.{}).cells);
     const held = [_]Installed{.{ .name = "US5MD2MC", .edition = 12, .update = 0 }};
     try testing.expectEqual(1, withdrawn(&cat, &held, 1));
+}
+
+test "a chart that NOAA files under two districts belongs to both, and counts one time" {
+    // As US3NJ1AC in the list of December 2026
+    var xml: std.ArrayList(u8) = .empty;
+    defer xml.deinit(testing.allocator);
+    try xml.appendSlice(testing.allocator, "<EncProductCatalog>");
+    for (0..60) |i| {
+        try xml.print(testing.allocator, "<cell><name>US5AA{d:0>3}</name><zipfile_location>https://charts.example/{d}.zip</zipfile_location><zipfile_size>10</zipfile_size>", .{ i, i });
+        // The districts 1, both, and 5
+        if (i < 40) try xml.appendSlice(testing.allocator, "<coast_guard_district>1</coast_guard_district>");
+        if (i >= 20) try xml.appendSlice(testing.allocator, "<coast_guard_district>5</coast_guard_district>");
+        try xml.appendSlice(testing.allocator, "</cell>");
+    }
+    try xml.appendSlice(testing.allocator, "</EncProductCatalog>");
+    var cat = try parse(testing.allocator, xml.items);
+    defer cat.deinit();
+
+    for ([_]struct { []const u8, usize }{ .{ &.{1}, 40 }, .{ &.{5}, 40 }, .{ &.{ 1, 5 }, 60 }, .{ &.{9}, 0 } }) |c| {
+        const picked = try selectRegions(testing.allocator, &cat, c[0]);
+        defer testing.allocator.free(picked);
+        try testing.expectEqual(c[1], picked.len);
+        const plan = try planFetches(testing.allocator, &cat, c[0], &.{}, false);
+        defer testing.allocator.free(plan);
+        var cells: usize = 0;
+        for (plan) |t| cells += t.cells;
+        try testing.expectEqual(c[1], cells);
+        // Each district comes as one file.
+        try testing.expectEqual(if (c[1] == 0) 0 else c[0].len, plan.len);
+    }
 }

@@ -1672,7 +1672,7 @@ pub const Service = struct {
         const cat = &(self.cat orelse return false);
         const before = self.plan.items.len;
         for (cat.cells) |c| {
-            if (c.district != district or c.zip_url.len == 0) continue;
+            if (!c.isIn(district) or c.zip_url.len == 0) continue;
             if (!self.again and noaa.isHeld(self.held.items, c.name)) continue;
             self.planAppend(c.name, c.zip_url, c.zip_bytes, 1, 0);
         }
@@ -2283,7 +2283,7 @@ pub const Handle = struct {
         var band: u8 = 0;
         for ([_]u8{ 3, 2, 1 }) |b| {
             for (cat.cells) |c| {
-                if (c.district == region.district and c.band == b and c.box.known) {
+                if (c.isIn(region.district) and c.band == b and c.box.known) {
                     band = b;
                     break;
                 }
@@ -2294,7 +2294,7 @@ pub const Handle = struct {
 
         var n: usize = 0;
         for (cat.cells) |c| {
-            if (c.district != region.district or !c.box.known) continue;
+            if (!c.isIn(region.district) or !c.box.known) continue;
             if (c.band != band) continue;
             if (out) |o| {
                 if (n < cap) o[n] = .{
