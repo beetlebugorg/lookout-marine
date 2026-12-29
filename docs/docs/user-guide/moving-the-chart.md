@@ -68,9 +68,9 @@ A Mac uses Command in place of Ctrl.
 |---|---|
 | Drag | Moves the chart. Let go while you move, and it glides to a stop. |
 | Shift and drag | Turns the chart. |
-| Wheel, or two fingers on a trackpad | Zooms at the pointer. |
-| Pinch on a trackpad | Zooms at the pointer. |
-| Double click | Zooms in at the pointer. |
+| Wheel, or two fingers on a trackpad | Zooms at the pointer. A symbol under the pointer stays where it is. |
+| Pinch on a trackpad | The same. |
+| Double click | Zooms in at the pointer, and a symbol there stays too. |
 | Right button | Opens the menu of that place. |
 | Pointer on a ship | Shows its data. |
 | Click on a ship | Keeps its card open. A click elsewhere closes it. |

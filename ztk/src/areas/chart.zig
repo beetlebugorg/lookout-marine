@@ -165,14 +165,14 @@ fn fling(c: Call) Result {
     return .empty;
 }
 
-const Zoom = struct { steps: f64, at: ?[2]f64, ease: bool };
+const Zoom = struct { steps: f64, at: ?[2]f64, ease: bool, symbol: bool };
 
 fn zoom(c: Call) Result {
-    try c.count(1, null, "steps ?-at {x y}? ?-ease bool?");
+    try c.count(1, null, "steps ?-at {x y}? ?-ease bool? ?-symbol bool?");
     const steps = try c.number(0);
-    const o = try c.options(1, struct { at: ?[2]f64 = null, ease: bool = true });
+    const o = try c.options(1, struct { at: ?[2]f64 = null, ease: bool = true, symbol: bool = false });
     arrive();
-    try ch().act(zoomJob, Zoom{ .steps = steps, .at = o.at, .ease = o.ease });
+    try ch().act(zoomJob, Zoom{ .steps = steps, .at = o.at, .ease = o.ease, .symbol = o.symbol });
     return .empty;
 }
 
@@ -448,7 +448,9 @@ fn flingJob(x: *Chart, v: [2]f64) void {
 fn zoomJob(x: *Chart, z: Zoom) void {
     const h = x.h orelse return;
     const at = z.at orelse [2]f64{ @as(f64, @floatFromInt(x.size.w)) / 2, @as(f64, @floatFromInt(x.size.h)) / 2 };
-    const f = if (z.ease and (x.glide orelse 1) > 0) x.api.zoom_at_logical else x.api.zoom_about_logical;
+    const eases = z.ease and (x.glide orelse 1) > 0;
+    if (z.symbol) return x.api.zoom_on_symbol(h, z.steps, @floatCast(at[0]), @floatCast(at[1]), @intFromBool(eases));
+    const f = if (eases) x.api.zoom_at_logical else x.api.zoom_about_logical;
     f(h, z.steps, @floatCast(at[0]), @floatCast(at[1]));
 }
 

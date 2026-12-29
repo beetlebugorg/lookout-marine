@@ -450,6 +450,7 @@ const Core = struct {
     closed: u32 = 0,
     zoom_at: [2]f32 = .{ 0, 0 },
     eased: bool = false,
+    on_symbol: bool = false,
     glided: c.View = .{},
     glide: f64 = 0,
     paths: usize = 0,
@@ -547,6 +548,7 @@ const Core = struct {
         .fling_start = fling,
         .zoom_at_logical = zoomAt,
         .zoom_about_logical = zoomAbout,
+        .zoom_on_symbol = zoomOn,
         .rotate_drag_logical = rotate,
         .reset_rotation = northup,
         .screen_to_geo = toGeo,
@@ -1215,6 +1217,11 @@ const Core = struct {
         zoomAbout(h, n, x, y);
         of(h).eased = true;
     }
+    fn zoomOn(h: *c.Handle, n: f64, x: f32, y: f32, eases: c_int) callconv(.c) void {
+        zoomAbout(h, n, x, y);
+        of(h).eased = eases != 0;
+        of(h).on_symbol = true;
+    }
     fn zoomAbout(h: *c.Handle, n: f64, x: f32, y: f32) callconv(.c) void {
         of(h).view.zoom += n;
         of(h).zoom_at = .{ x, y };
@@ -1565,6 +1572,11 @@ test "the state is the one after the last frame, and an action changes it later"
     try r.until("lindex [lookout::chart view] 2", "10.0");
     try testing.expectEqual([2]f32{ 10, 20 }, r.core.zoom_at);
     try testing.expect(!r.core.eased);
+    try testing.expect(!r.core.on_symbol);
+    try r.expect("lookout::chart zoom 1 -at {30 40} -symbol 1", "");
+    try r.until("lindex [lookout::chart view] 2", "11.0");
+    try testing.expect(r.core.on_symbol and r.core.eased);
+    try testing.expectEqual([2]f32{ 30, 40 }, r.core.zoom_at);
     try r.expect("lookout::chart rotate 0 0 1 1; lookout::chart courseup on", "");
     try r.until("list [lindex [lookout::chart view] 3] [lookout::chart courseup]", "90.0 on");
     try r.expect("lookout::chart northup; lookout::chart fit", "");
@@ -1982,7 +1994,7 @@ test "a wrong word is an error at once, with a code" {
         .{ "pan 1 1e999", "NUMBER", "expected a number but got \"1e999\"" },
         .{ "follow maybe", "BOOL", "expected a boolean but got \"maybe\"" },
         .{ "zoom 1 -at 3", "POINT", "expected a point \"x y\" but got \"3\"" },
-        .{ "zoom 1 -to 3", "OPTION", "unknown option \"-to\": must be -at or -ease" },
+        .{ "zoom 1 -to 3", "OPTION", "unknown option \"-to\": must be -at, -ease, or -symbol" },
         .{ "zoom 1 -at", "ARGS", "value for \"-at\" missing" },
         .{ "go 39 -176", "PLACE", "expected a longitude and a latitude but got \"39 -176\"" },
         .{ "go 1 1 -zoom 1 -scale 1", "OPTION", "-zoom and -scale do not go together" },

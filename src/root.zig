@@ -20,6 +20,7 @@ const stackprobe = @import("stackprobe.zig");
 const builtin = @import("builtin");
 const cc = @import("c.zig").c;
 const cthost = @import("ct/host.zig"); // the renderer, behind one struct
+const ctsymbol = @import("ct/symbol.zig");
 pub const SharedTexture = cthost.SharedTexture;
 pub const SharedHandle = @import("charttable").gpu.SharedHandle;
 pub const freeSharedHandle = cthost.freeSharedHandle;
@@ -1251,6 +1252,8 @@ pub const Lookout = struct {
     /// Follow mode and course-up, off until a shell turns them on.
     follow: Follow = .{},
     glide: Glide = .{},
+    /// The point of the last zoom on a symbol, and the place of that symbol.
+    zoom_on: ?struct { x: f32, y: f32, ms: i64, at: ?camera.Vec2 } = null,
     /// Since when the last picture stays up, as the renderer has nothing yet
     /// for a view that the chart jumped to. 0 when it does not.
     hold_ms: i64 = 0,
@@ -3464,6 +3467,7 @@ pub const Lookout = struct {
         const rotation = v.rotation_deg * std.math.pi / 180.0;
         const goal = if (@abs(rotation - old.rotation) < 1e-9) self.glide.goal() else null;
         self.glide.stop();
+        self.zoom_on = null;
         self.cam.center = camera.lonLatToWorld(v.lon, v.lat);
         self.cam.zoom = cthost.toCt(v.zoom);
         self.cam.rotation = goal orelse rotation;
@@ -3629,6 +3633,7 @@ pub const Lookout = struct {
     // Mouse coords from a HiDPI window arrive in logical points — which is the
     // camera's own unit now, so they pass straight through.
     pub fn panLogical(self: *Lookout, dx_pt: f32, dy_pt: f32) void {
+        self.zoom_on = null;
         self.moveByHand();
         self.follow.pan(self.cam, dx_pt, dy_pt);
         self.markDirty();
@@ -3660,6 +3665,33 @@ pub const Lookout = struct {
         self.zoomByHand();
         self.follow.zoomAbout(self.cam, dzoom, x_pt, y_pt);
         self.markDirty();
+    }
+
+    /// A zoom by a wheel, a touchpad, or a double click. On a symbol it pivots about the true
+    /// place of that symbol, so the symbol stands still: the pointer is a few points beside
+    /// that place, and those points would grow with the chart.
+    pub fn zoomOnSymbol(self: *Lookout, dzoom: f64, x_pt: f32, y_pt: f32, eases: bool) void {
+        const at = if (self.follow.on) null else self.zoomPivot(x_pt, y_pt);
+        const p: [2]f32 = if (at) |w| on: {
+            const s = self.cam.worldToScreen(w);
+            break :on .{ @floatCast(s.x), @floatCast(s.y) };
+        } else .{ x_pt, y_pt };
+        if (eases) self.zoomAtLogical(dzoom, p[0], p[1]) else self.zoomAboutLogical(dzoom, p[0], p[1]);
+    }
+
+    /// One zoom has one symbol. Steps at the same point belong together until the chart
+    /// stood for this long.
+    const zoom_pause_ms = 400;
+
+    fn zoomPivot(self: *Lookout, x_pt: f32, y_pt: f32) ?camera.Vec2 {
+        const now = clock.ticksMs();
+        if (self.zoom_on) |*z| if (z.x == x_pt and z.y == y_pt and (now - z.ms < zoom_pause_ms or self.cam.animating())) {
+            z.ms = now;
+            return z.at;
+        };
+        const at = ctsymbol.under(&self.ct.m, x_pt, y_pt);
+        self.zoom_on = .{ .x = x_pt, .y = y_pt, .ms = now, .at = at };
+        return at;
     }
 
     /// Rotate the view about its centre by the angle the cursor swept from
@@ -5680,6 +5712,7 @@ test {
     _ = cstyle;
     _ = @import("ct/tiles.zig");
     _ = @import("ct/signs.zig");
+    _ = @import("ct/symbol.zig");
     _ = ctprovided;
     _ = cthost;
     _ = craster;

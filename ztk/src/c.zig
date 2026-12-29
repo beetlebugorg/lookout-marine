@@ -351,6 +351,7 @@ pub const Api = struct {
     fling_start: *const fn (*Handle, f64, f64) callconv(.c) void,
     zoom_at_logical: *const fn (*Handle, f64, f32, f32) callconv(.c) void,
     zoom_about_logical: *const fn (*Handle, f64, f32, f32) callconv(.c) void,
+    zoom_on_symbol: *const fn (*Handle, f64, f32, f32, c_int) callconv(.c) void,
     rotate_drag_logical: *const fn (*Handle, f32, f32, f32, f32) callconv(.c) void,
     reset_rotation: *const fn (*Handle) callconv(.c) void,
     screen_to_geo: *const fn (*Handle, f32, f32, *f64, *f64) callconv(.c) void,
@@ -521,6 +522,7 @@ pub const core: Api = .{
     .fling_start = lookout_fling_start,
     .zoom_at_logical = lookout_zoom_at_logical,
     .zoom_about_logical = lookout_zoom_about_logical,
+    .zoom_on_symbol = lookout_zoom_on_symbol,
     .rotate_drag_logical = lookout_rotate_drag_logical,
     .reset_rotation = lookout_reset_rotation,
     .screen_to_geo = lookout_screen_to_geo,
@@ -812,6 +814,7 @@ extern fn lookout_pan_logical(h: *Handle, dx_pt: f32, dy_pt: f32) void;
 extern fn lookout_fling_start(h: *Handle, vx: f64, vy: f64) void;
 extern fn lookout_zoom_at_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32) void;
 extern fn lookout_zoom_about_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32) void;
+extern fn lookout_zoom_on_symbol(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32, eases: c_int) void;
 extern fn lookout_rotate_drag_logical(h: *Handle, x0_pt: f32, y0_pt: f32, x1_pt: f32, y1_pt: f32) void;
 extern fn lookout_reset_rotation(h: *Handle) void;
 extern fn lookout_screen_to_geo(h: *Handle, x_pt: f32, y_pt: f32, lon: *f64, lat: *f64) void;

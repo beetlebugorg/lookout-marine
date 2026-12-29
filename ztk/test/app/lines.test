@@ -20,7 +20,7 @@ test chart.north-up-2 {north up turns the chart back, and the next zoom is at th
     ztk::inject . wheel 300 200 120
     drive::Settle
     core::calls {chart [nz]o*}
-} -result {{chart northup} {chart zoom 0.25 -at {300 200}}}
+} -result {{chart northup} {chart zoom 0.25 -at {300 200} -symbol 1}}
 
 test window.title-1 {the title is the name of the app, also with an open chart} -body {
     screen_on computer
