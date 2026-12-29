@@ -43,6 +43,11 @@ pub const Cell = struct {
     /// The Coast Guard districts NOAA files it under, a bit for each region in the order of
     /// `regions`. Most cells have one, and some at a border have two or three.
     districts: u16 = 0,
+    /// What the zip must be, for a cell of a signed list. Null for one of NOAA's own list,
+    /// which has no hash.
+    zip_hash: ?[32]u8 = null,
+    /// NOAA has a newer one, and the store of the signed list does not have it yet.
+    newer: bool = false,
     /// Usage band, 1 overview to 6 berthing, from the third character of the
     /// cell name (US5MD1MC is band 5). 0 when the name does not carry one.
     band: u8 = 0,
@@ -192,6 +197,8 @@ pub const Catalog = struct {
     date: []const u8 = "",
     /// The file has its end. One that was cut off lists too few cells.
     whole: bool = false,
+    /// The names that a signed list calls cancelled, in order. Nobody may draw them.
+    cancelled: []const []const u8 = &.{},
 
     pub fn deinit(self: *Catalog) void {
         self.arena.deinit();
@@ -425,6 +432,21 @@ fn panelBoxes(alloc: std.mem.Allocator, block: []const u8) ![]const Box {
         if (b.known) try out.append(alloc, b);
     }
     return out.toOwnedSlice(alloc);
+}
+
+/// The narrowest box around all of these.
+pub fn around(all: []const Box) Box {
+    var out: Box = .{};
+    for (all) |first| {
+        var b: Box = .{ .start = first.start, .south = 90, .north = -90, .known = true };
+        for (all) |x| {
+            b.width = @min(360, @max(b.width, @mod(x.start - first.start, 360) + x.width));
+            b.south = @min(b.south, x.south);
+            b.north = @max(b.north, x.north);
+        }
+        if (!out.known or b.width < out.width) out = b;
+    }
+    return out;
 }
 
 /// The narrowest longitude span containing every one of these points.

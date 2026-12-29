@@ -654,6 +654,7 @@ pub fn build(b: *std.Build) void {
         "src/undrawn.zig",
         "src/chartlinks.zig",
         "src/noaa.zig",
+        "src/chartstore.zig",
         "src/wake.zig",
         "src/noaajob.zig",
         "src/encunpack.zig",
