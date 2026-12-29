@@ -856,7 +856,7 @@ proc page::Wrap {} {
     if {![shown] || ![winfo exists .page.view.rows]} return
     set all [winfo width .page.view]
     if {$all < 100} return
-    # Beside a map the foot stands below the map, and has at most the width of it. With
+    # Beside a map the foot stands below the map, and has at most the half of the page. With
     # the width of the rows, the two sides took width from each other for ever.
     set rest $all
     set low [expr {[Split] && [winfo exists .page.beside] ? [winfo width .page] * 49 / 100 : $all}]

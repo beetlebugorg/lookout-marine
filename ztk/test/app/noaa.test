@@ -599,6 +599,32 @@ test noaa.small-2 {the window turns while the page is open: the map goes to its 
     lappend out [page::at] [winfo exists .page.beside]
 } -cleanup { drive::device phone } -result {1 0 d7 0 1 d7 1 0 d7 Charts 0}
 
+# The foot and the map beside the rows gave each other a new width without an end, so the
+# app stood still. Which text did it depended on its length.
+test noaa.small-4 {beside the map the page comes to rest with a line of each length at its foot} -setup {
+    waters computer
+    rename ::page::Wrap ::page::Wrap0
+    proc ::page::Wrap {} { if {[incr ::turns] <= 40} Wrap0 }
+} -body {
+    set wrong {}
+    foreach size {800x480 844x390 932x430} {
+        wm geometry . $size
+        set ::turns 0
+        drive::Settle
+        for {set n 4} {$n <= 100} {incr n 3} {
+            set ::turns 0
+            page::say [string range [string repeat "Choose an area. " 7] 0 $n]
+            for {set i 0} {$i < 60} {incr i} { update idletasks }
+            if {$::turns > 40} { lappend wrong "$size $n" }
+        }
+    }
+    set wrong
+} -cleanup {
+    rename ::page::Wrap {}
+    rename ::page::Wrap0 ::page::Wrap
+    drive::device phone
+} -result {}
+
 test noaa.near-1 {the water at the place of the chart is the first row, and with no water there the order is that of NOAA} -body {
     set out {}
     foreach view {{-76.4 38.9 9 0} {-122.5 47.6 9 0} {10 54 9 0} {}} {
