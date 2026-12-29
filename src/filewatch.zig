@@ -11,6 +11,9 @@ const std = @import("std");
 pub const every_ms = 5_000;
 /// More charts than this come with the next look, so that few are in the memory twice.
 const most = 16;
+/// An update has its name in the folder before all of it is there, and the time of the folder
+/// stays from then on. So after a change this many looks read the updates themselves.
+const wary = 12;
 
 /// A file as it was. `beside` stands for the updates of a chart in the same folder.
 const State = struct {
@@ -32,7 +35,7 @@ pub const Place = struct { file: []const u8, zip: bool = false };
 pub fn Watch(comptime Opened: type, comptime placeOf: fn ([]const u8) Place, comptime open: fn ([:0]const u8) Opened, comptime close: fn (Opened) void) type {
     return struct {
         const Self = @This();
-        const Seen = struct { open: State, last: State, look: u32 };
+        const Seen = struct { open: State, last: State, look: u32, calm: u8 = wary };
         pub const Change = struct { path: [:0]const u8, now: Opened };
 
         gpa: std.mem.Allocator,
@@ -83,6 +86,14 @@ pub fn Watch(comptime Opened: type, comptime placeOf: fn ([]const u8) Place, com
             w.thread = std.Thread.spawn(.{}, run, .{w}) catch null;
         }
 
+        /// There is no file to look at. `due` is true at once when there is one again.
+        pub fn rest(w: *Self) void {
+            std.debug.assert(w.thread == null);
+            w.next_ms = null;
+            w.look +%= 1;
+            w.forget();
+        }
+
         /// The charts whose files changed, opened again, or null while the thread runs. The
         /// caller closes them or keeps them, and then calls `took`.
         pub fn changed(w: *Self) ?[]const Change {
@@ -105,7 +116,7 @@ pub fn Watch(comptime Opened: type, comptime placeOf: fn ([]const u8) Place, com
             for (w.paths) |path| {
                 const at = placeOf(path);
                 const old = w.seen.getPtr(path);
-                if (!at.zip or !std.mem.eql(u8, archive, at.file)) state = stateOf(at, if (old) |o| o.last else null);
+                if (!at.zip or !std.mem.eql(u8, archive, at.file)) state = stateOf(at, if (old) |o| if (o.calm >= wary) o.last else null else null);
                 archive = if (at.zip) at.file else "";
                 const o = old orelse {
                     const s = state orelse continue;
@@ -118,6 +129,7 @@ pub fn Watch(comptime Opened: type, comptime placeOf: fn ([]const u8) Place, com
                 // A file that is away for now can come back as it was.
                 const s = state orelse continue;
                 defer o.last = s;
+                o.calm = if (s.same(o.last) and s.folder == o.last.folder) @min(o.calm + 1, wary) else 0;
                 if (s.same(o.open) or !s.same(o.last) or w.changes.items.len == most) continue;
                 w.changes.ensureUnusedCapacity(w.gpa, 1) catch return;
                 o.open = s;
@@ -241,11 +253,25 @@ test "a chart opens again when its file or an update changed and then stayed for
     try t.expectEqualStrings("", try Try.look(&w, &buf, &paths));
     try t.expectEqualStrings("C.000 D.000 ", try Try.look(&w, &buf, &paths));
 
+    // The name of an update is there before its end is, and it can rest on its way.
+    const update = try tmp.dir.createFile(io, "A.001", .{});
+    defer update.close(io);
+    for ([_][]const u8{ "", "", "A.000 ", "" }, [_][]const u8{ "head", " and", "", " the end" }) |want, part| {
+        try update.writeStreamingAll(io, part);
+        try t.expectEqualStrings(want, try Try.look(&w, &buf, &paths));
+    }
+    try t.expectEqualStrings("A.000 ", try Try.look(&w, &buf, &paths));
+
     // A file that is away changes nothing, and one that closed is forgotten.
     try tmp.dir.deleteFile(io, "A.000");
     for (0..3) |_| try t.expectEqualStrings("", try Try.look(&w, &buf, &paths));
     try t.expectEqualStrings("", try Try.look(&w, &buf, paths[1..2]));
     try t.expectEqual(1, w.seen.count());
+
+    // With nothing to look at, nobody has to wake.
+    w.rest();
+    try t.expectEqual(null, w.dueIn(every_ms));
+    try t.expect(w.due(0) and w.seen.count() == 0);
 }
 
 test "a change that nobody took is closed at the end" {

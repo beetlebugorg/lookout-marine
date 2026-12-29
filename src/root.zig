@@ -2134,8 +2134,7 @@ pub const Lookout = struct {
             var from: std.ArrayList([:0]const u8) = .empty;
             defer from.deinit(self.alloc);
             for (self.chart_paths.items) |p| if (isSource(p)) from.append(self.alloc, p) catch return;
-            if (from.items.len > 0) self.file_watch.start(now, from.items);
-            return;
+            return if (from.items.len > 0) self.file_watch.start(now, from.items) else self.file_watch.rest();
         }
         const changes = self.file_watch.changed() orelse return;
         defer self.file_watch.took();
