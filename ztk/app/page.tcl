@@ -117,7 +117,7 @@ proc page::go {name args} {
     set was [Large]
     set trail [list {*}[Shown] [list $name {*}$args]]
     Turn
-    Show 1 $was
+    Show $was
 }
 
 proc page::back {} {
@@ -135,12 +135,12 @@ proc page::back {} {
     set was [Large]
     set trail [lrange $trail 0 end-1]
     Turn
-    Show -1 $was
+    Show $was
 }
 
-# Another page slides in. When it has another size, the card goes there from where it is.
-proc page::Show {way was} {
-    if {[Large] == $was || [motion::less]} { motion::turn .page.view.rows $way; return }
+# Another page fades in. When it has another size, the card goes there from where it is.
+proc page::Show {was} {
+    if {[Large] == $was || [motion::less]} { motion::turn .page.view.rows; return }
     dict set ::motion::froms .page [list [winfo x .page] [winfo y .page] [expr {[winfo x .page] + [winfo width .page]}] [expr {[winfo y .page] + [winfo height .page]}]]
     dict unset ::motion::came .page
     screen::layout
@@ -359,7 +359,7 @@ proc page::Side {} {
     }
 }
 
-proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn; motion::turn .page.view.rows 1 }
+proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn; motion::turn .page.view.rows }
 
 # "Settings" on a narrow window: a row for each section.
 proc page::List {} {
