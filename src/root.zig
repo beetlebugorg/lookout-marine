@@ -64,6 +64,7 @@ pub const noaa = @import("noaa.zig");
 pub const bakejob = @import("bakejob.zig");
 pub const bake_rules = @import("shell/bake.zig");
 const zips = @import("zips.zig");
+const filewatch = @import("filewatch.zig");
 const extent = @import("shell/extent.zig"); // the box around all charts
 const frame_rules = @import("shell/frame.zig"); // when the next frame is
 const Glide = @import("shell/glide.zig").Glide; // the way to a new view
@@ -948,6 +949,8 @@ pub const Lookout = struct {
     behind: std.ArrayList(*Behind) = .empty,
     /// The files that changed and were opened again, and when.
     again: std.ArrayList(struct { path: []u8, at: @TypeOf(clock.ticksMs()) }) = .empty,
+    /// Looks for the files that a person replaced.
+    file_watch: FileWatch,
     /// The failures of the tiles that `dropFailed` has looked at.
     failures_seen: u32 = 0,
     /// A chart that failed stays open, as it is the only one. Its next good tile ends that.
@@ -1281,6 +1284,7 @@ pub const Lookout = struct {
                 break :blk marks.Store.open(alloc, p, clock.wallMs());
             } else marks.Store.init(alloc),
             .rasters = craster.Rasters.init(alloc),
+            .file_watch = .init(alloc),
         };
         // After the struct is in place: the tile workers take a pointer to the
         // engine lock that lives in it, so the Host cannot be built before its
@@ -2109,6 +2113,59 @@ pub const Lookout = struct {
         self.charts.items[i] = chart;
         self.noteLacking(path, slot.lacks);
         return true;
+    }
+
+    const FileWatch = filewatch.Watch(Slot, placeOfFile, Slot.open, closeSlot);
+
+    fn placeOfFile(path: []const u8) filewatch.Place {
+        return if (zips.split(path)) |in| .{ .file = in.archive, .zip = true } else .{ .file = path };
+    }
+
+    fn closeSlot(slot: Slot) void {
+        if (slot.chart) |c| cc.tile57_chart_close(c);
+    }
+
+    /// A person can replace the file of a chart that is open. The chart of now takes its
+    /// place, and the picture of before stays until the new one is made.
+    fn watchFiles(self: *Lookout) void {
+        if (self.loading or self.recomposing or self.adding) return;
+        const now = clock.ticksMs();
+        if (self.file_watch.due(now)) {
+            var from: std.ArrayList([:0]const u8) = .empty;
+            defer from.deinit(self.alloc);
+            for (self.chart_paths.items) |p| if (isSource(p)) from.append(self.alloc, p) catch return;
+            if (from.items.len > 0) self.file_watch.start(now, from.items);
+            return;
+        }
+        const changes = self.file_watch.changed() orelse return;
+        defer self.file_watch.took();
+        var new = false;
+        for (changes) |c| {
+            const i = for (self.chart_paths.items, 0..) |p, i| {
+                if (std.mem.eql(u8, p, c.path)) break i;
+            } else self.charts.items.len;
+            const chart = c.now.chart orelse {
+                // The old chart stays, and the list says that its file does not read.
+                if (i < self.charts.items.len) self.noteRefused(c.path, c.now.why());
+                continue;
+            };
+            self.dropped.ensureUnusedCapacity(self.alloc, 1) catch {
+                closeSlot(c.now);
+                continue;
+            };
+            if (i >= self.charts.items.len) {
+                closeSlot(c.now);
+                continue;
+            }
+            self.engine_mu.lock();
+            self.dropped.appendAssumeCapacity(self.charts.items[i]);
+            self.charts.items[i] = chart;
+            self.engine_mu.unlock();
+            self.noteOpened(c.path);
+            self.noteLacking(self.chart_paths.items[i], c.now.lacks);
+            new = true;
+        }
+        if (new) self.recompose();
     }
 
     fn closeDropped(self: *Lookout) void {
@@ -3219,6 +3276,7 @@ pub const Lookout = struct {
         self.chart_dirs.deinit(self.alloc);
         self.closeDropped();
         self.dropped.deinit(self.alloc);
+        self.file_watch.deinit();
         for (self.again.items) |a| self.alloc.free(a.path);
         self.again.deinit(self.alloc);
         if (self.refused.items.len + self.lacking.items.len > 0) self.faultsChanged();
@@ -3655,6 +3713,7 @@ pub const Lookout = struct {
         // Where the words "This chart did not open" stand, a second sentence is too much.
         self.links.look(box, self.cam.zoom, self.alt_style == null and !self.undrawn_words.failed() and self.ct.tiles.holeIn(box, self.cam.zoom, self.engine_max_zoom, self.stepNow()));
         self.dropFailed();
+        self.watchFiles();
         self.landBehind();
         // After the adopt, which passes the second handle its responses.
         const pictures_busy = self.pictures.step(self);
@@ -3685,6 +3744,7 @@ pub const Lookout = struct {
         step = frame_rules.withSigns(step, signs_ms);
         step = frame_rules.withUnsaved(step, self.unsavedMs());
         step = frame_rules.withUnsaved(step, self.failedMs());
+        step = frame_rules.withUnsaved(step, self.file_watch.dueIn(clock.ticksMs()));
         self.wake.decided(step.verdict == .idle);
         return step;
     }

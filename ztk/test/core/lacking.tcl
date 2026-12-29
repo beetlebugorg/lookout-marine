@@ -31,8 +31,6 @@ check "the page of its set says what it lacks" [until {[row] ne "" && [string ma
 check "the line at the top says so" [until {[lindex [hud::Status] 0] eq "Old charts can miss a danger"}] [said]
 
 # The same chart, whole again, as a person has it after a new copy.
-set file [::lookout::library charts]
-if {[file isfile $set]} { file rename -force $set.whole $set } else { file delete [file rootname $file].001 }
-::lookout::chart open $file
-check "and a whole chart says nothing" [until {[lindex [hud::Status] 0] eq "" && [charts::Incomplete [row]] eq ""}] [said]
+if {[file isfile $set]} { file rename -force $set.whole $set } else { file delete [file rootname [::lookout::library charts]].001 }
+check "the chart opens again by itself, and a whole one says nothing" [until {[lindex [hud::Status] 0] eq "" && [charts::Incomplete [row]] eq ""}] [said]
 exit [expr {$failed > 0}]
