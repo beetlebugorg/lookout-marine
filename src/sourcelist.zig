@@ -7,6 +7,8 @@
 //! in a text file, with the size and the times of each chart. The next look asks the
 //! folder for these, and only a chart that is new or differs is read.
 //!
+//! The charts of a .zip have one size and one time, those of the archive.
+//!
 //! The file is in a folder of the cache for each version of the engine
 //! (root.zig), because another engine can read a source in another way, and an older
 //! one made a prepared chart that is outdated now. Without the file each chart is read
@@ -14,6 +16,7 @@
 
 const std = @import("std");
 const library = @import("library.zig");
+const bake = @import("shell/bake.zig");
 
 const Row = library.InventoryRow;
 
@@ -97,6 +100,9 @@ fn remembering(
     root: []const u8,
     out: *std.ArrayList(Row),
 ) !bool {
+    if (bake.isArchive(root)) if (std.Io.Dir.cwd().statFile(io, root, .{})) |st| {
+        if (st.kind == .file) return ofArchive(a, io, memory, ask, ctx, alloc, root, st, out);
+    } else |_| {};
     const cwd = std.Io.Dir.cwd();
     var dir = try cwd.openDir(io, root, .{ .iterate = true });
     defer dir.close(io);
@@ -138,14 +144,59 @@ fn remembering(
     } else for (paths.items) |path| {
         if (!ask(ctx, alloc, path, out)) return false;
     }
-    std.mem.sort(Row, out.items, {}, struct {
+    sort(out.items);
+    // A disk that takes no file only costs the time of the next look.
+    if (keeps) write(a, io, file, last, root, out.items, &stats) catch {};
+    return true;
+}
+
+/// The rows of the .zip `root`, whose charts draw from there.
+fn ofArchive(
+    a: std.mem.Allocator,
+    io: std.Io,
+    memory: []const u8,
+    ask: library.TakeInventory,
+    ctx: ?*anyopaque,
+    alloc: std.mem.Allocator,
+    root: []const u8,
+    st: std.Io.File.Stat,
+    out: *std.ArrayList(Row),
+) !bool {
+    const look: *const library.Look = if (ctx) |p| @ptrCast(@alignCast(p)) else &.{};
+    // Only the names are asked for, and they come at once.
+    if (!look.into_zip) return ask(ctx, alloc, root, out);
+    const whole = try std.fmt.allocPrint(a, "{s}\t{d}", .{ root, st.size });
+    const file = try std.fmt.allocPrint(a, "{s}/sources-{x:0>16}.txt", .{ memory, std.hash.Wyhash.hash(0, root) });
+    var known = std.StringHashMap(Known).init(a);
+    const last = try read(a, io, file, whole, &known);
+    var it = known.valueIterator();
+    while (it.next()) |k| {
+        if (k.mtime != st.mtime.nanoseconds or k.ctime != st.ctime.nanoseconds) break;
+        try append(alloc, out, k.row);
+    } else if (known.count() > 0) {
+        sort(out.items);
+        return true;
+    }
+    drop(alloc, out);
+    if (!ask(ctx, alloc, root, out)) return false;
+    var stats = std.StringHashMap(std.Io.File.Stat).init(a);
+    for (out.items) |r| {
+        // A list with a hole would hide this one the next time.
+        if (!isWritable(r)) return true;
+        var own = st;
+        own.size = r.bytes;
+        try stats.put(r.path, own);
+    }
+    write(a, io, file, last, whole, out.items, &stats) catch {};
+    return true;
+}
+
+fn sort(rows: []Row) void {
+    std.mem.sort(Row, rows, {}, struct {
         fn lessThan(_: void, x: Row, y: Row) bool {
             return std.mem.lessThan(u8, x.path, y.path);
         }
     }.lessThan);
-    // A disk that takes no file only costs the time of the next look.
-    if (keeps) write(a, io, file, last, root, out.items, &stats) catch {};
-    return true;
 }
 
 fn append(alloc: std.mem.Allocator, out: *std.ArrayList(Row), row: Row) !void {
@@ -209,6 +260,11 @@ fn flag(text: ?[]const u8) ?bool {
     return if (std.mem.eql(u8, s, "0")) false else null;
 }
 
+/// A file that is no chart may be one that could not be read this time.
+fn isWritable(r: Row) bool {
+    return r.kind != .other and std.mem.indexOfAny(u8, r.path, "\t\n") == null and std.mem.indexOfAny(u8, r.name, "\t\n") == null;
+}
+
 /// Writes the list, when it differs from the text `last` of its file.
 fn write(
     a: std.mem.Allocator,
@@ -225,10 +281,8 @@ fn write(
     try w.print("{s}\n{s}\n", .{ head, root });
     for (rows) |r| {
         const st = stats.get(r.path) orelse continue;
-        // A file that is no chart may be one that could not be read this time.
-        if (r.kind == .other or r.bytes != st.size) continue;
+        if (!isWritable(r) or r.bytes != st.size) continue;
         if (now - @max(st.mtime.nanoseconds, st.ctime.nanoseconds) < settled_ns) continue;
-        if (std.mem.indexOfAny(u8, r.path, "\t\n") != null or std.mem.indexOfAny(u8, r.name, "\t\n") != null) continue;
         try w.print("{d}\t{d}\t{d}\t{t}\t{d}\t{d}\t{d}\t{d}\t{d}\t", .{ st.size, st.mtime.nanoseconds, st.ctime.nanoseconds, r.kind, r.scale, r.edition, r.update, @intFromBool(r.outdated), @intFromBool(r.incomplete) });
         if (r.bounds) |b| try w.print("{d} {d} {d} {d}", .{ b[0], b[1], b[2], b[3] }) else try w.writeByte('-');
         try w.print("\t{s}\t{s}\n", .{ r.name, r.path });
@@ -454,4 +508,44 @@ test "a list that says the same is not written again" {
         try t.expectEqual(before.inode, after.inode);
         try t.expectEqual(before.mtime.nanoseconds, after.mtime.nanoseconds);
     }
+}
+
+test "the charts of a zip are read one time, until the zip differs" {
+    var l = try Look.init();
+    defer l.deinit();
+    const Zip = struct {
+        var read_it: usize = 0;
+
+        fn ask(_: ?*anyopaque, alloc: std.mem.Allocator, _: []const u8, out: *std.ArrayList(Row)) bool {
+            read_it += 1;
+            for ([_][]const u8{ "ENC_ROOT/US5MD1MC.000", "ENC_ROOT/US5MD1MC.001" }, [_]library.InventoryKind{ .source, .update }) |path, kind|
+                append(alloc, out, .{ .path = path, .name = "US5MD1MC", .kind = kind, .bytes = 70, .scale = 12000, .edition = 4 }) catch return false;
+            return true;
+        }
+        fn look(self: *Look, into: bool) !usize {
+            read_it = 0;
+            const root = try std.fmt.allocPrint(t.allocator, "{s}/set.zip", .{self.root});
+            defer t.allocator.free(root);
+            var rows = std.ArrayList(Row).empty;
+            defer {
+                drop(t.allocator, &rows);
+                rows.deinit(t.allocator);
+            }
+            var how: library.Look = .{ .into_zip = into };
+            try t.expect(take(Look.io, self.memory, ask, &how, t.allocator, root, &rows));
+            try t.expectEqual(@as(usize, 2), rows.items.len);
+            try t.expectEqualStrings("ENC_ROOT/US5MD1MC.000", rows.items[0].path);
+            try t.expectEqual(@as(u32, 4), rows.items[0].edition);
+            try t.expectEqual(@as(u64, 70), rows.items[0].bytes);
+            return read_it;
+        }
+    };
+    try l.put("charts/set.zip", "one");
+    l.settle();
+    try t.expectEqual(@as(usize, 1), try Zip.look(&l, true));
+    try t.expectEqual(@as(usize, 0), try Zip.look(&l, true));
+    // With the names alone nothing is remembered.
+    try t.expectEqual(@as(usize, 1), try Zip.look(&l, false));
+    try l.put("charts/set.zip", "two, and longer");
+    try t.expectEqual(@as(usize, 1), try Zip.look(&l, true));
 }

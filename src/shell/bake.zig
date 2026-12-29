@@ -151,6 +151,28 @@ pub fn isArchive(path: []const u8) bool {
     return std.ascii.endsWithIgnoreCase(path, ".zip");
 }
 
+/// The path of a chart that stays in its .zip: the path of the archive, a "/", and
+/// the name of the entry. The caller frees it.
+pub fn pathInside(alloc: std.mem.Allocator, archive: []const u8, entry: []const u8) ![:0]u8 {
+    return std.mem.concatWithSentinel(alloc, u8, &.{ archive, "/", entry }, 0);
+}
+
+/// The two parts of a path that `pathInside` made, or null for a file on the disk.
+pub fn inside(path: []const u8) ?struct { archive: []const u8, entry: []const u8 } {
+    const at = std.ascii.findIgnoreCase(path, ".zip/") orelse return null;
+    return .{ .archive = path[0 .. at + 4], .entry = path[at + 5 ..] };
+}
+
+test "a chart in a zip has the path of the archive and the name of its entry" {
+    const p = try pathInside(t.allocator, "/Charts/All.ZIP", "ENC_ROOT/US5MD1MC/US5MD1MC.000");
+    defer t.allocator.free(p);
+    try t.expectEqualStrings("/Charts/All.ZIP/ENC_ROOT/US5MD1MC/US5MD1MC.000", p);
+    try t.expectEqualStrings("/Charts/All.ZIP", inside(p).?.archive);
+    try t.expectEqualStrings("ENC_ROOT/US5MD1MC/US5MD1MC.000", inside(p).?.entry);
+    try t.expect(inside("/Charts/All.zip") == null);
+    try t.expect(inside("/Charts/zip/US5MD1MC.000") == null);
+}
+
 /// Where one prepared chart is written, under `out_dir`.
 ///
 /// Every prepared chart goes in a directory of its own name, which is the

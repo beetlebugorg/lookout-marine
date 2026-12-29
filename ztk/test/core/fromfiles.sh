@@ -23,4 +23,4 @@ echo "This is a letter, and no chart." > "$t/gap/ENC_ROOT/US3CU1EF/US3CU1EF.001"
 for from in gap gap.zip; do
   HOME=$t/$from.home XDG_CONFIG_HOME=$t/$from.home/config XDG_DATA_HOME=$t/$from.home/data ZTK_HEADLESS="${ZTK_HEADLESS-1}" "$1" "$here/lacking.tcl" "$t/$from"
 done
-if ! find "$t/home" -name NOTE.TXT | grep -q .; then echo "FAILED the text of a chart stayed in the zip"; exit 1; fi
+if find "$t/home" "$t/gap.zip.home" -name '*.000' | grep -q .; then echo "FAILED a chart came out of its zip"; exit 1; fi
