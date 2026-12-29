@@ -70,37 +70,35 @@ pub const Connections = lk.connections(.{
     .columns = .{
         .name = .{
             .label = "Name",
-            .desc = "What you call this server. Leave it empty to show the address.",
+            .desc = "Empty shows the address.",
             .optional = true,
         },
         .host = .{
             .label = "Address",
-            .desc = "The name or IP address of the Signal K server.",
+            .desc = "The name or IP address of your server.",
             .default = "",
         },
         .port = .{
             .label = "Port",
-            .desc = "Most Signal K servers stream on port 8375, and on port 3000 with WebSocket.",
+            .desc = "Often 8375, or 3000 with WebSocket.",
             .min = 1,
             .max = 65535,
             .default = transport.default_tcp_port,
         },
         .enabled = .{
             .label = "On",
-            .desc = "Off closes the stream and stops reconnecting.",
             .default = true,
         },
     },
     .Extra = struct {
         websocket: lk.Flag = .{
             .label = "WebSocket",
-            .desc = "Read the WebSocket stream instead of the plain one. " ++
-                "The reference server serves it on port 3000.",
+            .desc = "For servers that send over WebSocket.",
             .default = false,
         },
         mmsi: lk.Text = .{
             .label = "Your MMSI",
-            .desc = "The number of your own AIS transponder, when this source hears it as a ship. A ship with this number near your boat is then not shown.",
+            .desc = "The number of your own AIS. A ship with this number near your boat is not shown.",
             .optional = true,
         },
     },

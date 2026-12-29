@@ -53,8 +53,8 @@ pub const Vessels = struct {
     pub const tab: lk.Tab = .vessels;
 
     vector_min: lk.Num = .{
-        .label = "Course vectors",
-        .desc = "How far ahead of each ship its course line is drawn.",
+        .label = "Course lines",
+        .desc = "How far ahead the line of each ship reaches.",
         .unit = "min",
         .min = 1,
         .max = 24,
@@ -62,7 +62,7 @@ pub const Vessels = struct {
     },
     min_sog: lk.Num = .{
         .label = "Hide ships slower than",
-        .desc = "At 0 each ship shows, also one at anchor. A ship with an alarm always shows.",
+        .desc = "Also hides ships at anchor. At 0 every ship shows. A ship with an alarm always shows.",
         .unit = "kn",
         .min = 0,
         .max = 5,

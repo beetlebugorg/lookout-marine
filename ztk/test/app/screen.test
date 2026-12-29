@@ -101,7 +101,7 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     hud::Fix
     lappend out [fix] [wrong]
     # The button of the boat stays, and says why the chart does not go there.
-    drive::click "The place of the boat is not known"
+    drive::click "Boat position unknown"
     lappend out [.note.text cget -text] [core::calls {chart follow ?}]
     # The line is a text, and the button for it is one of the buttons above it.
     drive::choose Menu "Boat data"
@@ -781,7 +781,7 @@ test pick.copy-3 {it takes the chart, its source, and its data too, also when th
     report 200 300
     drive::click Copy
     lrange [split [clipboard get] \n] 3 end
-} -result [list "The chart has no more to say about it." "US5MD1MC \u00b7 Paper chart 12283" {} "DEPARE US5MD1MC" "OBJNAM: Buoy 5" RTPBCN "  SIGPER: 4"]
+} -result [list "No more details." "US5MD1MC \u00b7 Paper chart 12283" {} "DEPARE US5MD1MC" "OBJNAM: Buoy 5" RTPBCN "  SIGPER: 4"]
 
 test pick.copy-4 {the report of a vessel has no chart, so it ends with its last row} -body {
     screen_on phone symbol [vessel "Thunder Bay"]
@@ -848,7 +848,7 @@ test pick.line-name {a report has the name of its thing, also while the app has 
     foreach size {390x844 1280x800} {
         crossover [list $light $beacon $water]
         wm geometry . $size
-        hud::status old "Old charts can miss a danger"
+        hud::status old "Old charts may be missing a danger"
         drive::Settle
         set line [.what.name cget -text]
         cardpress
@@ -1265,7 +1265,7 @@ test pick.source-1 {the fold has each attribute, and it is closed at the start} 
     report 200 300
     set out [list [string match *OBJNAM* [.report.rows get 1.0 end]]]
     .report.rows see end
-    drive::click "Data of the chart"
+    drive::click "Chart data"
     lappend out [lrange [split [.report.rows get 1.0 end-1c] \n] end-2 end]
     # The text glides to its place first, and the button with it.
     wait 600
@@ -1273,7 +1273,7 @@ test pick.source-1 {the fold has each attribute, and it is closed at the start} 
     lappend out [string match *OBJNAM* [.report.rows get 1.0 end]]
     # The second object has no data, so it has no fold.
     drive::click "Next: 2 of 2"
-    lappend out [drive::sees "Data of the chart"]
+    lappend out [drive::sees "Chart data"]
 } -result [list 0 [list {OBJNAM  Buoy [exit]} RTPBCN "\u2003SIGPER  4"] 0 0]
 
 test pick.keys-2 {the arrows go through the objects} -body {
@@ -1472,7 +1472,7 @@ test alarm.banner-5 {other words come into the banner in place: OK stays, and a 
     set out
 } -result {{1.9 m } 1 0 {1.8 m } 1 0 {1.4 m } 1 0}
 
-# Jeremy saw the words "Old charts can miss a danger" go down with each alarm
+# Jeremy saw the words "Old charts may be missing a danger" go down with each alarm
 # (2026-12-25). They stand in the middle of the row of the buttons, and an alarm
 # comes below that row in each window.
 test alarm.banner-place {the words of the app stand in the bar, and no alarm moves them} -body {
@@ -1480,7 +1480,7 @@ test alarm.banner-place {the words of the app stand in the bar, and no alarm mov
     foreach size {700x900 390x844} {
         screen_on computer
         wm geometry . $size
-        hud::status old "Old charts can miss a danger"
+        hud::status old "Old charts may be missing a danger"
         drive::Settle
         set was [box .bar.words]
         set seen {}
@@ -1512,13 +1512,13 @@ test alarm.banner-whole {the words of the app are whole in the bar of the smalle
     foreach size {320x568 360x640 390x844 700x480} {
         screen_on computer
         wm geometry . $size
-        hud::status old "Old charts can miss a danger"
+        hud::status old "Old charts may be missing a danger"
         drive::Settle
         lappend out [strip] [expr {[winfo width .bar.words] >= [winfo reqwidth .bar.words]}] [wrong]
         hud::status old ""
     }
     lsort -unique $out
-} -result {{} 1 {Old charts can miss a danger}}
+} -result {{} 1 {Old charts may be missing a danger}}
 
 test alarm.banner-2 {at most two, the first one the most urgent, and a count of the others} -body {
     screen_on computer alerts [list [danger 1 alarm] [danger 2 warning] [danger 3 warning] [danger 4 warning]]
@@ -2109,7 +2109,7 @@ test start.kept-1 {a settings file that would not read is named on the first pag
         update
         if {![winfo exists .start.kept]} { lappend out none; continue }
         # Inside the card, also with a long name.
-        lappend out [winfo ismapped .start.kept] [string match "*[file tail $path]" [.start.kept cget -text]] [string match "*cannot save*" [.start.kept cget -text]] \
+        lappend out [winfo ismapped .start.kept] [string match "*[file tail $path]" [.start.kept cget -text]] [string match "*can't read or save*" [.start.kept cget -text]] \
             [expr {[winfo reqwidth .start.kept] <= [winfo width .start]}]
     }
     set out
@@ -2355,7 +2355,7 @@ test library.damaged-1 {a damaged chart that was left out is said at the end of 
     drive::Settle
     set told {}
     foreach w [winfo children .page.view.rows] { if {[winfo exists $w.text]} { lappend told [$w.text cget -text] } }
-    lappend out [expr {"The other charts opened. Get the damaged file again, and add it once more." in $told}]
+    lappend out [expr {"Get the damaged file again and add it. The other charts are fine." in $told}]
     lappend out [charts::Damaged 3]
 } -cleanup { set ::chart::loose $::loose; set ::ready::asked {}; page::close } -result {{1 chart is damaged and was left out. Get the file again.} 0 {1 chart, 1 kB. 1 chart is damaged and was left out} 1 {3 charts are damaged and were left out}}
 
@@ -2479,7 +2479,7 @@ test boat.connections-1 {one press connects Signal K on this computer} -body {
     drive::choose Menu "Boat data"
     drive::click "Signal K on this device"
     set out [list [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]]
-    lappend out [drive::sees "Not connected. The app tries again by itself."]
+    lappend out [drive::sees "Not connected. Trying again…"]
     set ::core::answer connected
     plugin::Ask
     update
@@ -2637,14 +2637,14 @@ test boat.discovery-5 {a system with no search shows the page as before, and an 
     page::open "Boat data"
     update
     lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
-    lappend out [drive::sees "This device finds no instruments by itself. Add each one with its address."] [drive::sees "Add connection"]
+    lappend out [drive::sees "Add each instrument by its address."] [drive::sees "Add connection"]
     lan::says browse _signalk-ws._tcp {error {the Avahi daemon is not running}}
     page::refresh
     set times 0
     set all .page
     while {$all ne ""} {
         set all [lassign $all w]
-        if {[winfo class $w] in {Label Message} && [string match "This device finds no*" [$w cget -text]]} { incr times }
+        if {[winfo class $w] in {Label Message} && [string match "Add each instrument*" [$w cget -text]]} { incr times }
         lappend all {*}[winfo children $w]
     }
     lappend out $times
@@ -2654,16 +2654,16 @@ test boat.discovery-6 {when one search fails and another one finds a server, the
     screen_on phone
     drive::choose Menu "Boat data"
     lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
-    set out [list [drive::sees "This device finds no instruments by itself. Add each one with its address."]]
+    set out [list [drive::sees "Add each instrument by its address."]]
     lan::server _signalk-ws._tcp Aurora aurora.local. 3000
     lappend out [drive::sees Aurora] \
-        [drive::sees "This device finds no instruments by itself. Add each one with its address."] \
-        [drive::sees "This device cannot look for every kind of instrument. Add a missing one with its address."]
+        [drive::sees "Add each instrument by its address."] \
+        [drive::sees "Not in the list? Add it by its address."]
 } -result {1 1 0 1}
 
 test settings.plugin-rows-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
-    foreach {page name} {Ships "Course vector" Alarms "Collision alarm" Display "Upwind angle"} {
+    foreach {page name} {Ships "Course line" Alarms "Collision alarm" Display "Upwind angle"} {
         screen_on computer
         page::open Settings
         drive::click $page
@@ -2689,14 +2689,14 @@ test plugin.list-1 {a plugin that stopped says why} -body {
     screen_on computer plugins [list {*}$stopped {id org.example.tides name Tides version 2.1 origin installed live 1 state running detail {} items {} rights {} settings {}}]
     page::open Plugins
     set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
-    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of the app. It used too much time."] [drive::sees "Version 2.1. You installed it."]
+    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of Lookout. It used too much time."] [drive::sees "Version 2.1. You installed it."]
 } -result {On Stopped 1 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
     lmap {state detail} {connected "42 msg/s" connected "0 deltas/s" connected "own ship not named" reconnecting "" unreachable "" no_address ""} {
         plugin::State [dict create items [list [dict create id a state $state detail $detail]]] {id a} 1
     }
-} -result {Connected {Connected. Nothing comes yet.} {Connected. Own ship not named.} {Not connected. The app tries again by itself.} {No answer. Is the address right, and is it switched on?} {No address yet. Put one in, and the app connects.}}
+} -result {Connected {Connected. No data yet.} {Connected. Own ship not named.} {Not connected. Trying again…} {No answer. Check the address, and that it is turned on.} {Enter an address to connect.}}
 
 set ::tides {id org.example.tides name "Tides" version 1.0 rights {"Draw on the chart." "Fetch data from: tides.example.org."}}
 
@@ -2753,7 +2753,7 @@ test plugin.install-2 {an update says what is new, and an older version says so}
     screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} off {"Draw on the chart."} drops {} older 1}}]
     plugin::Offer /d/Tides.lkplug
     update
-    list [drive::sees "Version 1.0, in place of version 2.0."] [drive::sees "This version is older than the one that you have."] [drive::sees "Raise alarms."] [drive::sees "You switched off, and it stays off"] [drive::sees "It has already"] [llength [drive::Name [drive::find Update -role button]]]
+    list [drive::sees "Version 1.0, in place of version 2.0."] [drive::sees "You have a newer version."] [drive::sees "Raise alarms."] [drive::sees "Stays off"] [drive::sees "It has already"] [llength [drive::Name [drive::find Update -role button]]]
 } -result {1 1 1 1 1 1}
 
 test plugin.install-3 {a damaged file says why, and opens nothing} -body {
@@ -2842,14 +2842,14 @@ test plugin.gone-1 {Save, Remove, and a switch do no harm when the plugin went w
 
 test plugin.notice-2 {the words of the app come first, and a press on the words of a plugin opens the plugins} -body {
     screen_on phone
-    hud::status old "Old charts can miss a danger"
+    hud::status old "Old charts may be missing a danger"
     set out [list [says org.beetlebug.ais notice "No ships heard for 4 min"]]
     hud::status old ""
     lappend out [lindex [hud::Status] 0]
     {*}[lindex [hud::Status] 1]
     update
     lappend out [page::at]
-} -result {{Old charts can miss a danger} {No ships heard for 4 min} Plugins}
+} -result {{Old charts may be missing a danger} {No ships heard for 4 min} Plugins}
 
 test plugin.notice-3 {a plugin that is off says nothing, long words end, and the page of the plugin has them} -body {
     screen_on phone
@@ -2863,7 +2863,7 @@ test plugin.notice-3 {a plugin that is off says nothing, long words end, and the
     page::open Plugins
     update
     drive::click "Ships (AIS)" -role button
-    lappend out [drive::sees On] [drive::sees "Part of the app. No ships heard for 3 min."]
+    lappend out [drive::sees On] [drive::sees "Part of Lookout. No ships heard for 3 min."]
 } -result {{} 60 {} 1 1}
 
 test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
@@ -2871,7 +2871,7 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
     page::open Plugins
     update
     drive::click "Own ship" -role button
-    list [drive::sees Waiting] [drive::sees "Part of the app. Waiting for position."]
+    list [drive::sees Waiting] [drive::sees "Part of Lookout. Waiting for position."]
 } -result {1 1}
 
 set ::ships {
@@ -2976,7 +2976,7 @@ test ais.target-list-5 {the page waits a moment for the first ships, and does no
     screen_on phone table {}
     table::open
     drive::Settle
-    set out [llength [lsearch -all [drive::names] "Nothing to show yet.*"]]
+    set out [llength [lsearch -all [drive::names] "No ships yet.*"]]
     set ::core::table $::ships
     after 200 {set ::go 1}; vwait ::go
     drive::Settle
@@ -2987,13 +2987,13 @@ test ais.target-list-5 {the page waits a moment for the first ships, and does no
     drive::Settle
     after 1800 {set ::go 1}; vwait ::go
     drive::Settle
-    lappend out [llength [lsearch -all [drive::names] "Nothing to show yet.*"]]
+    lappend out [llength [lsearch -all [drive::names] "No ships yet.*"]]
 } -result {0 1 1}
 
 test ais.target-list-4 {with no vessel, and with no plugin, the page says so} -body {
     set ::table::patience 0
     set out {}
-    foreach rows {{} none} text {{Nothing to show yet.*} {Nothing here can*}} {
+    foreach rows {{} none} text {{No ships yet.*} {To see ships*}} {
         screen_on phone table $rows
         table::open
         drive::Settle
@@ -3185,7 +3185,7 @@ test library.remove-1 {a set has a page of its own, and Remove asks first} -setu
         drive::choose Menu Charts
         drive::click "The Bay: more"
         lappend out [.page.top.title cget -text]
-        drive::click "Remove from the list"
+        drive::click "Remove"
         lappend out [core::calls {library remove *}] [page::at]
     }
     lappend out $::asked
@@ -3251,22 +3251,22 @@ test settings.category-1 {the amount on the chart, and Base says what is missing
     screen_on computer
     page::open Display
     set out [setting category { drive::click Base }]
-    lappend out [expr {"Base is not enough to find your way. Many marks and dangers are not on it." in [text_of]}]
+    lappend out [expr {"Not enough to navigate. Many marks and dangers are hidden." in [text_of]}]
     lappend out [setting category { drive::click All }]
 } -result {base 1 other}
 
 test settings.far-1 {a switch shows the small things from far away too} -body {
     screen_on computer
     page::open Display
-    set at [list drive::click "Small things from far away" -role "check box"]
+    set at [list drive::click "Small details when zoomed out" -role "check box"]
     list [setting far-out $at] [setting far-out $at]
 } -result {1 0}
 
 test settings.symbols-1 {the three switches of the symbols} -body {
     screen_on computer
     page::open Display
-    list [setting simple-symbols { drive::click "Simple symbols" -role "check box" }] [setting sectors { drive::click "Full lines of the lights" -role "check box" }] \
-        [setting boundaries { drive::click "Symbols on boundaries" -role "check box" }]
+    list [setting simple-symbols { drive::click "Simple symbols" -role "check box" }] [setting sectors { drive::click "Long light sectors" -role "check box" }] \
+        [setting boundaries { drive::click "Symbols along boundaries" -role "check box" }]
 } -result {1 1 plain}
 
 test settings.sizes-1 {the size stops at the one of S-52 and at twice} -body {
@@ -3277,9 +3277,9 @@ test settings.sizes-1 {the size stops at the one of S-52 and at twice} -body {
     flex scroll .page.view 0 200
     drive::Settle
     set out {}
-    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: less" }]] }
+    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "Symbols and text: less" }]] }
     lookout::mariner set size 1.98
-    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: more" }]] }
+    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "Symbols and text: more" }]] }
     set out
 } -result {1.00 1.00 2.00 2.00}
 
@@ -3373,7 +3373,7 @@ test setup.warning-1 {the first page says that this is a prototype and no certif
         lappend out {*}[hidden_on_start]
     }
     lappend out [.start.early cget -text] [.start.warning cget -text]
-} -cleanup { set ::start::version "" } -result {{Not for navigation} {Lookout is a prototype, and no certified navigation system. Always have official charts aboard.}}
+} -cleanup { set ::start::version "" } -result {{Not for navigation} {Lookout is a prototype, not a certified navigation system. Always carry official charts.}}
 
 # The rows of the open page that have a word at their right
 proc rows_of {} {
@@ -3405,7 +3405,7 @@ test setup.depths-2 {a text that is no draft changes nothing, and says why} -bod
         lappend out [lindex [::lookout::mariner boat] 0] [lindex [split [$w.text cget -text] ,] 0]
     }
     lsort -unique -stride 2 -index 1 $out
-} -result {1.8 {30 m is the most} 2.4 {From the waterline to the lowest point of the keel} 1.8 {Type a number}}
+} -result {1.8 {30 m is the most} 2.4 {From the waterline to the bottom of the keel} 1.8 {Type a number}}
 
 test setup.depths-3 {the chart gets a typed draft at Enter, at the way out of the field, and with the page, and not before} -body {
     set out {}
@@ -3543,7 +3543,7 @@ test settings.soundings-1 {the depth numbers follow the amount, or are always or
     page::open Depths
     update
     flex scroll .page.view 0 1000
-    list [setting soundings { drive::click Always }] [setting soundings { drive::click Never }] [setting soundings { drive::click "With All" }]
+    list [setting soundings { drive::click Always }] [setting soundings { drive::click Never }] [setting soundings { drive::click "In All" }]
 } -result {on off category}
 
 test settings.fallback-font-1 {a language that the font of the chart cannot write gets a font of the system} -setup {
@@ -3596,7 +3596,7 @@ test settings.quality-1 {the five switches of the warnings} -body {
     page::open Advanced
     lmap {text name} {
         "Zoomed in too far" overscale "Dangers in shallow water" isolated-dangers "Quality of the survey" data-quality
-        "Signs for more information" callouts "Edges of the data" meta-bounds
+        "Information signs" callouts "Edges of the data" meta-bounds
     } { setting $name { drive::click $text -role "check box" } }
 } -result {0 1 1 1 1}
 
@@ -3950,7 +3950,7 @@ test library.lacks-2 {a chart that draws from its own file and lacks an update h
     core::tell Chart
     drive::Settle
     lappend out [charts::About $row] [chart::LackingOf {path /d/Bay.zip made /app/Bay}]
-} -result {{Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {} {3 charts, 2 MB} 0 {3 charts, 2 MB} US5DD}
+} -result {{Old charts may be missing a danger} {3 charts, 2 MB. 1 chart is missing an update} 1 {Old charts may be missing a danger} {3 charts, 2 MB. 1 chart is missing an update} 1 {} {3 charts, 2 MB} 0 {3 charts, 2 MB} US5DD}
 
 test library.old-3 {new editions from NOAA that are not ready yet say nothing while the work runs} -body {
     set out {}
@@ -3964,7 +3964,7 @@ test library.old-3 {new editions from NOAA that are not ready yet say nothing wh
         lappend out [lindex [hud::Status] 0]
     }
     set out
-} -result {{} {Old charts can miss a danger} {Old charts can miss a danger}}
+} -result {{} {Old charts may be missing a danger} {Old charts may be missing a danger}}
 
 # A chart with a refused update looked like one that is up to date (S-64 2.2.4)
 test library.lacks-1 {a chart that lacks an update is named on the page, on the line at the top, and not when its set is off} -body {
@@ -3981,7 +3981,7 @@ test library.lacks-1 {a chart that lacks an update is named on the page, on the 
         lappend out [lindex [hud::Status] 0]
     }
     set out
-} -result {{Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {} {}}
+} -result {{Old charts may be missing a danger} {3 charts, 2 MB. 1 chart is missing an update} 1 {} {}}
 
 test library.count-1 {beside a page of a wide window a person sees the count, and on a phone after the page} -body {
     set out {}
@@ -4014,14 +4014,14 @@ test library.old-1 {a chart of an older Lookout says so at the top and on its pa
         lappend out [charts::About [charts::Find /d/Bay]]
     }
     join $out \n
-} -result {Old charts can miss a danger
-3 charts, 2 MB. 1 file not ready. 2 charts can miss a danger
-Old charts can miss a danger
-3 charts, 2 MB. 2 charts can miss a danger
+} -result {Old charts may be missing a danger
+3 charts, 2 MB. 1 file not ready. 2 charts may be missing a danger
+Old charts may be missing a danger
+3 charts, 2 MB. 2 charts may be missing a danger
 
-3 charts, 2 MB. 2 charts can miss a danger}
+3 charts, 2 MB. 2 charts may be missing a danger}
 
-test library.old-2 {a file of an older Lookout that is only open, and on no list, says that it can miss a danger} -body {
+test library.old-2 {a file of an older Lookout that is only open, and on no list, says that it may be missing a danger} -body {
     screen_on phone
     set out {}
     foreach {old f} {/d/a.pmtiles /d/a.pmtiles {} /d/b.pmtiles} {
@@ -4035,13 +4035,13 @@ test library.old-2 {a file of an older Lookout that is only open, and on no list
         proc under {w} { if {[winfo class $w] in {Label Message}} { lappend ::texts [$w cget -text] }; foreach c [winfo children $w] { under $c } }
         set ::texts {}
         under .page
-        lappend out [llength [lsearch -all $::texts "*not on your list. It can miss a danger"]]
+        lappend out [llength [lsearch -all $::texts "*not in your list. It may be missing a danger"]]
         set ::chart::loose {}
         set ::chart::old {}
         page::close
     }
     set out
-} -result {{Old charts can miss a danger} 1 1 {} 0 0}
+} -result {{Old charts may be missing a danger} 1 1 {} 0 0}
 
 test library.prepare-3 {the charts of before that the app reads during the work are not new} -body {
     screen_on phone
@@ -4079,7 +4079,7 @@ test library.drop-1 {a drop on the window goes the way of the dialog} -body {
     event generate . <<Drop:DND_Files>> -data [list /d/US5.000 "/d/My charts"]
     update
     lappend out [core::calls {library prepare *}] [page::at] [winfo exists .note]
-} -result {{Let go to add this to your charts.} {{library prepare /d/US5.000} {library prepare {/d/My charts}}} Charts 0}
+} -result {{Drop to add to your charts} {{library prepare /d/US5.000} {library prepare {/d/My charts}}} Charts 0}
 
 test library.list-6 {two sets of one office have the name of their file too} -body {
     screen_on phone sets [list [dict replace [lindex $two 0] name NOAA] [dict replace [lindex $two 1] name NOAA]]

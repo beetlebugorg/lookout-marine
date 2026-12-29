@@ -107,7 +107,7 @@ proc screen::open {} {
     bind . <Button-1> {+if {[hold::shown] && ![string match .hold* %W] && ![string match .chart* %W]} hold::close}
     bind . <Escape> screen::Escape
     tkdnd::drop_target register . DND_Files
-    bind . <<DropEnter>> {screen::note "Let go to add this to your charts."}
+    bind . <<DropEnter>> {screen::note "Drop to add to your charts"}
     bind . <<DropLeave>> {screen::note ""}
     bind . <<Drop:DND_Files>> {chart::Dropped %D}
     # A file that another app opens in this one, such as the Finder or a mail

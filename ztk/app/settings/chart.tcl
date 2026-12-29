@@ -29,22 +29,22 @@ proc settings::Display {} {
     online::Note
     page::head Colors
     Schemes
-    page::head "How much the chart shows"
+    page::head "Detail"
     Pick "" "" category {base Base standard Standard other All}
     page::say [dict get {
-        base "Base is not enough to find your way. Many marks and dangers are not on it."
-        standard "Standard is right for most trips."
-        other "All has everything that the chart knows."
+        base "Not enough to navigate. Many marks and dangers are hidden."
+        standard "Right for most trips."
+        other "Everything in the chart."
     } [get category]]
-    On "Small things from far away" "They hide until you zoom in. The chart can get very full." far-out
+    On "Small details when zoomed out" "The chart can get crowded" far-out
     page::head Symbols
     On "Simple symbols" "Easy to see from far away" simple-symbols
-    On "Full lines of the lights" "To the end of their range" sectors
-    page::on "Symbols on boundaries" "Not only a line" [expr {[get boundaries] eq "symbolized"}] settings::Boundaries
-    Size "All symbols and text" size
-    page::head "The chart now"
+    On "Long light sectors" "Drawn to the range of the light" sectors
+    page::on "Symbols along boundaries" "" [expr {[get boundaries] eq "symbolized"}] settings::Boundaries
+    Size "Symbols and text" size
+    page::head "This view"
     page::buttons {{"Scale…" {commands::run scale}} {"Add a picture…" {commands::run pictures}}}
-    if {[commands::can forget]} { page::buttons {{"Forget all pictures…" {commands::run forget}}} }
+    if {[commands::can forget]} { page::buttons {{"Remove all pictures…" {commands::run forget}}} }
     plugin::Section display
 }
 
@@ -132,7 +132,7 @@ proc settings::Depths {} {
     Water $four
     page::to "Your boat" "The depths for its draft" [depths::Short] {page::go Boat}
     foreach {text sub name} {
-        "Safety line" "Less is not safe" safety-contour
+        "Safety line" "Shallower is not safe" safety-contour
         "Shallow water" "Up to this depth" shallow-contour
         "Deep water" "From this depth" deep-contour
         "Bold depth numbers" "Up to this depth" safety-depth
@@ -141,12 +141,12 @@ proc settings::Depths {} {
         if {!$four && $name in {shallow-contour deep-contour}} continue
         page::step $text $sub [Depth [get $name]] [list settings::Step $name]
     }
-    page::say "A chart has lines only at some depths. With none at your number, it draws the next deeper one."
+    page::say "Charts have lines only at some depths. If yours has no line at your number, Lookout uses the next deeper one."
     Pick "Colors of the water" "" shades {2 Two 4 Four}
     Pick Unit "" depth-unit {meters Meters feet Feet}
     page::head "Depth numbers"
-    Pick "" "" soundings {category "With All" on Always off Never}
-    if {[get soundings] eq "category"} { page::say "They show when the page Display is at All." }
+    Pick "" "" soundings {category "In All" on Always off Never}
+    if {[get soundings] eq "category"} { page::say "Shown when Detail in Display is All." }
 }
 
 # The picture of the water, with the colors and the numbers of now

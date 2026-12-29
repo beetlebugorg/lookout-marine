@@ -270,7 +270,7 @@ pub const Discover = struct {
 pub const RowColumns = struct {
     name: Text = .{
         .label = "Name",
-        .desc = "What you call this source. Leave it empty to show the address.",
+        .desc = "Empty shows the address.",
         .optional = true,
     },
     host: Text = .{
@@ -287,7 +287,6 @@ pub const RowColumns = struct {
     },
     enabled: Flag = .{
         .label = "On",
-        .desc = "Off closes the connection and stops reconnecting.",
         .default = true,
     },
 };

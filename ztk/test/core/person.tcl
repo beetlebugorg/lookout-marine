@@ -51,7 +51,7 @@ proc person::Depths {when} {
 
 # The list of the charts, a boat of 1.8 m, and the end of the setup
 proc person::setup {} {
-    drive::click "Use charts on this device"
+    drive::click "Open charts on this device"
     Until {[::lookout::library charts] ne "" && [dict get [::lookout::library progress] state] ni {reading working}}
     drive::click "Go on"
     Beat 500
@@ -90,7 +90,7 @@ proc person::unit {} {
 
 # A folder with some charts. The app ends when COUNT of them are ready.
 proc person::folder {} {
-    drive::click "Use charts on this device"
+    drive::click "Open charts on this device"
     Until {[dict get [::lookout::library progress] done] >= $::person::count}
 }
 # The next start: the other charts are made, or a word on the chart says so.
@@ -178,7 +178,7 @@ proc person::walk {} {
         if {$did eq "later" && rand() < .7} continue
         set before $model
         switch $did {
-            device { drive::click "Use charts on this device" }
+            device { drive::click "Open charts on this device" }
             again { chart::Add [list $::person::cells] }
             go {
                 if {![Can "Go on"]} continue

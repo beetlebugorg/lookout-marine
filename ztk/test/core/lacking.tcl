@@ -27,8 +27,8 @@ start::over
 ::lookout::library from-files 1
 chart::Add [list $set]
 check "the chart draws from its own file" [until {[lindex [::lookout::chart state] 0] eq "open" && [string match *.000 [::lookout::library charts]]}] [said]
-check "the page of its set says what it lacks" [until {[row] ne "" && [string match "*1 chart lacks an update*" [charts::About [row]]] && [charts::Incomplete [row]] eq "US3CU1EF"}] [said]
-check "the line at the top says so" [until {[lindex [hud::Status] 0] eq "Old charts can miss a danger"}] [said]
+check "the page of its set says what it lacks" [until {[row] ne "" && [string match "*1 chart is missing an update*" [charts::About [row]]] && [charts::Incomplete [row]] eq "US3CU1EF"}] [said]
+check "the line at the top says so" [until {[lindex [hud::Status] 0] eq "Old charts may be missing a danger"}] [said]
 
 # The same chart, whole again, as a person has it after a new copy.
 if {[file isfile $set]} { file rename -force $set.whole $set } else { file delete [file rootname [::lookout::library charts]].001 }
