@@ -31,6 +31,17 @@ const most_directory = 64 << 10;
 /// 180 degrees, in 1e-7 degree
 const half_turn = 1_800_000_000;
 
+/// Where the charts are, and who signs their list. Only a build of the app says it: no
+/// setting, no plugin, and no file of the device.
+pub const Store = struct {
+    /// `https://` and a name, with no `/` at the end
+    base: []const u8,
+    /// The public root key
+    root: [32]u8,
+    /// The oldest head that this build takes
+    floor: Age = .{},
+};
+
 pub const Error = error{
     /// The file is no head, no index, or is cut off.
     WrongFile,
@@ -105,7 +116,7 @@ pub fn readIndex(gpa: std.mem.Allocator, bytes: []const u8, head: *const Head, b
     const count = int(u32, bytes, 16);
     if (count > most_charts) return error.WrongFile;
 
-    var cat: noaa.Catalog = .{ .arena = .init(gpa), .whole = true };
+    var cat: noaa.Catalog = .{ .arena = .init(gpa), .whole = true, .bundles = false };
     errdefer cat.deinit();
     const a = cat.arena.allocator();
     var cells: std.ArrayList(noaa.Cell) = try .initCapacity(a, count);
@@ -186,8 +197,8 @@ pub fn hashOf(bytes: []const u8) Hash {
 }
 
 /// The address of the index that `head` names.
-pub fn indexUrl(buf: []u8, base: []const u8, head: *const Head) error{NoSpaceLeft}![:0]const u8 {
-    return std.fmt.bufPrintSentinel(buf, "{s}/i/{x}", .{ base, &head.index_hash }, 0);
+pub fn indexUrl(buf: []u8, base: []const u8, head: *const Head) error{NoSpaceLeft}![]const u8 {
+    return std.fmt.bufPrint(buf, "{s}/i/{x}", .{ base, &head.index_hash });
 }
 
 /// `US`, the band, and five of 0-9A-Z
@@ -407,3 +418,49 @@ test "an index that is signed and still wrong is refused" {
     const c = cat.find("US2GONEX").?;
     try t.expect(c.isIn(1) and c.isIn(17) and !c.isIn(5));
 }
+
+/// One chart of a list that a test makes. `zip` is its file, and an empty one is no file.
+pub const TestChart = struct { name: *const [8]u8, state: u8 = 1, edition: u16 = 1, update: u16 = 0, listed: u16 = 0, districts: u16 = 0, zip: []const u8 = "", box: [4]i32 = .{ -765000000, 388000000, -764000000, 390000000 } };
+
+/// A signed head with its index, for tests: the charts in the order of their names. Owned
+/// by `alloc`.
+pub fn testList(alloc: std.mem.Allocator, version: u64, signed_at: u64, charts: []const TestChart) !struct { head: [head_size]u8, index: []u8 } {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(alloc);
+    try out.appendSlice(alloc, test_index[0..index_start]);
+    std.mem.writeInt(u32, out.items[16..20], @intCast(charts.len), .little);
+    for (charts) |c| {
+        var e: [entry_size + box_size]u8 = @splat(0);
+        e[0..8].* = c.name.*;
+        e[8] = c.state;
+        e[9] = 1;
+        if (c.zip.len > 0) {
+            std.mem.writeInt(u16, e[10..12], c.edition, .little);
+            std.mem.writeInt(u16, e[12..14], c.update, .little);
+            std.mem.writeInt(u32, e[24..28], @intCast(c.zip.len), .little);
+            std.mem.writeInt(u32, e[28..32], 128, .little);
+            e[32..64].* = hashOf(c.zip);
+        }
+        std.mem.writeInt(u16, e[14..16], @max(c.edition, c.listed), .little);
+        std.mem.writeInt(u16, e[16..18], c.update, .little);
+        std.mem.writeInt(u16, e[18..20], c.districts, .little);
+        std.mem.writeInt(u32, e[20..24], 12_000, .little);
+        for (c.box, 0..) |v, i| std.mem.writeInt(i32, e[entry_size + i * 4 ..][0..4], v, .little);
+        try out.appendSlice(alloc, &e);
+    }
+    const index = try out.toOwnedSlice(alloc);
+    return .{ .head = try testHead(version, signed_at, index), .index = index };
+}
+
+/// A signed head that names `index`, for tests
+pub fn testHead(version: u64, signed_at: u64, index: []const u8) ![head_size]u8 {
+    var b = test_head;
+    std.mem.writeInt(u64, b[16..24], version, .little);
+    std.mem.writeInt(u64, b[24..32], signed_at, .little);
+    std.mem.writeInt(u32, b[40..44], @intCast(index.len), .little);
+    b[48..80].* = hashOf(index);
+    try sign(&b);
+    return b;
+}
+
+pub const test_store: Store = .{ .base = test_base, .root = test_root };

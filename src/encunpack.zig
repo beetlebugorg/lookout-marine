@@ -10,6 +10,25 @@ const noaa = @import("noaa.zig");
 pub const Reads = enum { not, part, whole };
 pub const Reader = *const fn (path: [*:0]const u8) Reads;
 
+/// What a signed list says of the one chart in an archive.
+pub const Want = struct {
+    /// The names of S-57 have 8 letters.
+    room: [8]u8,
+    edition: Edition,
+
+    pub fn name(w: *const Want) []const u8 {
+        return &w.room;
+    }
+};
+pub const Edition = struct { edition: u32, update: u32 };
+/// The edition of the chart at a `.000` with the last update beside it, or null when the
+/// files are of another chart or of two editions. The engine that draws answers.
+pub const Editions = *const fn (path: [*:0]const u8) ?Edition;
+
+/// A file of 16 MB can hold thousands of times that. A chart of NOAA has some megabytes.
+const most_unpacked = 512 << 20;
+const most_entries = 2000;
+
 /// The cells of one archive that did not replace those on the disk
 pub const Stayed = struct {
     n: u32 = 0,
@@ -40,7 +59,20 @@ pub const Stayed = struct {
 ///
 /// A cell that came without an update that is on the disk leaves the disk as it
 /// is, and so does one that reads worse than the one on the disk.
+///
+/// With `want` the archive must hold that chart alone, whole and in that edition. Else
+/// nothing in `dest` changes, and the error is WrongChart.
+pub fn unpackWanted(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, want: *const Want, reader: Reader, editions: Editions) !Stayed {
+    return unpackAll(alloc, zip_path, dest, &.{}, reader, .{ .chart = want, .editions = editions });
+}
+
 pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, skip: []const []const u8, reader: ?Reader) !Stayed {
+    return unpackAll(alloc, zip_path, dest, skip, reader, null);
+}
+
+const Wanted = struct { chart: *const Want, editions: Editions };
+
+fn unpackAll(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, skip: []const []const u8, reader: ?Reader, wanted: ?Wanted) !Stayed {
     const io = std.Io.Threaded.global_single_threaded.io();
     const cwd = std.Io.Dir.cwd();
     var dir = try cwd.openDir(io, dest, .{});
@@ -69,7 +101,14 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
     // and an archive may hold one name twice.
     var iter = try std.zip.Iterator.init(&fr);
     var name_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var entries: usize = 0;
+    var unpacked: u64 = 0;
     while (try iter.next()) |entry| {
+        if (wanted != null) {
+            entries += 1;
+            unpacked +|= entry.uncompressed_size;
+            if (entries > most_entries or unpacked > most_unpacked) return error.WrongChart;
+        }
         if (skip.len != 0) {
             const path = try entryName(&fr, entry, &name_buf) orelse continue;
             if (inSkippedCell(path, skip)) continue;
@@ -85,6 +124,14 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
     defer {
         for (cells.items) |c| alloc.free(c);
         cells.deinit(alloc);
+    }
+    if (wanted) |w| {
+        if (cells.items.len != 1 or !std.mem.eql(u8, std.fs.path.basename(cells.items[0]), w.chart.name())) return error.WrongChart;
+        const base = try std.fmt.allocPrintSentinel(alloc, "{s}/{s}/{s}.000", .{ own, cells.items[0], w.chart.name() }, 0);
+        defer alloc.free(base);
+        const has = w.editions(base.ptr) orelse return error.WrongChart;
+        if (!std.meta.eql(has, w.chart.edition)) return error.WrongChart;
+        if (reader) |ask| if (ask(base.ptr) != .whole) return error.WrongChart;
     }
     var stayed: Stayed = .{};
     for (cells.items) |c| {

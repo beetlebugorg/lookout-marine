@@ -199,6 +199,8 @@ pub const Catalog = struct {
     whole: bool = false,
     /// The names that a signed list calls cancelled, in order. Nobody may draw them.
     cancelled: []const []const u8 = &.{},
+    /// A district comes as one file from NOAA. A store has only the charts.
+    bundles: bool = true,
 
     pub fn deinit(self: *Catalog) void {
         self.arena.deinit();
@@ -303,7 +305,7 @@ pub fn planFetches(
             if (!c.isIn(d) or c.zip_url.len == 0) continue;
             if (again or !isHeld(held, c.name)) missing += 1;
         }
-        if (missing >= bundle_at) bundled[d] = true;
+        if (cat.bundles and missing >= bundle_at) bundled[d] = true;
     }
 
     var out: std.ArrayList(Transfer) = .empty;
@@ -720,6 +722,14 @@ pub const least_listed = 3000;
 /// with new ones in a regular grid, and the old ones get no update any more.
 /// 0 when the catalog is cut off or lists fewer than `least` charts.
 pub fn withdrawn(cat: *const Catalog, held: anytype, least: usize) u32 {
+    // A signed list names what NOAA cancelled. A name that it lacks is another office's.
+    if (!cat.bundles) {
+        var n: u32 = 0;
+        for (cat.cancelled) |name| for (held) |h| if (std.mem.eql(u8, h.name, name)) {
+            n += 1;
+        };
+        return n;
+    }
     if (!cat.whole or cat.cells.len < least) return 0;
     const order = struct {
         fn of(name: []const u8, h: @TypeOf(held[0])) std.math.Order {

@@ -430,6 +430,34 @@ pub fn reads(path: [*:0]const u8) encunpack.Reads {
     return if (std.mem.indexOf(u8, text[0..len], "\"lost\":[]") != null) .part else .not;
 }
 
+/// The edition of the chart at the `.000` in `path`, with the last update beside it. Null
+/// when a file there is of another chart or another edition.
+pub fn edition(path: [*:0]const u8) ?encunpack.Edition {
+    const base = std.mem.span(path);
+    const name = std.fs.path.stem(base);
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const dir = std.fmt.bufPrintSentinel(&buf, "{s}", .{std.fs.path.dirname(base) orelse "."}, 0) catch return null;
+    var inv: ?*cc.tile57_inventory = null;
+    if (cc.tile57_inventory_open(dir.ptr, &inv, null) != cc.TILE57_OK) return null;
+    defer cc.tile57_inventory_close(inv);
+    var n: usize = 0;
+    const rows = cc.tile57_inventory_rows(inv, &n);
+    var out: ?encunpack.Edition = null;
+    var last: u32 = 0;
+    for (rows[0..n]) |*r| {
+        const file = std.fs.path.basename(std.mem.span(r.path));
+        if (!std.mem.eql(u8, std.fs.path.stem(file), name)) return null;
+        const stem = std.fs.path.stem(std.mem.span(r.name));
+        const e = std.fmt.parseInt(u32, std.mem.trim(u8, std.mem.span(r.edition), " "), 10) catch return null;
+        const u = std.fmt.parseInt(u32, std.mem.trim(u8, std.mem.span(r.update), " "), 10) catch return null;
+        if (!std.mem.eql(u8, stem, name)) return null;
+        if (std.mem.endsWith(u8, file, ".000")) out = .{ .edition = e, .update = u };
+        last = @max(last, u);
+    }
+    if (out) |*o| o.update = last;
+    return out;
+}
+
 /// How far a bake has got. A snapshot: every field is read in one call.
 pub const Progress = extern struct {
     done: u32,
