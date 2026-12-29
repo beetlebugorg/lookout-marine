@@ -66,7 +66,7 @@ pub const Options = struct {
     native_kind: NativeKind = .none,
 };
 
-pub const Error = error{ SurfaceFailed, StyleFailed, SourceFailed, OutOfMemory };
+pub const Error = error{ SurfaceFailed, StyleFailed, SourceFailed, TooManySources, OutOfMemory };
 
 /// One raster underlay set: the style source name and the provider that
 /// answers its tiles (ct/raster.zig).
@@ -329,6 +329,9 @@ pub const Host = struct {
         var built = cstyle.build(inputs) catch return Error.StyleFailed;
         errdefer built.deinit();
         self.m.setStyleJson(built.json) catch return Error.StyleFailed;
+        // This style was made for the older rules of names and signs, and the
+        // chart keeps its look. An online chart follows the standard.
+        self.m.assets.old_layout = true;
         self.dropProvidedSources();
         self.style.deinit();
         self.style = built;
@@ -353,6 +356,7 @@ pub const Host = struct {
     /// borrowed for the call.
     pub fn setStyleJson(self: *Host, json: []const u8) Error!void {
         self.m.setStyleJson(json) catch return Error.StyleFailed;
+        self.m.assets.old_layout = false;
         self.style.deinit();
         self.reportDiagnostics();
         self.dropProvidedSources();
@@ -376,7 +380,7 @@ pub const Host = struct {
             // A source of the engine's own style can have this name too.
             self.m.unbindSource(name);
             s.bound = true;
-            _ = self.m.bindProvider(name, &s.provider) catch return Error.SourceFailed;
+            _ = self.m.bindProvider(name, &s.provider) catch |e| return if (e == error.TooManySources) Error.TooManySources else Error.SourceFailed;
         }
     }
 
@@ -598,6 +602,7 @@ pub const Host = struct {
         self.m.setAssets(.{
             .sprite = if (self.sprite) |*s| s else null,
             .glyph_atlas = if (self.glyph_atlas) |*a| a else null,
+            .old_layout = self.m.assets.old_layout,
         });
         self.sheets_after = self.m.scene_generation;
     }
@@ -1096,8 +1101,9 @@ pub const Host = struct {
             const failed = !s.answered and self.m.cache.state(s.key) == .failed;
             // The map also fails a tile whose bytes it cannot read, so each one counts but
             // the one that has no bytes.
-            const drawn = s.answered or failed and self.tiles.bareAt(s.key.z, s.key.x, s.key.y, s.key.variant);
-            out.appendAssumeCapacity(.{ .z = s.key.z, .x = s.key.x, .y = s.key.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
+            const at = s.key.tileId();
+            const drawn = s.answered or failed and self.tiles.bareAt(at.z, at.x, at.y, at.variant);
+            out.appendAssumeCapacity(.{ .z = at.z, .x = at.x, .y = at.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
         }
     }
 

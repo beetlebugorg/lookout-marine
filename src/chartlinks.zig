@@ -66,8 +66,9 @@ pub const TileStatus = enum(u8) { ok, empty, failed };
 pub const Sink = struct {
     ctx: *anyopaque,
     /// Draw `json` instead of the engine's portrayal, or null for lookout's
-    /// own chart. False when the core refuses the style.
-    setStyle: *const fn (ctx: *anyopaque, json: ?[]const u8) bool,
+    /// own chart. The answer is the words for a person when the core refuses the
+    /// style, or null.
+    setStyle: *const fn (ctx: *anyopaque, json: ?[]const u8) ?[]const u8,
     /// Fold one sprite pack into the resident atlas. Answers cells added.
     spritePack: *const fn (ctx: *anyopaque, prefix: []const u8, index_json: []const u8, png: []const u8) usize,
     /// Answer one tile the renderer parked, by the id it asked under.
@@ -1120,7 +1121,7 @@ pub const Links = struct {
         };
         defer self.alloc.free(json);
 
-        if (!self.sink.setStyle(self.sink.ctx, json)) {
+        if (self.sink.setStyle(self.sink.ctx, json)) |why| {
             // A style the CORE refuses is not a network problem and will not
             // fix itself: drop the pick so the credit does not claim the
             // publisher over lookout's own chart.
@@ -1131,7 +1132,7 @@ pub const Links = struct {
             self.setActive(null);
             self.setApplied(null);
             self.freeStr(&self.attribution);
-            self.fail("That chart style could not be drawn.");
+            self.fail(why);
             self.save();
             return;
         }
@@ -2318,15 +2319,15 @@ const Fake = struct {
         f.cancelled.append(f.alloc, id) catch {};
     }
 
-    fn setStyle(ctx: *anyopaque, json: ?[]const u8) bool {
+    fn setStyle(ctx: *anyopaque, json: ?[]const u8) ?[]const u8 {
         const f: *Fake = @ptrCast(@alignCast(ctx));
         f.style_calls += 1;
         if (f.style) |s| f.alloc.free(s);
         f.style = null;
-        const j = json orelse return true;
-        if (f.refuse) return false;
-        f.style = f.alloc.dupe(u8, j) catch return false;
-        return true;
+        const j = json orelse return null;
+        if (f.refuse) return "That chart style could not be drawn.";
+        f.style = f.alloc.dupe(u8, j) catch return "no memory";
+        return null;
     }
 
     fn spritePack(ctx: *anyopaque, prefix: []const u8, index_json: []const u8, png: []const u8) usize {

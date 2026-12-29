@@ -1,6 +1,6 @@
 #!/bin/sh
 # The online charts with the real core and a server on this device:
-#     test/core/online.sh zig-out/bin/lookout
+#     test/core/online.sh zig-out/bin/lookout US5MD1MC.pmtiles
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
@@ -13,3 +13,4 @@ run() {
 }
 run "$1" "$here/online.tcl" "$t" first
 run "$1" "$here/online.tcl" "$t" again
+run "$1" "$here/online.tcl" "$t" beside "$2"
