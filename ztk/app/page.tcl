@@ -692,7 +692,8 @@ proc page::to {name sub text command {bad 0} {icon icon-next}} {
     # An arrow has free room of its own at its right.
     grid configure $w.c -padx [list 0 [expr {$icon eq "" ? 20 : 12}]]
     ztk::accessible $w.c -description $text
-    ztk::class $w.c [expr {$bad ? "add" : "remove"}] badtext
+    ztk::class $w.c [expr {$bad ni {0 early} ? "add" : "remove"}] badtext
+    ztk::class $w.name [expr {$bad eq "early" ? "add" : "remove"}] early
     $w.c configure -command $command
 }
 

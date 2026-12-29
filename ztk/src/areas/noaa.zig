@@ -203,6 +203,9 @@ pub const Noaa = struct {
                         .{ "here", .{ .int = h.held } },
                         // A water that is still on its way is chosen too.
                         .{ "chosen", .{ .int = h.recorded | h.coming } },
+                        .{ "ordered", .{ .int = h.ordered } },
+                        // The names of the charts that the store has no file of
+                        .{ "absent", if (s.store == .noaa) .{ .list = &.{} } else try x.names(a, n, .absent, id) },
                         .{ "newer", .{ .int = h.newer } },
                         .{ "waiting", .{ .int = h.waiting } },
                         .{ "older", .{ .int = h.older_engine } },
@@ -239,7 +242,10 @@ pub const Noaa = struct {
                 .{ "checked", .{ .int = s.update_checked_at } },
                 .{ "outdated", .{ .int = x.api.outdated(n) } },
                 .{ "updatesize", .{ .int = std.math.lossyCast(i64, x.api.update_size(n)) } },
-                .{ "behind", .{ .int = x.api.behind(n) } },
+                // The names of the charts that are older than NOAA's, and of those that a
+                // person ordered and that did not come
+                .{ "behind", try x.names(a, n, .behind, "") },
+                .{ "unloaded", try x.names(a, n, .unloaded, "") },
                 .{ "withdrawn", .{ .int = x.api.withdrawn(n) } },
                 .{ "looks", .{ .int = x.api.looks(n) } },
                 .{ "look", .{ .text = @tagName(s.look) } },
@@ -256,6 +262,15 @@ pub const Noaa = struct {
             }),
         }});
         x.state.put(&arena, list);
+    }
+
+    fn names(x: *Noaa, a: Allocator, n: *core.Noaa, of: core.NoaaNames, region: [*:0]const u8) Allocator.Error!Data {
+        const all = try a.alloc(core.NoaaName, x.api.names(n, of, region, null, 0));
+        @memset(all, .{});
+        const count = @min(x.api.names(n, of, region, all.ptr, all.len), all.len);
+        const out = try a.alloc(Data, count);
+        for (all[0..count], out) |*c, *o| o.* = .{ .text = std.mem.sliceTo(&c.text, 0) };
+        return .{ .list = out };
     }
 
     // The core calls these two with its lock held, so they only leave a word for

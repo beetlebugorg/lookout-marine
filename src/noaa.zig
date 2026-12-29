@@ -663,6 +663,8 @@ pub fn cost(cat: *const Catalog, picked: []const u32, held: []const []const u8) 
             c.held_bytes += cat.cells[i].zip_bytes;
             continue;
         }
+        // A store lists a chart also when it has no file of it.
+        if (cat.cells[i].zip_url.len == 0) continue;
         c.cells += 1;
         c.bytes += cat.cells[i].zip_bytes;
     }

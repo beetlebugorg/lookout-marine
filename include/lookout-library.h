@@ -1254,7 +1254,8 @@ void lookout_noaa_download(lookout_noaa *n, const char *region_ids,
 
 /* One region: what it covers, and how much of it the managed sets hold. */
 typedef struct {
-    /* The cells the region selects. */
+    /* The cells the region selects. One that a store has no file of counts only
+     * when it is here. */
     uint32_t cells;
     /* Of those, the ones a managed set draws now. These are the charts
      * lookout_noaa_apply deletes when the region is given back. A cell that
@@ -1276,6 +1277,9 @@ typedef struct {
      * a lost connection left its charts unfinished. A picker ticks it as
      * well, because the mariner has asked for it. */
     uint8_t coming;
+    /* 1 when the region is in the record of downloaded water, also when some of
+     * its charts are not here. */
+    uint8_t ordered;
     /* Of `held`, the charts with a newer edition or update in the catalog. */
     uint32_t newer;
     /* Of `held`, the charts whose newest file is on the device while an older
@@ -1356,9 +1360,26 @@ uint32_t lookout_noaa_outdated(lookout_noaa *n);
 /* The bytes that lookout_noaa_update loads for those charts. */
 uint64_t lookout_noaa_update_size(lookout_noaa *n);
 
-/* How many of these cells are the newest ones of the store of this build, while
- * NOAA has a newer one. 0 when the charts come from NOAA. */
-uint32_t lookout_noaa_behind(lookout_noaa *n);
+/* The name of a chart. */
+typedef struct {
+    char text[12];
+} lookout_noaa_name;
+
+/* The charts here that are the newest ones of the store of this build, while
+ * NOAA has a newer one. */
+#define LOOKOUT_NOAA_BEHIND 0
+/* The charts of the region that the store has no file of and that are not here. */
+#define LOOKOUT_NOAA_ABSENT 1
+/* The charts of the ordered regions that the store has and that are not here.
+ * None while work runs, as they can still come. One that nobody asked for yet, as
+ * NOAA made it later, counts in lookout_noaa_outdated and comes with the update. */
+#define LOOKOUT_NOAA_UNLOADED 2
+
+/* Fill `out` with up to `cap` names of these charts, and return how many there
+ * are. Only LOOKOUT_NOAA_ABSENT reads `region_id`. 0 when the charts come from
+ * NOAA and not from a store. */
+size_t lookout_noaa_names(lookout_noaa *n, int of, const char *region_id,
+                          lookout_noaa_name *out, size_t cap);
 
 /* How many of the managed sets' cells NOAA has withdrawn: the catalog no longer
  * lists them, so they get no new edition and no update. On the terms of

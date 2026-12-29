@@ -57,7 +57,7 @@ const Service = struct {
         .gives_back = givesBack,
         .outdated = outdated,
         .update_size = updateSize,
-        .behind = behind,
+        .names = names,
         .withdrawn = withdrawn,
         .update = update,
         .@"resume" = goOn,
@@ -151,7 +151,13 @@ const Service = struct {
     fn updateSize(_: *c.Noaa) callconv(.c) u64 {
         return 2_000_000;
     }
-    fn behind(_: *c.Noaa) callconv(.c) u32 {
+    fn names(_: *c.Noaa, of_what: c.NoaaNames, region: [*:0]const u8, out: ?[*]c.NoaaName, cap: usize) callconv(.c) usize {
+        const name = switch (of_what) {
+            .behind => "US5MD1MC",
+            .absent => if (std.mem.eql(u8, std.mem.span(region), "d5")) "US5MD1ND" else return 0,
+            .unloaded => return 0,
+        };
+        if (cap > 0) @memcpy(out.?[0].text[0..name.len], name);
         return 1;
     }
     fn outdated(_: *c.Noaa) callconv(.c) u32 {

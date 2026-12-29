@@ -78,7 +78,7 @@ error {there is no catalogue yet}
 
 `look` tells what the charts that load by themselves do: `off`, `done`, `getting`, `network` when NOAA does not answer, `store` when this device cannot keep a chart, `refused`, `stopped`, or `full`. `lacks` counts the charts that the view still needs, `again` has the seconds until the next try, and `own` is 1 when nobody ordered the work of now.
 
-`from` tells where the charts come from: `noaa`, `store` for a store with copies of NOAA's charts, or `tests` for such a store with a key that everybody knows. `seen` is the time when that store last looked at NOAA, in seconds, and 0 with `noaa`. `behind` counts the charts here that are the newest ones of the store while NOAA has a newer one. `outdated` counts the charts that have an update, and `updatesize` is its size in bytes.
+`from` tells where the charts come from: `noaa`, `store` for a store with copies of NOAA's charts, or `tests` for such a store with a key that everybody knows. `seen` is the time when that store last looked at NOAA, in seconds, and 0 with `noaa`. `behind` has the names of the charts here that are the newest ones of the store while NOAA has a newer one, and `unloaded` those of the charts that a person ordered and that did not come. `outdated` counts the charts that have an update, and `updatesize` is its size in bytes.
 
 `waters` has a dict for each water:
 
@@ -87,6 +87,8 @@ error {there is no catalogue yet}
 | `charts` | How many charts NOAA has for it |
 | `here` | How many of them draw on this device |
 | `chosen` | 1 when the user chose this water |
+| `ordered` | 1 when the user chose it, also when some of its charts did not come |
+| `absent` | With a store of charts: the names of those that the store has no file of and that are not here |
 | `newer` | Of `here`, how many have a newer edition or update at NOAA |
 | `waiting` | Of `here`, how many still draw an old edition while the new file is on the device |
 | `older` | Of `here`, how many an older version of Lookout made. Lookout makes them again |

@@ -174,9 +174,12 @@ state "NOAA with no answer" "Try again" { at Charts Waters } noaa {catalog 0 pro
 state "the store, up to date" "Get more charts" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds]]
 state "the store, with updates" "Download 3 updates, 2 MB" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] outdated 3 updatesize 2000000]
 state "the store, not checked for days" "Get more charts" { at Charts } sets $::sets noaa [list from store catalog 1 seen [expr {[clock seconds] - 12 * 86400}]]
-state "the store, behind NOAA" "Get more charts" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] behind 2]
+state "the store, behind NOAA" "2 of your charts are out of date" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] behind {US5MD1MC US5MD1ND}]
+state "the store, with charts that did not load" "1 chart did not load" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] unloaded US5MD1MC]
+state "the store, with a missing chart" "1 chart is missing here" { noaa::open; drive::Settle } here d5 sets $::sets noaa [list from store catalog 1 seen [clock seconds] waters [dict create {*}[concat {*}[lmap id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { list $id [dict create charts 118 here [expr {$id eq "d5" ? 118 : 0}] chosen [expr {$id eq "d5"}] ordered [expr {$id eq "d5"}] absent [expr {$id eq "d5" ? "US5MD1MD" : ""}] newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0] }]]]]
+state "the names of such charts" "" { at Charts {Names behind} } sets $::sets noaa [list from store catalog 1 seen [clock seconds] behind {US5MD1MC US5MD1ND}]
 state "the store of a test" "Get charts" { at Charts } noaa [list from tests catalog 1 seen [clock seconds]]
-state "the terms of the copies" "The originals at NOAA" { start noaa Terms } noaa [list from store catalog 1 seen [clock seconds]]
+state "the terms of the copies" "I agree" { start noaa Terms } noaa [list from store catalog 1 seen [clock seconds]]
 
 # The boat data
 state "the boat data" "Add connection" { page::open "Boat data"; drive::Settle }

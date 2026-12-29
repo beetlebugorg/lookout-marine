@@ -220,9 +220,10 @@ export fn lookout_noaa_update_size(n: ?*lookout_noaa) u64 {
     return x.updateSize();
 }
 
-export fn lookout_noaa_behind(n: ?*lookout_noaa) u32 {
+export fn lookout_noaa_names(n: ?*lookout_noaa, of: c_int, region_id: ?[*:0]const u8, out: ?[*]noaajob.Name, cap: usize) usize {
     const x = n orelse return 0;
-    return x.behind();
+    const which = std.enums.fromInt(noaajob.NamesOf, of) orelse return 0;
+    return x.namesOf(which, span(region_id), if (out) |o| o[0..cap] else &.{});
 }
 
 export fn lookout_noaa_withdrawn(n: ?*lookout_noaa) u32 {

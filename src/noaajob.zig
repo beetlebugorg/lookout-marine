@@ -343,6 +343,9 @@ pub const Service = struct {
     /// The last good head of the store, and the one whose index is on its way.
     head: ?[chartstore.head_size]u8 = null,
     head_next: ?[chartstore.head_size]u8 = null,
+    /// The names of the charts that a run of this store asked for, kept beside the list. One
+    /// that is ordered and not here did not load when it is in this list, and else it is new.
+    tried: std.StringHashMapUnmanaged(void) = .empty,
     user: ?*anyopaque = null,
 
     cat: ?noaa.Catalog = null,
@@ -536,6 +539,9 @@ pub const Service = struct {
         self.later.deinit(self.alloc);
         self.forgetAbsent();
         self.absent.deinit(self.alloc);
+        var tried = self.tried.keyIterator();
+        while (tried.next()) |k| self.alloc.free(k.*);
+        self.tried.deinit(self.alloc);
         self.reqs.deinit(self.alloc);
         for (self.inbox.items) |a| self.alloc.free(a.bytes);
         self.inbox.deinit(self.alloc);
@@ -1121,6 +1127,7 @@ pub const Service = struct {
         }
         if (self.plan.items.len == 0)
             return self.endRun(.empty, "every chart for those regions is already installed");
+        self.noteTried();
         if (!self.stageAt(dest)) return;
         self.startUnpacker(!again);
 
@@ -1131,6 +1138,11 @@ pub const Service = struct {
 
     /// Download the cells NOAA has reissued since these were installed.
     pub fn startUpdate(self: *Service, installed: []const noaa.Installed, dest: []const u8) void {
+        self.startUpdateAnd(installed, &.{}, dest);
+    }
+
+    /// And the charts `more`, by index into the catalog, that are not here yet.
+    pub fn startUpdateAnd(self: *Service, installed: []const noaa.Installed, more: []const u32, dest: []const u8) void {
         const cat = &(self.cat orelse return self.refuse(.refused, "no catalog yet", true));
         if (self.get == null) return self.refuse(.refused, "no network provider", false);
         const stale = noaa.outdated(self.alloc, cat, installed) catch
@@ -1156,10 +1168,12 @@ pub const Service = struct {
             if (c.zip_url.len == 0) continue;
             self.planCell(c);
         }
+        for (more) |i| self.planCell(&cat.cells[i]);
         if (self.plan.items.len == 0) {
             self.phase = .ready;
             return self.endRun(.empty, "");
         }
+        self.noteTried();
         if (!self.stageAt(dest)) return;
         self.startUnpacker(false);
 
@@ -1806,6 +1820,12 @@ pub const Service = struct {
         const head = chartstore.Head.read(bytes, s.root, s.floor, null) catch return;
         // Its version counts from here on, also when the index beside it is gone.
         self.head = bytes[0..chartstore.head_size].*;
+        const tried_path = std.fmt.bufPrint(&buf, "{s}/" ++ tried_file, .{dir}) catch return;
+        if (std.Io.Dir.cwd().readFileAlloc(io, tried_path, self.alloc, .limited(1024 * 1024))) |text| {
+            defer self.alloc.free(text);
+            var lines = std.mem.tokenizeScalar(u8, text, '\n');
+            while (lines.next()) |l| self.addTried(l);
+        } else |_| {}
         const index_path = std.fmt.bufPrint(&buf, "{s}/" ++ index_file, .{dir}) catch return;
         const index = std.Io.Dir.cwd().readFileAlloc(io, index_path, self.alloc, .limited(head.index_size + 1)) catch return;
         defer self.alloc.free(index);
@@ -1828,6 +1848,25 @@ pub const Service = struct {
         const new = std.fmt.bufPrint(&b, "{s}.new", .{path}) catch return;
         cwd.writeFile(io, .{ .sub_path = new, .data = bytes }) catch return;
         cwd.rename(new, cwd, path, io) catch cwd.deleteFile(io, new) catch {};
+    }
+
+    const tried_file = "chart-store.tried";
+
+    /// The charts of the plan count as asked for from now on, also after a new start.
+    fn noteTried(self: *Service) void {
+        if (self.store == null) return;
+        for (self.plan.items) |j| self.addTried(j.name);
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(self.alloc);
+        var it = self.tried.keyIterator();
+        while (it.next()) |k| text.print(self.alloc, "{s}\n", .{k.*}) catch return;
+        self.writeCached(tried_file, text.items);
+    }
+
+    fn addTried(self: *Service, name: []const u8) void {
+        if (name.len == 0 or self.tried.contains(name)) return;
+        const own = self.alloc.dupe(u8, name) catch return;
+        self.tried.put(self.alloc, own, {}) catch self.alloc.free(own);
     }
 
     /// When the store last looked at NOAA, by its signed head.
@@ -2152,12 +2191,37 @@ pub const RegionInfo = extern struct {
     all_held: u8 = 0,
     recorded: u8 = 0,
     coming: u8 = 0,
+    ordered: u8 = 0,
     newer: u32 = 0,
     waiting: u32 = 0,
     older_engine: u32 = 0,
     ahead: u32 = 0,
     unknown: u32 = 0,
     same_at: i64 = 0,
+};
+
+/// Which charts `Handle.namesOf` names.
+pub const NamesOf = enum(c_int) {
+    /// Here, and the newest of the store, while NOAA has a newer one
+    behind = 0,
+    /// In the list of the store, which has no file of it, and not here
+    absent = 1,
+    /// In a water that a person ordered, and not here though the store has it
+    unloaded = 2,
+};
+
+/// The name of a chart, with a zero at its end.
+pub const Name = extern struct {
+    text: [12]u8,
+
+    fn put(out: []Name, n: *usize, name: []const u8) void {
+        if (n.* < out.len) {
+            out[n.*] = .{ .text = @splat(0) };
+            const len = @min(name.len, out[n.*].text.len - 1);
+            @memcpy(out[n.*].text[0..len], name[0..len]);
+        }
+        n.* += 1;
+    }
 };
 
 /// One box of a region's coverage, in degrees.
@@ -2640,10 +2704,16 @@ pub const Handle = struct {
     /// How much of one district's water `charts` holds.
     fn holding(self: *Handle, cat: *const noaa.Catalog, district: u8, charts: []const chartsets.Sets.Held) Holding {
         const picked = self.svc.regionOf(cat, district) catch return .{};
-        var h: Holding = .{ .cells = @intCast(picked.len) };
+        var h: Holding = .{};
         for (picked) |i| {
             const c = cat.cells[i];
-            const have = charts[heldIndex(charts, c.name) orelse continue];
+            const at = heldIndex(charts, c.name) orelse {
+                // One with no file cannot come, so a water is whole without it.
+                if (c.zip_url.len != 0) h.cells += 1;
+                continue;
+            };
+            const have = charts[at];
+            h.cells += 1;
             h.held += 1;
             h.held_bytes += c.zip_bytes;
             if (have.edition == 0 or c.edition == 0) {
@@ -2696,6 +2766,7 @@ pub const Handle = struct {
             .all_held = @intFromBool(whole),
             .recorded = @intFromBool(whole and (rec == null or rec.? & bit(at) != 0)),
             .coming = @intFromBool(self.unfinishedOnDisk() & bit(at) != 0),
+            .ordered = @intFromBool((rec orelse 0) & bit(at) != 0),
             .newer = h.newer,
             .waiting = h.waiting,
             .older_engine = h.older_engine,
@@ -2936,21 +3007,77 @@ pub const Handle = struct {
             const i = heldIndex(held, c.name) orelse continue;
             if (isNewer(c, held[i])) n += c.zip_bytes;
         }
+        const more = self.added(cat) catch return n;
+        defer self.svc.alloc.free(more);
+        for (more) |i| n += cat.cells[i].zip_bytes;
         return n;
     }
 
-    /// How many charts here are the newest of the store, and NOAA has a newer one
-    pub fn behind(self: *Handle) u32 {
+    /// The charts of the ordered waters that the store has and this device does not, as
+    /// indexes into `cat`. None while work runs or a folder is read, as they can still come.
+    /// Owned by the caller. Called with `mu` held.
+    fn lacking(self: *Handle, cat: *const noaa.Catalog) ![]u32 {
+        const alloc = self.svc.alloc;
+        const sets = self.sets orelse return &.{};
+        if (self.svc.store == null or self.svc.phase == .downloading or self.svc.outcome == .running) return &.{};
+        if (!sets.quiet() or self.unfinishedOnDisk() != 0) return &.{};
+        var room: [noaa.regions.len]u8 = undefined;
+        const districts = districtsOf(self.readRecord() orelse return &.{}, &room);
+        self.syncHeld();
+        const picked = try noaa.selectRegions(alloc, cat, districts);
+        defer alloc.free(picked);
+        var out: std.ArrayList(u32) = .empty;
+        errdefer out.deinit(alloc);
+        for (picked) |i| {
+            const c = cat.cells[i];
+            if (c.zip_url.len != 0 and !noaa.isHeld(self.svc.held.items, c.name)) try out.append(alloc, i);
+        }
+        return out.toOwnedSlice(alloc);
+    }
+
+    /// Of these, the ones that no run asked for. NOAA made them after the order, and they come
+    /// with the updates.
+    fn added(self: *Handle, cat: *const noaa.Catalog) ![]u32 {
+        const all = try self.lacking(cat);
+        defer self.svc.alloc.free(all);
+        var n: usize = 0;
+        for (all) |i| if (!self.svc.tried.contains(cat.cells[i].name)) {
+            all[n] = i;
+            n += 1;
+        };
+        return self.svc.alloc.dupe(u32, all[0..n]);
+    }
+
+    /// The names of the charts of `of`, in the order of the catalog: as many as `out` has
+    /// room for. Returns how many there are. None without a store, whose list names them.
+    pub fn namesOf(self: *Handle, of: NamesOf, region_id: []const u8, out: []Name) usize {
         self.mu.lock();
         defer self.mu.unlock();
         if (self.svc.store == null or !self.checkedCatalog()) return 0;
         const cat = &(self.svc.cat orelse return 0);
-        const held = self.editionsNow() catch return 0;
-        var n: u32 = 0;
-        for (cat.cells) |c| {
-            if (!c.newer) continue;
-            const i = heldIndex(held, c.name) orelse continue;
-            if (!isNewer(c, held[i])) n += 1;
+        var n: usize = 0;
+        switch (of) {
+            .behind => {
+                const held = self.editionsNow() catch return 0;
+                for (cat.cells) |c| {
+                    if (!c.newer) continue;
+                    const i = heldIndex(held, c.name) orelse continue;
+                    if (!isNewer(c, held[i])) Name.put(out, &n, c.name);
+                }
+            },
+            .absent => {
+                const region = noaa.regionById(region_id) orelse return 0;
+                self.syncHeld();
+                for (self.svc.regionOf(cat, region.district) catch return 0) |i| {
+                    const c = cat.cells[i];
+                    if (c.zip_url.len == 0 and !noaa.isHeld(self.svc.held.items, c.name)) Name.put(out, &n, c.name);
+                }
+            },
+            .unloaded => {
+                const picked = self.lacking(cat) catch return 0;
+                defer self.svc.alloc.free(picked);
+                for (picked) |i| if (self.svc.tried.contains(cat.cells[i].name)) Name.put(out, &n, cat.cells[i].name);
+            },
         }
         return n;
     }
@@ -2997,6 +3124,9 @@ pub const Handle = struct {
             const i = heldIndex(held, c.name) orelse continue;
             if (isNewer(c, held[i])) n += 1;
         }
+        const more = self.added(cat) catch return n;
+        defer self.svc.alloc.free(more);
+        n += @intCast(more.len);
         return n;
     }
 
@@ -3018,7 +3148,9 @@ pub const Handle = struct {
         for (held, list) |h, *o| o.* = .{ .name = h.name, .edition = h.edition, .update = h.update };
         self.svc.prepares = self.canPrepare();
         const before = self.svc.run;
-        self.svc.startUpdate(list, dest);
+        const more: []const u32 = if (self.svc.cat) |*cat| self.added(cat) catch &.{} else &.{};
+        defer alloc.free(more);
+        self.svc.startUpdateAnd(list, more, dest);
         self.replacedPrepare(before);
         if (self.svc.phase == .downloading) self.noteUnfinished(0);
     }
@@ -6721,6 +6853,33 @@ test "a water of a store comes chart by chart, and no file of a district" {
     defer alloc.free(plan);
     try testing.expectEqual(60, plan.len);
     for (plan) |p| try testing.expect(p.cell != null);
+}
+
+test "a chart that the store has no file of is named, and its water is whole without it" {
+    const alloc = testing.allocator;
+    const list = try chartstore.testList(alloc, 42, 1500, &.{
+        .{ .name = "US5MD1MC", .zip = "a zip", .districts = noaa.bitOf(5) },
+        .{ .name = "US5MD1ND", .state = 4, .edition = 0, .districts = noaa.bitOf(5) },
+    });
+    defer alloc.free(list.index);
+    var h = Handle.init(alloc);
+    defer h.deinit();
+    h.svc.store = chartstore.test_store;
+    h.cache_read = true;
+    const head = try chartstore.Head.read(&list.head, chartstore.test_store.root, .{}, null);
+    h.svc.cat = try chartstore.readIndex(alloc, list.index, &head, "https://store.example");
+    try testing.expectEqual(1, h.regionState("d5").?.cells);
+    try testing.expectEqual(1, h.cost(&.{5}).?.cells);
+    var out: [2]Name = undefined;
+    try testing.expectEqual(1, h.namesOf(.absent, "d5", &out));
+    try testing.expectEqualStrings("US5MD1ND", std.mem.sliceTo(&out[0].text, 0));
+    // Only the count, a water with no such chart, and no water at all
+    try testing.expectEqual(1, h.namesOf(.absent, "d5", &.{}));
+    try testing.expectEqual(0, h.namesOf(.absent, "d17", &out));
+    try testing.expectEqual(0, h.namesOf(.absent, "", &out));
+    // NOAA itself has no such list.
+    h.svc.store = null;
+    try testing.expectEqual(0, h.namesOf(.absent, "d5", &out));
 }
 
 test "a store that wants fewer requests gets them later, and never too many" {

@@ -123,10 +123,19 @@ if {$start eq "first"} {
     look
     renew
     check "the right file does" {[S work] eq "done" && [edition US3CU1EF] == 2 && [until {[S outdated] == 0}]}
-    # NOAA has edition 5, and the store does not have it yet.
-    publish 11 $today [list US3CU1EF {1 2 5 2 {-77 35 -75 36}} US4TE3W0 {2 0 0 6 {-78 33 -76 35.5}}]
+    # NOAA adds a chart to a water of this person. It comes with the updates, and a try that
+    # fails is no update any more.
+    file copy -force $dir/US3CU1EF-1.zip $dir/US5NEW1A-1.zip
+    set all [list US3CU1EF {1 2 2 2 {-77 35 -75 36}} US4TE3W0 $coast US5NEW1A $bay]
+    publish 11 $today $all
     look
-    check "the app says what is newer at NOAA, and what NOAA withdrew" {[S behind] == 1 && [S withdrawn] == 1 && [lindex [noaa::Fresh [lookout::noaa state]] 1] eq "NOAA may have newer charts"}
+    check "a new chart of an ordered water is an update" {[S outdated] == 1 && [S unloaded] eq "" && [S updatesize] == [file size $dir/US5NEW1A-1.zip]}
+    renew
+    check "one that did not load has its name" {[until {[S unloaded] eq "US5NEW1A"}] && [S outdated] == 0}
+    # NOAA has edition 5, and the store does not have it yet.
+    publish 12 $today [list US3CU1EF {1 2 5 2 {-77 35 -75 36}} US4TE3W0 {2 0 0 6 {-78 33 -76 35.5}}]
+    look
+    check "the app says what is newer at NOAA, and what NOAA withdrew" {[S behind] eq "US3CU1EF" && [S withdrawn] == 1}
     check "a chart that NOAA cancelled draws no more, and its file stays" {[until {![drawn US4TE3W0]}] && [drawn US3CU1EF] && [edition US4TE3W0] == 1}
 }
 if {$bad} { puts "$bad failed"; exit 1 }

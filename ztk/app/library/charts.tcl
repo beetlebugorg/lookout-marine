@@ -50,7 +50,7 @@ proc charts::Page {} {
         page::buttons [list [list "Try again" [list charts::Again $path]] [list "Remove" [list charts::Forget $path]]]
     }
     if {!$copies && ![noaa::here]} { page::to "Charts from NOAA" "Free, U.S. waters only" "" noaa::open }
-    page::buttons {{"Add a file" chart::choose main} {"Add a folder" chart::folder}}
+    page::buttons [list [list "Add a file" chart::choose {*}[expr {$copies ? "" : "main"}]] {"Add a folder" chart::folder}]
     page::say "Lookout makes its own copies. Your files stay where they are."
 }
 

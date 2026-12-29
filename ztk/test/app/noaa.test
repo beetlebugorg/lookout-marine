@@ -663,9 +663,9 @@ proc ago {days} { clock add [clock seconds] -$days days }
 
 test noaa.store-1 {the page says when the store looked at NOAA, and warns after a week} -body {
     set out {}
-    foreach {days state} {0 {} 1 {} 7 {} 12 {} 0 {behind 2} 0 {outdated 3 updatesize 2000000} 12 {outdated 1 updatesize 2000000} 0 {catalog 0 problem gone} 0 {catalog 0 reading 1}} {
+    foreach {days state} {0 {} 1 {} 7 {} 12 {} 0 {outdated 3 updatesize 2000000} 12 {outdated 1 updatesize 2000000} 0 {catalog 0 problem gone} 0 {catalog 0 reading 1}} {
         copies phone seen [ago $days] {*}$state
-        set at [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label" || ![winfo viewable $w] || ![string match *.name $w]} continue; if {![regexp {Up to date|Last checked|may have|updates?$|list of charts} [$w cget -text]]} continue; set w }] 0]
+        set at [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label" || ![winfo viewable $w] || ![string match *.name $w]} continue; if {![regexp {Up to date|Last checked|may have|updates? from|list of charts} [$w cget -text]]} continue; set w }] 0]
         lappend out [list [$at cget -text] [[winfo parent $at].sub cget -text] [expr {"early" in [ztk::class $at]}]]
     }
     join $out \n
@@ -673,11 +673,56 @@ test noaa.store-1 {the page says when the store looked at NOAA, and warns after 
 {Up to date} {Checked yesterday} 0
 {Up to date} {Checked 7 days ago} 0
 {Last checked 12 days ago} {NOAA may have newer charts.} 1
-{NOAA may have newer charts} {Checked today} 1
-{3 of your charts have updates} {Checked today} 0
-{1 of your charts has an update} {Checked 12 days ago} 0
+{3 updates from NOAA} {Checked today} 0
+{1 update from NOAA} {Checked 12 days ago} 0
 {Can't get the list of charts} {Connect to the internet to check.} 1
 {Getting the list of charts…} {} 0}
+
+test noaa.store-5 {charts that are old, missing, or did not load each have a row, and a press names them} -body {
+    set out {}
+    set waters [dict get [lookout::noaa state] waters]
+    foreach {n behind unloaded absent} {1 US5MD1MC US5MD1ND US5MD1MD 2 {US5MD1MC US5MD1ME} {US5MD1ND US5MD1NE} {US5MD1MD US5MD1MF}} {
+        copies phone outdated 3 updatesize 2000000 behind $behind unloaded $unloaded waters [dict replace $waters d5 [dict replace [dict get $waters d5] absent $absent]]
+        foreach {row way} [list [expr {$n == 1 ? "1 of your charts is" : "2 of your charts are"}]\ out\ of\ date "" "[charts::Count $n chart] did not load" "" "[charts::Count $n chart] [expr {$n == 1 ? "is" : "are"}] missing here" noaa::open] {
+            {*}$way
+            drive::Settle
+            foreach w [drive::Widgets .page] { if {[winfo class $w] eq "Label" && [$w cget -text] eq $row} { lappend out [list $row [[winfo parent $w].sub cget -text] [expr {"early" in [ztk::class $w]}]] } }
+            drive::click $row -role button
+            lappend out [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label" || ![string match US5* [$w cget -text]]} continue; $w cget -text }] 0]
+            page::back
+            drive::Settle
+        }
+    }
+    # With a missing chart the page never says that all are here.
+    noaa::open
+    drive::Settle
+    lappend out [lsearch -inline [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label"} continue; $w cget -text }] "118 charts*"]
+    copies phone unloaded US5MD1ND
+    drive::click "Try again"
+    lappend out [core::calls {noaa apply *}]
+    join $out \n
+} -result {{1 of your charts is out of date} {NOAA has a newer one. Our server doesn't have it yet.} 1
+US5MD1MC
+{1 chart did not load} {The map may show less detail there, and fewer dangers.} 1
+US5MD1ND
+{1 chart is missing here} {Our server doesn't have it yet. The map may show less detail there, and fewer dangers.} 1
+US5MD1MD
+{2 of your charts are out of date} {NOAA has newer ones. Our server doesn't have them yet.} 1
+US5MD1MC, US5MD1ME
+{2 charts did not load} {The map may show less detail there, and fewer dangers.} 1
+US5MD1ND, US5MD1NE
+{2 charts are missing here} {Our server doesn't have them yet. The map may show less detail there, and fewer dangers.} 1
+US5MD1MD, US5MD1MF
+118 charts here
+{noaa apply d5}}
+
+test noaa.store-6 {a store build asks our server, and never NOAA} -body {
+    copies phone catalog 0 reading 1
+    noaa::open
+    drive::Settle
+    list [drive::sees "Asking our server for the list of charts…"] [llength [lsearch -all [drive::names] "*Asking NOAA*"]] \
+        [looks::Words [dict merge [::lookout::noaa state] {look refused again 20}]]
+} -result {1 0 {Our server does not answer. Trying again in a moment.}}
 
 test noaa.store-2 {the updates load with one press, and the charts of a person stand on their own} -body {
     copies phone outdated 3 updatesize 2000000

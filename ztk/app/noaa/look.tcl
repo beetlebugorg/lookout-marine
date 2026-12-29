@@ -99,10 +99,10 @@ proc looks::Words {s} {
     set look [dict get $s look]
     if {$look eq "store"} { return "Charts can't be saved. Is this device full?" }
     if {$look eq "full"} { return "This device is almost full. Free some space to get more charts." }
-    if {$look eq "refused"} { return "NOAA does not answer. Trying again in [Soon [dict get $s again]]." }
+    if {$look eq "refused"} { return "[string toupper [noaa::Source] 0 0] does not answer. Trying again in [Soon [dict get $s again]]." }
     if {$look eq "network"} { return "Waiting for the network. The charts on this device stay." }
     if {[Costly]} { return "Paused: this network may cost money." }
-    if {![dict get $s catalog]} { return "Asking NOAA for the list of charts…" }
+    if {![dict get $s catalog]} { return "Asking [noaa::Source] for the list of charts…" }
     if {$look eq "getting"} {
         set n [dict get $s lacks]
         return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting more charts."}]
