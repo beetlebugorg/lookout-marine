@@ -166,6 +166,7 @@ state "a set of charts" "Remove" { at Charts {Set "/d/The Bay.zip"} } sets $::se
 state "the online charts" "Harbor map: more" { at Charts Shown } online $::harbor
 state "one online chart" "Reload" [list at Charts Shown [list Online $::map]] online $::harbor
 state "a new online chart" "Add it" { at Charts Shown {{Add online}} }
+state "the kept parts of online charts" "Remove them" { set ::kept::room 184000000; at Charts Kept }
 state "the charts from NOAA" "Download all again" { at Charts Waters } here d5 sets $::sets
 state "NOAA at work" Stop { at Charts Waters } noaa {work running loading 1 done 12 total 118 bytes 9800000 size 96000000}
 state "NOAA with no answer" "Try again" { at Charts Waters } noaa {catalog 0 problem "no connection"}
