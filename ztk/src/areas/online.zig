@@ -31,6 +31,7 @@ pub const run = command.area("online", .{
     .remove = remove,
     .picture = picture,
     .rest = rest,
+    .folder = folder,
 });
 
 /// The charts by link of the open chart, on the chart thread.
@@ -180,6 +181,14 @@ fn rest(c: Call) Result {
     try c.count(0, 0, "");
     try command.app.chart.act(restJob, {});
     return .empty;
+}
+
+/// Where the script keeps the files of online charts (`app/online/kept.tcl`), or nothing.
+fn folder(c: Call) Result {
+    try c.count(0, 0, "");
+    var room: [4096]u8 = undefined;
+    const n = command.app.chart.api.online_cache_dir(&room, room.len);
+    return .{ .str = try c.it.alloc().dupe(u8, room[0..n]) };
 }
 
 // ---- Jobs, on the chart thread ---------------------------------------------------

@@ -45,10 +45,10 @@ proc online::Load {ok words} {
     if {$ok ne "ok"} return
     lassign $words what id url file
     switch $what {
-        cancel { net::drop $id }
-        clear { net::drop }
+        cancel { kept::drop $id }
+        clear { kept::drop }
         get {
-            if {[regexp -nocase {^https?://} $url]} { net::small $id $url [list ::lookout::online give $id]; return }
+            if {[regexp -nocase {^https?://} $url]} { kept::get $id $url [list ::lookout::online give $id]; return }
             set bytes ""
             if {$file} { catch { set f [::open [Path $url] rb]; set bytes [read $f] } }
             if {[info exists f]} { close $f }
@@ -269,9 +269,15 @@ proc online::One {url} {
     page::state "Source" $url "" none
     if {$active && [dict get $s credit] ne ""} { page::state "Made by" [dict get $s credit] "" none }
     if {![dict exists [dict get $s links] $url]} return
-    set more [list [list [expr {[dict get $s busy] ? "Loading…" : "Reload"}] [list ::lookout::online refresh $url]]]
+    set more [list [list [expr {[dict get $s busy] ? "Loading…" : "Reload"}] [list online::Reload $url]]]
     if {![dict exists $known $url]} { lappend more [list Remove [list online::Remove $url]] }
     page::buttons $more
+}
+
+# The services answer for each file again, also for one that is fresh by their own word.
+proc online::Reload {url} {
+    kept::again
+    ::lookout::online refresh $url
 }
 
 proc online::Remove {url} {

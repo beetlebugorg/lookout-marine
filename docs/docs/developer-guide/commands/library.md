@@ -108,6 +108,7 @@ Show "Same as NOAA on 25 December" only with a `same` above 0. It stays as it is
 | `refresh URL`, `remove URL` | Action | Reads the link again, or forgets it |
 | `picture URL LON LAT ZOOM WIDTH HEIGHT ?-render BOOL? -command CMD` | Question | A small picture for a list: `ready PPM`, `pending`, or `none`. After `pending`, ask again at `<<LookoutOnline>>` |
 | `rest` | Action | Ends the work on pictures |
+| `folder` | State | Where the script can keep the files of online charts. Empty on a device with no cache |
 | `loader CMD`, `give ID BYTES STATUS` | Action | The network, see below |
 
 Show the `credit` on the screen beside the map. The map services ask for it.

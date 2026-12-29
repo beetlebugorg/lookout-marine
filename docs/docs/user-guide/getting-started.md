@@ -70,7 +70,8 @@ charts come from.
 - **Get free charts from NOAA.** For the waters of the United States.
 - **Open charts on this device.** For charts that you already have as files. A window opens at
   once, where you choose them.
-- **Choose an online chart.** A map from the internet. It needs a connection.
+- **Choose an online chart.** A map from the internet. It needs a connection for the
+  parts that you have not seen yet.
 - **Set up later.** Closes the screen. You find all of this again when you press the three
   lines in the bar, and then **Charts**.
 

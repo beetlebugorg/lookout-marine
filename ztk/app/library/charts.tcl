@@ -52,6 +52,7 @@ proc charts::Page {} {
     if {!$copies && ![noaa::here]} { page::to "Charts from NOAA" "Free, U.S. waters only" "" noaa::open }
     page::buttons [list [list "Add a file" chart::choose {*}[expr {$copies ? "" : "main"}]] {"Add a folder" chart::folder}]
     page::say "Lookout makes its own copies. Your files stay where they are."
+    kept::Row
 }
 
 # The work on new charts, also of a set that is not on the list yet

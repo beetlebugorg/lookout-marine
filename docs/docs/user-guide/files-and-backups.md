@@ -58,7 +58,7 @@ Choose **Go**, then **Go to Folder** in the Finder, and type the folder.
 | What the plugins remember | `~/Library/Application Support/lookout/plugins` | Yes |
 | Prepared charts | `~/Library/Application Support/Lookout/Charts` | No |
 | Charts from NOAA | `~/Documents/Charts/NOAA` | No |
-| Symbols, pictures, and the list of NOAA | `~/Library/Caches/lookout` | No |
+| Symbols, online charts, and the list of NOAA | `~/Library/Caches/lookout` | No |
 
 ### Finding the files on Linux and a Raspberry Pi
 
@@ -72,7 +72,7 @@ The `~` is your home folder. A file manager hides names that begin with a dot. I
 | What the plugins remember | `~/.local/share/lookout/plugins` | Yes |
 | Prepared charts | `~/.local/share/lookout-marine/charts` | No |
 | Charts from NOAA | `~/.local/share/lookout-marine/downloads/NOAA` | No |
-| Symbols, pictures, and the list of NOAA | `~/.cache/lookout` | No |
+| Symbols, online charts, and the list of NOAA | `~/.cache/lookout` | No |
 
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_CACHE_HOME` can name other folders in
 place of `~/.config`, `~/.local/share`, and `~/.cache`.
@@ -89,7 +89,7 @@ Type the folder into the address bar of the Explorer, with the percent signs.
 | What the plugins remember | `%APPDATA%\lookout\plugins` | Yes |
 | Prepared charts | `%LOCALAPPDATA%\lookout-marine\Charts` | No |
 | Charts from NOAA | `%LOCALAPPDATA%\lookout-marine\Downloads` | No |
-| Symbols, pictures, and the list of NOAA | `%LOCALAPPDATA%\lookout` | No |
+| Symbols, online charts, and the list of NOAA | `%LOCALAPPDATA%\lookout` | No |
 
 ## Making room on the disk
 
@@ -97,9 +97,13 @@ The prepared charts take the most room. Remove a chart that you do not need in
 **Charts**, with **Remove**. This deletes the charts that Lookout made,
 and never your own files.
 
-You can delete the folder with the symbols and the pictures while Lookout is closed.
-The next start takes longer, as Lookout makes them again. Do that at the dock: the
-list of NOAA needs the internet.
+Online charts take 500 MB at most. The page **Charts** shows how much they take now.
+Press that row, then **Remove them**, to make room. The parts that you look at again
+then need the internet.
+
+You can delete the folder with the symbols and the online charts while Lookout is
+closed. The next start takes longer, as Lookout makes or loads them again. Do that at
+the dock: the list of NOAA and the online charts need the internet.
 
 ## Starting with an empty Lookout
 

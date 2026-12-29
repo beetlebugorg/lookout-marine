@@ -185,6 +185,14 @@ pub fn setCacheRoot(path: []const u8) void {
     cachedir.setRoot(path);
 }
 
+/// The folder in the cache for the files of online charts. A new version of Lookout keeps
+/// it. The app makes it. Owned by `alloc`, null when this device has no cache.
+pub fn onlineCacheDir(alloc: std.mem.Allocator) ?[]u8 {
+    const root = cachedir.rootPath(alloc) orelse return null;
+    defer alloc.free(root);
+    return std.fmt.allocPrint(alloc, "{s}/lookout/online", .{root}) catch null;
+}
+
 /// What names the engine in the cache. The version alone is the same for each
 /// commit between two releases. A folder that `--fork` names has a dot and no hash,
 /// so delete the folder by hand after a change in it.

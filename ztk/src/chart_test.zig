@@ -535,6 +535,7 @@ const Core = struct {
         .withdrawn = isWithdrawn,
         .scheme_shown = schemeShown,
         .atlas_cache_ready = symbolsReady,
+        .online_cache_dir = onlineFolder,
         .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
         .pan_logical = pan,
@@ -1174,6 +1175,12 @@ const Core = struct {
     var symbols: c_int = 1;
     fn symbolsReady() callconv(.c) c_int {
         return symbols;
+    }
+    fn onlineFolder(out: [*]u8, cap: usize) callconv(.c) usize {
+        const dir = "/cache/lookout/online";
+        if (cap <= dir.len) return 0;
+        @memcpy(out[0..dir.len], dir);
+        return dir.len;
     }
     fn isWithdrawn(h: *c.Handle) callconv(.c) c_int {
         return @intFromBool(of(h).withdrawn);
@@ -2969,7 +2976,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "62");
+        try r.until("dict size [lookout::noaa state]", "37");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -3003,7 +3010,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
 
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
-        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
+        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 ordered 0 absent {} newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 ordered 0 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
         // On a network that can cost money no list comes by itself.
         const asked = x.dues;
         _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");

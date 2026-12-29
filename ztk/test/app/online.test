@@ -188,6 +188,29 @@ test setup.online-1 {the first screen leads to the online charts} -body {
     list [winfo exists .start] [page::at] [chosen "Lookout chart"]
 } -result {0 Shown Chosen}
 
+# The tests have no folder, so no thread counts the room.
+test online.kept-1 {the page "Charts" shows the room of the online charts, and leads to a button that empties it} -body {
+    screen_on phone
+    set ::kept::room 0
+    page::open Charts
+    drive::Settle
+    set out [drive::sees "Online charts"]
+    kept::Room 42000000
+    drive::Settle
+    lappend out [drive::sees "42 MB kept on this device"]
+    drive::click "Online charts" -role button
+    lappend out [page::at] [drive::sees "At most 500 MB. The oldest parts go first."] [drive::sees "42 MB"]
+    set tell [info body ::kept::Tell]
+    proc ::kept::Tell {args} { set ::sent $args }
+    drive::click "Remove them"
+    proc ::kept::Tell {args} $tell
+    kept::Room 0
+    drive::Settle
+    lappend out $::sent [drive::sees Nothing] [drive::sees "Remove them"]
+    set ::kept::room ""
+    set out
+} -result {0 1 Kept 1 1 empty 1 0}
+
 test online.network-1 {a file is read only when the core says so, and nothing else than http goes out} -body {
     screen_on computer
     set small [info body ::net::small]

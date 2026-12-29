@@ -104,6 +104,28 @@ class Service(http.server.BaseHTTPRequestHandler):
         z, x, y = self.path[5:-4].split("/")
         return int(x) % 4 == 0 and int(y) % 4 == 0
 
+    def keep(self):
+        """/keep/RULE/N.png with the rule of the service for it: `fresh` for an hour, `check` each
+        time, `never` to keep it, or `plain` with no word. `empty` is a place with nothing (204),
+        and `gone` one that is not there (404), both with no word. The file DIR/new gives another edition,
+        and DIR/dead no file."""
+        has = lambda name: os.path.exists(os.path.join(here, name))
+        if has("slow"):
+            time.sleep(5)
+        if has("dead"):
+            return self.answer(503, b"")
+        rule = self.path.split("/")[2]
+        if rule in ("empty", "gone"):
+            return self.answer(204 if rule == "empty" else 404, b"")
+        mark = '"2"' if has("new") else '"1"'
+        more = {"fresh": {"Cache-Control": "public, max-age=3600", "ETag": mark}, "check": {"Cache-Control": "no-cache", "ETag": mark},
+                "never": {"Cache-Control": "no-store"}, "plain": {}}[rule]
+        if self.headers.get("If-None-Match") == mark:
+            with open(os.path.join(here, "log"), "a") as f:
+                f.write("0 same\n")
+            return self.answer(304, b"", **more)
+        self.answer(200, (mark + self.path).encode() * 100, "image/png", **more)
+
     def do_GET(self):
         with open(os.path.join(here, "log"), "a") as f:
             f.write(f"{self.client_address[1]} {self.path}\n")
@@ -153,6 +175,8 @@ class Service(http.server.BaseHTTPRequestHandler):
             self.answer(200, json.dumps({"tilejson": "2.2.0", "name": "Satellite", **{k: v for k, v in source.items() if k not in ("type", "tileSize")}}).encode())
         elif self.path == "/satellite/moved.json":
             self.answer(302, b"", Location="/satellite/tiles.json")
+        elif self.path.startswith("/keep/"):
+            self.keep()
         elif self.path.startswith(("/t/", "/red/", "/gap/")):
             if os.path.exists(os.path.join(here, "slow")):
                 time.sleep(5)

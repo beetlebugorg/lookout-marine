@@ -344,6 +344,7 @@ pub const Api = struct {
     withdrawn: *const fn (*Handle) callconv(.c) c_int,
     scheme_shown: *const fn (*Handle) callconv(.c) c_int,
     atlas_cache_ready: *const fn () callconv(.c) c_int,
+    online_cache_dir: *const fn ([*]u8, usize) callconv(.c) usize,
     s52_color: *const fn ([*:0]const u8, u32, *[4]f32) callconv(.c) c_int,
     zoom_delta_for_scale: *const fn (f64, f64) callconv(.c) f64,
     pan_logical: *const fn (*Handle, f32, f32) callconv(.c) void,
@@ -513,6 +514,7 @@ pub const core: Api = .{
     .withdrawn = lookout_withdrawn,
     .scheme_shown = lookout_scheme_shown,
     .atlas_cache_ready = lookout_atlas_cache_ready,
+    .online_cache_dir = lookout_online_cache_dir,
     .s52_color = lookout_s52_color,
     .zoom_delta_for_scale = lookout_zoom_delta_for_scale,
     .pan_logical = lookout_pan_logical,
@@ -805,6 +807,7 @@ extern fn lookout_finer_zoom(h: *Handle) f64;
 extern fn lookout_withdrawn(h: *Handle) c_int;
 extern fn lookout_scheme_shown(h: *Handle) c_int;
 extern fn lookout_atlas_cache_ready() c_int;
+extern fn lookout_online_cache_dir(out: [*]u8, cap: usize) usize;
 extern fn lookout_pan_logical(h: *Handle, dx_pt: f32, dy_pt: f32) void;
 extern fn lookout_fling_start(h: *Handle, vx: f64, vy: f64) void;
 extern fn lookout_zoom_at_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32) void;
