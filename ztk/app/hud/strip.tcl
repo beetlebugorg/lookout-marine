@@ -19,6 +19,7 @@ namespace eval hud {
 proc hud::strip {w} {
     variable fitted ""
     variable narrow 0
+    variable stacked 0
     variable strip $w
     variable stripped ""
     variable cut ""
@@ -35,7 +36,7 @@ proc hud::strip {w} {
     ztk::class .bar.words add thin
     pack $w.rule -fill x -padx 16
     # Between the parts of a narrow window
-    foreach side {left right} { frame $w.$side -width 1; ztk::class $w.$side add rule }
+    foreach side {left mid right} { frame $w.$side -width 1; ztk::class $w.$side add rule }
     Strip
 }
 
@@ -79,8 +80,8 @@ proc hud::Words {} {
 }
 # The lines at the top
 proc hud::Said {} { lmap w {.bar.lost .bar.words} { if {[winfo manager $w] eq ""} continue; set w } }
-# The widths of the menu and of the button of the boat
-proc hud::Ends {} { expr {[winfo reqwidth .bar.turn] + [winfo reqwidth .follow]} }
+# The widths of the menu, of the button of the boat, and of the compass
+proc hud::Ends {} { expr {[winfo reqwidth .bar.turn] + [winfo reqwidth .follow] + [winfo reqwidth .compass]} }
 proc hud::Foot {} {
     variable narrow
     expr {$narrow ? 45 : 0}
@@ -100,11 +101,13 @@ proc hud::Whole {room least} {
         set fitted $now
         $fix.text configure -font TkDefaultFont
         app::class $fix.text remove tight
-        if {[winfo reqwidth $fix] > $room} { app::class $fix.text add tight }
-        for {set size 14} {[winfo reqwidth $fix] > $room && $size > $least} {incr size -1} { $fix.text configure -font [list Inter -$size bold] }
+        if {[Wider $room]} { app::class $fix.text add tight }
+        for {set size 14} {[Wider $room] && $size > $least} {incr size -1} { $fix.text configure -font [list Inter -$size bold] }
     }
-    expr {[winfo reqwidth $fix] <= $room}
+    expr {![Wider $room]}
 }
+# 1 when the position does not fit into ROOM and the line at the foot
+proc hud::Wider {room} { variable fix; expr {[winfo reqwidth $fix] > $room || [winfo reqheight $fix.text] > [Foot] - 3} }
 
 # What has no room beside the words goes: first the name of the scale, then its number,
 # and then all of it. So a warning has the whole line of a small phone.
@@ -128,5 +131,5 @@ proc hud::Narrow {} {
         }
     }
     # The edges, the two buttons, and the gaps between all of them
-    if {$narrow && [winfo manager $fix] ne ""} { Whole [expr {[winfo width .chart] - 12 - [Ends] - 27}] 9 }
+    if {$narrow && [winfo manager $fix] ne ""} { Whole [expr {[winfo width .chart] - 12 - [Ends] - 28}] 9 }
 }

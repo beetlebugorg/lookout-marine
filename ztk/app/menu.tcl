@@ -23,6 +23,8 @@ namespace eval menu {
     variable cell ""
     # 1 when the card has all of a small window, and the size that its signs are for
     variable large 0
+    # The width of the card above the bar
+    variable across 0
     variable fits ""
     # 1 while the card comes again when the page is gone
     variable comes 0
@@ -66,7 +68,8 @@ proc menu::Card {{land 0}} {
     motion::end .menucard
     motion::from .menucard .bar.turn
     frame .menucard
-    ztk::class .menucard add card
+    foreach class {card docked} { ztk::class .menucard add $class }
+    ztk::class .bar.turn add on
     Cells
     if {$land} { dict set ::motion::came .menucard from; motion::Cover .menucard }
     screen::layout
@@ -76,8 +79,9 @@ proc menu::Card {{land 0}} {
 
 # The signs and their words. On a small window the card has all of it, with large signs, a
 # title, and a cross where that of a page is.
+proc menu::Tight {} { expr {[winfo height .] - [screen::High] < 320 || ([letters::huge] && [screen::small])} }
 proc menu::Cells {} {
-    variable large [screen::small]
+    variable large [Tight]
     variable fits ""
     destroy {*}[winfo children .menucard]
     set night [expr {[::lookout::mariner get scheme] ne "day"}]
@@ -177,6 +181,7 @@ proc menu::Do {id command} {
     # The sign itself goes, so none stays behind.
     if {![motion::less]} { $b configure -image [Empty $image] }
     motion::melt .menucard
+    ztk::class .bar.turn remove on
     set ::page::coming 1
     try { uplevel #0 $command } finally { set ::page::coming 0 }
 }
@@ -281,15 +286,17 @@ proc menu::close {} {
     if {$comes} { set comes 0; destroy .menuicon }
     if {![shown]} return
     if {[string match .menucard* [focus]]} { focus .chart }
+    ztk::class .bar.turn remove on
     motion::out .menucard
+    screen::layout
 }
 
-# With its right edge at that of the bar, and its foot above the bar. The lowest windows
+# At the left end of the bar, right on it and with no gap, so the two look as one part. The lowest windows
 # have no room for that, and it lies on the bar there.
 proc menu::stand {left top right bottom low} {
     if {![shown]} return
     variable large
-    if {$large != [screen::small]} Cells
+    if {$large != [Tight]} Cells
     if {$large} {
         Fit [expr {$right - $left}] [expr {$low - $top}]
         if {![shown]} return
@@ -299,11 +306,13 @@ proc menu::stand {left top right bottom low} {
         motion::in .menucard card
         return
     }
-    set width [expr {min($right - $left, [letters::huge] ? 560 : 390)}]
+    # As wide as the bar of a phone
+    set width [expr {$::screen::wide ? min($right - $left, [letters::huge] ? 560 : 390) : $right - $left}]
     foreach b [winfo children .menucard] { if {[winfo class $b] eq "Button"} { $b configure -wraplength [expr {$width / 3 - 16}] } }
     update idletasks
     set bottom [expr {max($bottom, $top + [winfo reqheight .menucard])}]
-    place .menucard -x $right -y $bottom -anchor se -width $width -height [winfo reqheight .menucard]
+    variable across $width
+    place .menucard -x $left -y $bottom -anchor sw -width $width -height [winfo reqheight .menucard]
     raise .menucard
     if {[winfo exists .alert]} { raise .alert }
     motion::in .menucard card

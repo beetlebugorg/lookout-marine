@@ -10,6 +10,7 @@
 #   hud::called                  the name as the line writes it, or "" with none
 #   hud::whatsize WIDTH          {WIDTH HEIGHT} of the line now, when it is WIDTH
 #                                points wide
+#   hud::whattop                 the upper edge of it on the bar
 #   hud::whathigh                the height that it goes to with a name, or 0
 #
 # What the app says is in the bar (hud/strip.tcl), and it comes from here:
@@ -205,6 +206,15 @@ proc hud::Fill {} {
     variable linegoal
     variable lineneed
     place $what.name -width [lindex $linegoal 0] -height [lindex $lineneed 1]
+    if {[winfo manager $what] eq "place"} { place $what -y [whattop] }
+}
+# Its upper edge: the words of now are in the middle of the bar, and more lines begin at
+# the upper edge of it.
+proc hud::whattop {} {
+    variable topedge
+    variable size
+    variable lineneed
+    expr {$topedge + max(0, ($size - [lindex $lineneed 1]) / 2)}
 }
 
 proc hud::Quiet {} {

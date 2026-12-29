@@ -73,6 +73,8 @@ namespace eval page {
     # 1 for a page that came out of the card of the menu: "Back" goes there
     variable home 0
     variable coming 0
+    # The width that the page goes to
+    variable across 0
     # Where a finger touched the title
     variable press 0
     # The value of each switch, by its path
@@ -197,7 +199,7 @@ proc page::Make {} {
     motion::end .page
     destroy .page
     frame .page
-    ztk::class .page add card
+    foreach class {card docked} { ztk::class .page add $class }
     frame .page.top
     ztk::class .page.top add clear
     # A finger lands lower than a person means near the top edge (13 points on the screen
@@ -380,10 +382,11 @@ proc page::Place {x y width height is} {
     variable need
     variable sections
     set sheet [expr {!$is}]
-    # With no height for the list beside it, the page is narrow, and keeps its right edge.
+    # With no height for the list beside it, the page is narrow, and keeps its left edge.
     set foot [expr {$::page::foot ne "" && [winfo manager .page.foot] ne "" ? [winfo reqheight .page.foot] : 0}]
     # Larger text needs the width for the words of the page.
-    if {[letters::huge] || max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480 && ![Large]} { incr x [expr {$width - 480}]; set width 480 } }
+    if {[letters::huge] || max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480 && ![Large]} { set width 480 } }
+    variable across $width
     variable stands
     if {$is != $wide || $stands ne [list [Large] [Split]]} {
         set wide $is

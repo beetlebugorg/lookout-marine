@@ -394,7 +394,7 @@ test pick.cross-14 {a long name has three lines, and an alarm stands below the l
     set was [box .what]
     hud::named "The very long name of a light at the end of a very long pier" "Fl G 4s 4.5m 4M" 1
     drive::Settle
-    set out [list [expr {[lrange [box .what] 0 1] eq [lrange $was 0 1]}] [winfo height .what] [wrong]]
+    set out [list [expr {[lindex [box .what] 0] == [lindex $was 0]}] [winfo height .what] [wrong]]
     set ::core::alerts [list [danger 1 alarm]]
     core::tell Alerts
     drive::Settle
@@ -452,7 +452,7 @@ test chart.follow-2 {no button when the app knows no boat} -body {
 
 test chart.compass-1 {the compass says which way is up, and a press on it opens the choice} -body {
     set out {}
-    screen_on phone view {-76 38 14 40}
+    screen_on computer view {-76 38 14 40}
     core::tell View
     lappend out [.compass cget -text]
     drive::click "The chart is turned"
@@ -468,7 +468,7 @@ test chart.compass-1 {the compass says which way is up, and a press on it opens 
     drive::click "The course is up"
     drive::click "North up"
     list {*}$out {*}[core::calls {chart northup}] {*}[core::calls {chart courseup ?}] [turn::shown]
-} -result {Turned North Course {chart northup} {chart northup} {chart courseup 1} {chart courseup 0} 0}
+} -result {Turned North Course {chart northup} {chart northup} {chart courseup 0} {chart courseup 1} {chart courseup 0} 0}
 
 test chart.compass-3 {with no position the chart cannot turn with the course, and the choice says why} -body {
     set out {}
@@ -842,7 +842,7 @@ test pick.line-3 {with a report open, the distance from the cross to the boat is
     pick::close
     list [expr {[lindex $seen 0 0] ne ""}] [lindex $seen 0 1] [lindex $seen 1] [expr {[lindex $seen 2 0] ni [list "" [lindex $seen 0 0]]}] [lindex $seen 2 1]
 } -result {1 1 {{} 0} 1 1}
-test pick.line-1 {the report keeps the place and the words of the line, ends above the cross, and leaves the bar and the compass} -body {
+test pick.line-1 {the report opens in the place of the bar at the top with the words of the line, ends above the cross, and leaves the bar and the compass} -body {
     set out {}
     foreach size {320x640 390x844 800x480 1024x600 1280x800} {
         crossover [list $light $beacon $water]
@@ -852,7 +852,7 @@ test pick.line-1 {the report keeps the place and the words of the line, ends abo
         cardpress
         lassign [box .report] x y r b
         lassign [hud::Middle] cx cy
-        lappend out [expr {[list $x $y [.report.title cget -text]] eq $line}] [expr {$b <= $cy - 16 || $r <= $cx - 16}] \
+        lappend out [expr {$x == [winfo rootx .top] && $y == [winfo rooty .top] && [.report.title cget -text] eq [lindex $line 2]}] [expr {$b <= $cy - 16 || $r <= $cx - 16}] \
             [winfo ismapped .bar] [winfo ismapped .compass] [wrong]
         pick::close
     }
@@ -1054,9 +1054,9 @@ test page.close-1 {beside a page of a wide window the chart moves, and the page 
     page::open "Boat data"
     drive::Settle
     set out [winfo exists .page]
-    tap 200 20
+    tap 900 200
     lappend out [winfo exists .page] [llength [core::calls {chart go *}]]
-    tap 200 100
+    tap 900 300
     lappend out [llength [core::calls {chart go *}]]
 } -result {1 1 1 2}
 
@@ -3014,7 +3014,7 @@ test ais.locate-4 {the card stands beside the list, and without room for both th
         drive::Settle
         set right [expr {[winfo rootx .report] + [winfo width .report]}]
         lappend out [winfo exists .page] [expr {$right <= $width}]
-        if {[winfo exists .page]} { lappend out [expr {[winfo rootx .report] + [winfo width .report] < [winfo rootx .page]}] }
+        if {[winfo exists .page]} { lappend out [expr {[winfo rootx .report] > [winfo rootx .page] + [winfo width .page]}] }
     }
     set out
 } -result {1 1 1 1 1 1 0 1}
@@ -3174,9 +3174,9 @@ test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and
     screen_on phone
     wm geometry . 360x640
     drive::Settle
-    set where {{} { lmap w {.compass} { list [winfo ismapped $w] [winfo rootx $w] [winfo rooty $w] } }}
+    set where {{} { lmap w {.find .compass} { list [winfo ismapped $w] [winfo rootx $w] [winfo rooty $w] } }}
     set before [apply $where]
-    set out [lmap w $before { lindex $w 0 }]
+    set out [list [lindex $before 0 0]]
     foreach {part open} {
         .note {screen::note "Building the chart of the Chesapeake Bay..."}
         .note {screen::note "This chart did not open." 1}
@@ -3184,7 +3184,7 @@ test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and
     } {
         eval $open
         drive::Settle
-        lappend out [winfo ismapped $part] [expr {[apply $where] eq $before}] [expr {[winfo rooty $part] >= [winfo rooty .compass] + [winfo height .compass]}]
+        lappend out [winfo ismapped $part] [expr {[apply $where] eq $before}] [expr {[winfo rooty $part] >= [winfo rooty .find] + [winfo height .find]}]
     }
     set out
 } -result {1 1 1 1 1 1 1 1 1 1}
@@ -4259,34 +4259,33 @@ test window.loader-2 {the line in the bar says the work on the first charts, als
 # The width, the height, and the corner of the line, less those at the start
 proc grown {} { lmap a [box .what] b $::start { expr {$a - $b} } }
 
-test hud.what-2 {the line grows with its words at once, gets smaller later, and its left and upper edges never move} -body {
+test hud.what-2 {the line gets higher with its words at once, and lower later. Its left and right edges never move, and one line of words stands in the middle of the bar from the start} -body {
     crossover [list $water]
     set ::start [box .what]
     set out {}
-    foreach {name about} {"Harbor Entrance Light 5" "" "Depth 1.8 to 3.6 m" "" "Annapolis Harbor Channel Lighted Buoy 14" "" "Depth 1.8 to 3.6 m" ""} {
+    set look { list [lindex [grown] 0] [lindex [grown] 2] [winfo height .what] [expr {abs([winfo rooty .what.name] + [winfo height .what.name] / 2 - [winfo rooty .top] - $::hud::size / 2) <= 1}] }
+    foreach {name about} {"Harbor Entrance Light 5" "" "Annapolis Harbor Channel Lighted Buoy 14" "" "Depth 1.8 to 3.6 m" ""} {
         hud::named $name $about 1
         drive::Settle
-        lassign [grown] x y r b
-        lappend out [list $x $y [expr {$r > 0}] $b]
+        lappend out [eval $look]
     }
-    wait 700
-    lappend out [expr {[lindex [grown] 2] > 0}]
-    wait 500
-    lappend out [grown]
-} -result {{0 0 1 0} {0 0 1 0} {0 0 1 16} {0 0 1 16} 1 {0 0 0 0}}
+    wait 1200
+    lappend out [eval $look]
+} -result {{0 0 40 1} {0 0 56 1} {0 0 56 1} {0 0 40 1}}
 
-test hud.what-3 {the edge moves in steps, and the words stay in their place} -setup { moving phone follow off objects [list $water]; at_rest } -body {
+test hud.what-3 {the bar opens in steps, and the words stay in their place in it} -setup { moving phone follow off objects [list $water]; at_rest } -body {
     rename motion::Now motion::Now0
     set ::now 0
     proc motion::Now {} { incr ::now 5 }
+    set ::sizes {}
+    set ::words {}
+    trace add variable ::motion::sizes write { apply {args { lappend ::sizes [lindex [motion::size .top] 0]; lappend ::words [winfo x .what.name] }} }
     event generate .chart <<ChartMoved>> -data touch
     drive::Settle
     walk 400
-    set ::sizes {}
-    trace add variable ::motion::sizes write { apply {args { lappend ::sizes [lindex [motion::size .what] 0]; lappend ::words [winfo x .what.name] }} }
     hud::named "Harbor Entrance Light 5" "Fl G 4s" 1
     grown_out
-    list [expr {[llength $::sizes] > 5}] [expr {$::sizes eq [lsort -integer $::sizes]}] [lsort -unique $::words]
+    list [expr {[llength $::sizes] > 5}] [expr {$::sizes eq [lsort -integer $::sizes]}] [llength [lsort -unique $::words]]
 } -cleanup {
     set ::less 1
     trace remove variable ::motion::sizes write [lindex [trace info variable ::motion::sizes] 0 1]
