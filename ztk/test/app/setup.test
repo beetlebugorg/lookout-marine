@@ -34,7 +34,7 @@ proc order {args} { set ::core::noaa $args; core::tell Noaa; drive::Settle }
 
 test setup.source-1 {each of the three sources leads to its page} -body {
     set out {}
-    foreach source {"Get free charts from NOAA" "Use charts on this device" "Choose an online chart"} {
+    foreach source {"Get free charts from NOAA" "Open charts on this device" "Choose an online chart"} {
         begin
         drive::click $source
         lappend out [here]
@@ -47,18 +47,18 @@ test setup.source-1 {each of the three sources leads to its page} -body {
 test setup.coverage-1 {the map is a step of the setup, and with no water the button to go on is off} -body {
     begin
     drive::click "Get free charts from NOAA"
-    set out [list [drive::sees "Mid-Atlantic on the map"] [can "Get them"]]
+    set out [list [drive::sees "Mid-Atlantic on the map"] [can "Download"]]
     drive::click "Mid-Atlantic on the map"
-    lappend out [can "Get them"]
+    lappend out [can "Download"]
     drive::click "Mid-Atlantic on the map"
-    lappend out [can "Get them"]
+    lappend out [can "Download"]
 } -result {1 0 1 0}
 
 test setup.flow-1 {NOAA: the waters, the terms, the boat, and the work, and back at each step} -body {
     begin
     drive::click "Get free charts from NOAA"
     drive::click "Mid-Atlantic on the map"
-    drive::click "Get them"
+    drive::click "Download"
     set out [here]
     drive::click "I agree"
     lappend out [here] [core::calls {noaa apply *}]
@@ -78,7 +78,7 @@ test setup.flow-1 {NOAA: the waters, the terms, the boat, and the work, and back
 test setup.flow-2 {files of this device: the list, the boat, and the work} -body {
     set ::chosen /c/US5MD1MC.000
     begin
-    drive::click "Use charts on this device"
+    drive::click "Open charts on this device"
     set out [list [here] [core::calls {library prepare *}]]
     set ::core::progress {state working path /c/US5MD1MC.000 done 1 total 4 chart {} reason {}}
     core::tell Library
@@ -98,7 +98,7 @@ test setup.flow-2 {files of this device: the list, the boat, and the work} -body
 
 test setup.flow-3 {with no file the button to go on is off, and an online chart ends the setup} -body {
     begin
-    drive::click "Use charts on this device"
+    drive::click "Open charts on this device"
     set out [list [here] [can "Go on"]]
     drive::click Back
     drive::click "Choose an online chart"
@@ -116,7 +116,7 @@ test setup.flow-4 {"Later" is at each step, and the app does not ask again} -bod
         if {$step == 0} { drive::click "Set up later" } else {
             drive::click "Get free charts from NOAA"
             drive::click "Mid-Atlantic on the map"
-            if {$step > 1} { drive::click "Get them" }
+            if {$step > 1} { drive::click "Download" }
             if {$step > 2} { drive::click "I agree" }
             drive::click Later
         }
@@ -148,7 +148,7 @@ test setup.flow-5 {"Go on" waits for the draft, and "Later" keeps the depths of 
 
 test setup.boat-keyboard-2 {the draft is a number, and a phone gives the keys for one} -body {
     begin
-    drive::click "Use charts on this device"
+    drive::click "Open charts on this device"
     page::go Boat
     drive::Settle
     ztk::keyboard field [depths::Field]
@@ -178,7 +178,7 @@ test setup.importing-left {the last page says how long the work takes, once the 
     page::go Preparing
     set out [drive::sees "10 MB of 96 MB, about 3 minutes left"]
     order work running preparing 1 done 118 total 118 prepared 4 toprepare 118 left -1
-    lappend out [drive::sees "This can take some minutes."]
+    lappend out [drive::sees "This can take a few minutes."]
     order work running preparing 1 done 118 total 118 prepared 40 toprepare 118 left 400
     lappend out [drive::sees "About 7 minutes left"]
     order work running loading 1 done 12 total 118 bytes 9800000 size 96000000 waits 1
@@ -188,7 +188,7 @@ test setup.importing-left {the last page says how long the work takes, once the 
 test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
     set ::chosen /c/charts.zip
     begin
-    drive::click "Use charts on this device"
+    drive::click "Open charts on this device"
     set ::core::progress [dict merge $::work {done 12 total 42 bands {General {done 8 total 8} Harbor {done 4 total 34}}}]
     core::tell Library
     drive::click "Go on"
@@ -209,7 +209,7 @@ test setup.boat-keyboard-1 {the draft and its name stay in sight with the keyboa
     foreach {size keyboard} {360x640 230 800x480 172 320x480 230} {
         begin
         wm geometry . $size
-        drive::click "Use charts on this device"
+        drive::click "Open charts on this device"
         page::go Boat
         drive::Settle
         proc ::screen::insets {} [list return [list top 0 left 0 bottom 0 right 0 keyboard $keyboard]]

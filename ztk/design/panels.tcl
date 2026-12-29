@@ -146,7 +146,7 @@ switch $env(PANEL) {
     charts {
         sheet Charts; set r [expr {$W-20}]; set y 68
         text 20 $y head "Shown now"; incr y 24
-        foreach {t s on} {"Lookout chart" "Drawn from your charts below" 1 "Open Waters Seamap" "Online, needs a connection" 0} {
+        foreach {t s on} {"Lookout chart" "S-57 and S-101 charts" 1 "Open Waters Seamap" "Online, needs a connection" 0} {
             name 20 $y $rowh $t $s; if {$on} {set k [new]; label $k -image i-check; place $k -x [expr {$W-34}] -y [expr {$y+$rowh/2}] -anchor center}
             incr y $rowh; rule 20 $y [expr {$W-40}]
         }

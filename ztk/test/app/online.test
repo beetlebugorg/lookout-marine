@@ -56,7 +56,7 @@ test online.select-2 {the settings that do nothing now say so} -body {
             screen_on computer {*}$more
             page::open Settings
             drive::click $page
-            lappend out [drive::sees "An online chart shows now. It looks as its maker drew it, so this page does not change it."]
+            lappend out [drive::sees "These settings do not change online charts."]
         }
     }
     set out
@@ -91,7 +91,7 @@ test online.add-3 {a file of this device} -body {
     gallery computer
     drive::click "Add an online chart" -role button
     drive::click "From a file"
-    list [core::calls {online add *}] [chosen "my chart.json"] [drive::sees "From a file of this device"]
+    list [core::calls {online add *}] [chosen "my chart.json"] [drive::sees "From a file"]
 } -result {{{online add {/maps/my chart.json}}} Chosen 1}
 
 test online.add-4 {a state from before the link is no answer to it} -body {
@@ -114,8 +114,8 @@ test online.add-4 {a state from before the link is no answer to it} -body {
 test online.manage-1 {read it again, and remove it} -body {
     gallery phone {*}$::harbor
     drive::click "Harbor map: more"
-    set out [list [drive::sees "Not for navigation. The chart looks as its maker drew it. Depths and marks can be missing, old, or wrong, and Lookout does not change them."]]
-    drive::click "Read it again"
+    set out [list [drive::sees "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."]]
+    drive::click "Reload"
     lappend out [core::calls {online refresh *}]
     drive::click Remove
     lappend out [core::calls {online remove *}] [page::at] [chosen "Lookout chart"] [drive::sees "Harbor map"]
@@ -178,7 +178,7 @@ test hud.credit-2 {parts that do not come are missing on the chart, so the app s
     core::tell Online
     lappend out [.credit cget -text]
 } -result {{Parts of this chart are missing: no answer from its service.
-© The mappers} {} {© The mappers} {Parts of this chart are missing. Lookout tries again.} {} {}}
+© The mappers} {} {© The mappers} {Parts of this chart are missing. Trying again…} {} {}}
 
 test setup.online-1 {the first screen leads to the online charts} -body {
     screen_on phone

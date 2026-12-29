@@ -39,15 +39,15 @@ proc preparing::Page {} {
     if {[dict getdef $p waits 0]} { append text [expr {$text eq "" ? "Waiting" : ", waiting"}] " for the network" }
     lassign $made done total
     Phase "Making the charts" $at [expr {$at && $total ? "$done of $total" : ""}]
-    if {$works} { page::bar [dict get $p done] [dict get $p total] [expr {$text ne "" ? $text : "This can take some minutes."}]; page::say "You can use the chart now. The work goes on." } else {
+    if {$works} { page::bar [dict get $p done] [dict get $p total] [expr {$text ne "" ? $text : "This can take a few minutes."}]; page::say "You can use the chart now. The rest follows." } else {
         page::say [switch [dict get $p state] {
             failed { string cat "The work stopped. " [noaa::Sentence [dict get $p reason]] }
-            stopped { string cat "You stopped the work. The charts that are ready are on the chart." }
+            stopped { string cat "Stopped. The finished charts are on the map." }
             default { string cat "All charts are ready." }
         }]
     }
     if {$bands ne ""} {
-        page::head "Each scale, the wide charts first"
+        page::head "Overview charts first"
         dict for {name band} $bands {
             dict with band {}
             page::state $name "" "$done of $total" [expr {$done == $total ? "good" : "off"}]

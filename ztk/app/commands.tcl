@@ -90,7 +90,7 @@ commands::define other "Everything on the chart" D commands::Other chart
 commands::define picture "Next picture under the chart" I hud::NextPicture chart
 commands::define alone "Only the picture" Shift+H hud::Alone picture
 commands::define pictures "Add a picture…" Shift+I chart::choose
-commands::define forget "Forget all pictures…" "" charts::ForgetPictures pictures
+commands::define forget "Remove all pictures…" "" charts::ForgetPictures pictures
 commands::define folder "Add a folder with charts…" O chart::folder
 commands::define file "Add a file…" Shift+O chart::choose
 commands::define charts Charts "" {page::open Charts}
