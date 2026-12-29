@@ -348,6 +348,7 @@ proc chart::State {} {
                 ::lookout::chart go $lon $lat -zoom $zoom -rotation $turn -ease 0
             }
             if {$::ready::opening} { ready::Read }
+            if {[winfo exists .start]} screen::layout
         }
         default Tell
     }

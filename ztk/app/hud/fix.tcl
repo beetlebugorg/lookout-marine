@@ -183,4 +183,5 @@ proc hud::Fix {} {
     # A position that somebody took out of the bar comes back while it is lost.
     if {($fixed eq "lost") != ($before eq "lost") && ![fixes]} screen::layout
     if {$at ne "" && [here::shown]} here::Again
+    if {$fixed ne $before} connect::Changed
 }

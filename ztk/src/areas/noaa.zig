@@ -392,8 +392,9 @@ fn saves(c: Call) Result {
 }
 
 fn look(c: Call) Result {
-    try c.count(1, 1, "bool");
-    try command.app.chart.act(lookJob, try c.boolean(0));
+    try c.count(1, 1, "bool|overview");
+    const overview = std.mem.eql(u8, try c.text(0), "overview");
+    try command.app.chart.act(lookJob, @as(Look, if (overview) .overview else if (try c.boolean(0)) .all else .none));
     return .empty;
 }
 
@@ -459,20 +460,28 @@ fn savesJob(ch: *Chart, on: bool) void {
     if (x.n.load(.acquire)) |n| x.due(n);
     x.publish(ch);
 }
+/// What may load by itself. `all` needs the switch of the person. `overview` needs
+/// none: the app asks for it when the person accepts NOAA's agreement.
+const Look = enum { none, overview, all };
+
 /// The charts of what the screen shows, or no more of them.
-fn lookJob(ch: *Chart, on: bool) void {
+fn lookJob(ch: *Chart, what: Look) void {
     const x = &ch.noaa;
+    const on = what != .none;
     const n = x.n.load(.acquire) orelse return;
     const folder = x.folder orelse return;
-    if (!on and ch.h == null) x.api.look(n, null, 0, folder) else if (!on or x.api.looks(n) != 0) {
+    if (!on and ch.h == null) x.api.look(n, null, 0, folder) else if (what != .all or x.api.looks(n) != 0) {
         var v: core.View = .{};
         // With no chart open there is no view, and only the overview comes.
         const box: core.NoaaBox = if (ch.h) |h| box: {
             ch.api.get_view(h, &v);
             break :box seen(ch, h, v);
         } else .{ .west = 0, .south = 0, .east = 0, .north = 0 };
+        // Closer in than this the view needs charts with more detail (`shownFrom` in
+        // src/noaa.zig).
+        const zoom = if (what == .overview) @min(v.zoom, 6) else v.zoom;
         // With no folder it only says what is missing here.
-        x.api.look(n, &box, if (ch.h == null) 0 else v.zoom, if (on) folder else "");
+        x.api.look(n, &box, if (ch.h == null) 0 else zoom, if (on) folder else "");
     } else return;
     x.publish(ch);
 }

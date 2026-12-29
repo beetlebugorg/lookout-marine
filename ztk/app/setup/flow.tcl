@@ -1,5 +1,5 @@
 # The steps of the first start, after its first page (app/start.tcl): the source of
-# the charts, the boat, and the work on the charts. Each step is a page of the
+# the charts, the boat, its instruments, and the work on the charts. Each step is a page of the
 # panel. Back works at each of them, "Later" ends the setup, and the app asks one
 # time only.
 #
@@ -16,24 +16,39 @@ proc setup::from {source} {
     page::close
     set ::page::guide {back start::show left setup::over foot setup::Foot close setup::Word}
     switch $source {
-        noaa { noaa::Look; page::open Waters }
+        noaa {
+            noaa::Look
+            # NOAA's agreement comes before the first chart, and so before the overview.
+            if {$::noaa::agreed || [noaa::here]} { page::open Waters } else { noaa::agree setup::Agreed page::open }
+        }
         online { page::open Shown }
         device { page::open Charts; chart::choose }
     }
 }
 
-proc setup::over {} { depths::Drop; ::lookout::setup done 1 }
+# The overview charts come while the person chooses the waters. Back leads from there
+# to the first page, as the agreement needs no second look.
+proc setup::Agreed {} {
+    looks::Overview
+    page::go Waters
+    set ::page::trail [lrange $::page::trail end end]
+}
+
+proc setup::over {} { depths::Drop; ::lookout::setup done 1; looks::Moved }
 
 proc setup::next {} {
     if {![on]} return
     switch [page::at] {
         Shown - Online {
             # The depths of the boat do not change an online chart.
-            page::close
+            page::go "Boat data"
         }
         Boat {
             if {[depths::Mine] eq ""} return
             depths::Use
+            page::go "Boat data"
+        }
+        "Boat data" {
             # The core may not have begun with what a person ordered just now.
             if {[Working] || $::ready::ordered == 1} { page::go Preparing } else page::close
         }
@@ -52,6 +67,7 @@ proc setup::Foot {page} {
         Waters { if {![noaa::Ready]} return; set can 1 }
         Shown - Online { set can [online::shown] }
         Charts { set can [expr {[::lookout::library list] ne "" || $::chart::loose ne "" || [Working]}] }
+        "Boat data" { set can 1 }
         Boat { set can [expr {[depths::Wrong $::depths::typed [depths::Plan]] eq ""}] }
         default return
     }

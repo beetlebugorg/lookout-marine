@@ -42,11 +42,12 @@ test setup.source-1 {each of the three sources leads to its page} -body {
         lappend out [here]
     }
     set out
-} -result {Waters Start Charts Start Shown Start}
+} -result {Terms Start Charts Start Shown Start}
 
 test setup.coverage-1 {the map is a step of the setup, and with no water the button to go on is off} -body {
     begin
     drive::click "Get free charts from NOAA"
+    drive::click "I agree"
     set out [list [drive::sees "Mid-Atlantic on the map"] [can "Download"]]
     drive::click "Mid-Atlantic on the map"
     lappend out [can "Download"]
@@ -54,26 +55,63 @@ test setup.coverage-1 {the map is a step of the setup, and with no water the but
     lappend out [can "Download"]
 } -result {1 0 1 0}
 
-test setup.flow-1 {NOAA: the waters, the terms, the boat, and the work, and back at each step} -body {
+test setup.flow-1 {NOAA: the terms, the waters, the boat, and the work, and back at each step} -body {
     begin
     drive::click "Get free charts from NOAA"
-    drive::click "Mid-Atlantic on the map"
-    drive::click "Download"
     set out [here]
     drive::click "I agree"
+    lappend out [here]
+    drive::click "Mid-Atlantic on the map"
+    drive::click "Download"
     lappend out [here] [core::calls {noaa apply *}]
     order work running loading 1 done 12 total 118 bytes 9800000 size 96000000
     drive::fill "Draft in meters" 1.8
     drive::click "Go on"
+    lappend out [here]
+    drive::click "Go on"
     lappend out [here] [settings::get safety-contour] [::lookout::mariner boat]
-    foreach n {1 2 3} { drive::click Back; lappend out [here] }
+    foreach n {1 2 3 4} { drive::click Back; lappend out [here] }
     # A person who comes back finds the choice again, and the work goes on.
     drive::click "Get free charts from NOAA"
     lappend out $::noaa::picked [::lookout::setup done]
-    foreach n {1 2} { drive::click "Go on"; lappend out [here] }
+    foreach n {1 2 3} { drive::click "Go on"; lappend out [here] }
     drive::click "Show the chart"
     lappend out [here] [::lookout::setup done]
-} -result {Terms Boat {{noaa apply d5}} Preparing 5.0 {1.8 0.6} Boat Waters Start d5 0 Boat Preparing {} 1}
+} -result {Terms Waters Boat {{noaa apply d5}} {Boat data} Preparing 5.0 {1.8 0.6} {Boat data} Boat Waters Start d5 0 Boat {Boat data} Preparing {} 1}
+
+# What the app asked of the charts that come by themselves
+proc looked {} { lmap c [core::calls {noaa look *}] { lindex $c end } }
+test setup.overview-1 {the overview charts begin with "I agree", and not before, and the switch stays off} -body {
+    begin
+    set out {}
+    foreach button {"Get free charts from NOAA" "No, go back" "Get free charts from NOAA" "I agree"} {
+        drive::click $button
+        lappend out [here] [looked]
+    }
+    lappend out [looks::On]
+    drive::click Back
+    drive::click "Get free charts from NOAA"
+    lappend out [here]
+} -cleanup { set ::looks::overview 0 } -result {Terms {} Start {} Terms {} Waters overview 0 Waters}
+
+test setup.overview-2 {the overview charts go on when the map moves, and when they are here it ends} -body {
+    begin
+    looks::Overview
+    looks::Ask
+    set out [list [looked]]
+    order look done
+    looks::Ask
+    lappend out $::looks::overview [lindex [looked] end]
+} -cleanup { set ::looks::overview 0 } -result {{overview overview} 0 0}
+
+test setup.overview-3 {"Stop" ends the overview charts too} -body {
+    begin
+    looks::Overview
+    looks::Stop
+    set n [llength [looked]]
+    looks::Ask
+    list [core::calls {noaa stop}] $::looks::overview [expr {[llength [looked]] - $n}]
+} -cleanup { set ::looks::overview 0 } -result {{{noaa stop}} 0 0}
 
 test setup.flow-2 {files of this device: the list, the boat, and the work} -body {
     set ::chosen /c/US5MD1MC.000
@@ -86,6 +124,7 @@ test setup.flow-2 {files of this device: the list, the boat, and the work} -body
     lappend out [here]
     drive::fill "Draft in meters" 1.8
     drive::click "Go on"
+    drive::click "Go on"
     lappend out [here]
     set ::core::progress {state done path /c/US5MD1MC.000 done 4 total 4 chart {} reason {}}
     set ::core::charts /d/US5MD1MC.pmtiles
@@ -95,6 +134,23 @@ test setup.flow-2 {files of this device: the list, the boat, and the work} -body
     drive::click "Show the chart"
     lappend out [here] [::lookout::setup done]
 } -cleanup { set ::chosen "" } -result {Charts {{library prepare /c/US5MD1MC.000}} Boat Preparing Preparing {4 of 4} {{chart open /d/US5MD1MC.pmtiles}} {} 1}
+
+test setup.connect-1 {the search offers what answers, one press connects it, and a connection is not yet a position} -body {
+    begin fix {state none}
+    drive::click "Choose an online chart"
+    page::go "Boat data"
+    plugin::Ask
+    drive::Settle
+    set out [list [drive::sees "Looking for NMEA 0183 and Signal K…"] [drive::sees "Nothing connected yet"]]
+    lan::server _nmea-0183._tcp Gateway gateway.local. 10110
+    drive::Settle
+    lappend out [drive::sees Gateway]
+    lappend out [connect::Position 0] [connect::Position 1]
+    set ::core::fix {state live lon -76.4 lat 38.9}
+    core::tell Boat
+    drive::Settle
+    lappend out [drive::sees "Your boat is on the chart"]
+} -result {1 1 1 {{Nothing connected yet} none} {{Connected, waiting for a position} none} 1}
 
 test setup.flow-3 {with no file the button to go on is off, and an online chart ends the setup} -body {
     begin
@@ -106,8 +162,10 @@ test setup.flow-3 {with no file the button to go on is off, and an online chart 
     drive::click "Open Waters Seamap" -role button
     lappend out [can "Go on"]
     drive::click "Go on"
+    lappend out [here]
+    drive::click "Go on"
     lappend out [here] [online::shown] [::lookout::setup done]
-} -result {Charts 0 0 1 {} 1 1}
+} -result {Charts 0 0 1 {Boat data} {} 1 1}
 
 test setup.flow-4 {"Later" is at each step, and the app does not ask again} -body {
     set out {}
@@ -115,9 +173,8 @@ test setup.flow-4 {"Later" is at each step, and the app does not ask again} -bod
         begin
         if {$step == 0} { drive::click "Set up later" } else {
             drive::click "Get free charts from NOAA"
-            drive::click "Mid-Atlantic on the map"
-            if {$step > 1} { drive::click "Download" }
-            if {$step > 2} { drive::click "I agree" }
+            if {$step > 1} { drive::click "I agree"; drive::click "Mid-Atlantic on the map" }
+            if {$step > 2} { drive::click "Download" }
             drive::click Later
         }
         lappend out [here] [::lookout::setup done]
@@ -193,6 +250,7 @@ test setup.importing-2 {"Stop" opens the chart with what is ready} -body {
     core::tell Library
     drive::click "Go on"
     drive::fill "Draft in meters" 1.8
+    drive::click "Go on"
     drive::click "Go on"
     set out [list [word_of General] [word_of Harbor] [drive::sees "About 3 minutes left"]]
     drive::click Stop

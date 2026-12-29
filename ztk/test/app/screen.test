@@ -2099,6 +2099,52 @@ test chart.open-view-3 {the charts of this device open at the start, when the co
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
 } -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Not for navigation}}
 
+# Where the first page put the states in the window: LEFT TOP RIGHT BOTTOM
+proc states_at {} {
+    lassign [lindex [core::calls {chart go *}] end] - - lon lat - zoom
+    set world [expr {256 * 2 ** $zoom}]
+    lassign $::start::states west south east north
+    set x [expr {[winfo width .chart] / 2.0 - $lon / 360.0 * $world}]
+    set y [expr {[winfo height .chart] / 2.0 - [noaa::Up $lat] * $world}]
+    list [expr {$x + $west / 360.0 * $world}] [expr {$y + [noaa::Up $north] * $world}] [expr {$x + $east / 360.0 * $world}] [expr {$y + [noaa::Up $south] * $world}]
+}
+test start.view-1 {the first page shows the whole states, in the part of the window that its card leaves free} -body {
+    set out {}
+    foreach {width height} {390 844 1024 768 1280 800} {
+        screen_on phone
+        wm geometry . ${width}x$height
+        start::show
+        drive::Settle
+        lassign [states_at] left top right bottom
+        set card [winfo rooty .start]
+        lappend out [expr {$left >= 0 && $top >= 0 && $right <= $width && ($bottom <= $card || $right <= [winfo rootx .start])}]
+        # The first page after it leaves them in sight too, beside itself.
+        page::open Terms
+        drive::Settle
+        if {$width > 880} { lappend out [expr {$right <= [winfo rootx .page]}] }
+        page::close
+    }
+    set out
+} -result {1 1 1 1 1}
+
+test start.view-2 {a device with charts or a place of the last time keeps its view, and so does a person who moved the map} -body {
+    set out {}
+    foreach with {{remembered 1} {sets {{on 1 read 1 outdated 0}}}} {
+        screen_on phone {*}$with
+        start::show
+        drive::Settle
+        lappend out [llength [core::calls {chart go *}]]
+    }
+    screen_on phone
+    start::show
+    drive::Settle
+    lappend out [llength [core::calls {chart go *}]]
+    set ::core::view {10 50 6 0}
+    wm geometry . 1024x768
+    drive::Settle
+    lappend out [llength [core::calls {chart go *}]]
+} -result {0 0 1 1}
+
 test start.kept-1 {a settings file that would not read is named on the first page, and nothing is said else} -cleanup { unset -nocomplain ::core::damaged } -body {
     set out {}
     foreach path {"" /home/me/lookout/settings.json.broken-1766630000000-0 /home/me/lookout/settings.json} {
@@ -2133,29 +2179,29 @@ test start.charts-1 {with charts on this device, the way to them is the first an
         }
     }
     join $out \n
-} -result {{noaa 1} {open 0} {online 0} {look 0}
-open
+} -result {{noaa 1} {online 0} {open 0} {look 0}
+online
 Set up later
-{noaa 1} {open 0} {online 0} {look 0}
-open
+{noaa 1} {online 0} {open 0} {look 0}
+online
 Set up later
-{look 1} {noaa 0} {open 0} {online 0}
+{look 1} {noaa 0} {online 0} {open 0}
 noaa
 Show my charts
-{look 1} {noaa 0} {open 0} {online 0}
+{look 1} {noaa 0} {online 0} {open 0}
 noaa
 Show my charts
-{look 1} {noaa 0} {open 0} {online 0}
+{look 1} {noaa 0} {online 0} {open 0}
 noaa
 Show my charts
-{look 1} {noaa 0} {open 0} {online 0}
+{look 1} {noaa 0} {online 0} {open 0}
 noaa
 Set up later
-{noaa 1} {open 0} {online 0} {look 0}
-open
+{noaa 1} {online 0} {open 0} {look 0}
+online
 Set up later
-{noaa 1} {open 0} {online 0} {look 0}
-open
+{noaa 1} {online 0} {open 0} {look 0}
+online
 Set up later}
 
 test chart.open-view-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {

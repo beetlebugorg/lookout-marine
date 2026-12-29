@@ -139,6 +139,11 @@ const Service = struct {
         defer x.order_mu.unlock(testing.io);
         return std.mem.eql(u8, want, x.order[0..x.order_len]);
     }
+    fn ended(x: *@This(), want: []const u8) bool {
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
+        return std.mem.endsWith(u8, x.order[0..x.order_len], want);
+    }
     fn apply(n: *c.Noaa, ids: [*:0]const u8, folder: [*:0]const u8, again: c_int) callconv(.c) u32 {
         did(n, "apply {s} {s} {d}", .{ ids, folder, again });
         of(n).state.outcome = .running;
@@ -3042,6 +3047,12 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         }
         try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .coming = 1 }, r.core.better);
         x.lacks = &.{};
+        // The overview needs no switch, and a view closer in asks for no more detail.
+        _ = try r.it.eval("lookout::noaa looks 0; lookout::chart go -76.5 38.9 -zoom 12 -ease 0; lookout::noaa look 1; lookout::noaa look overview");
+        for (0..10_000) |_| {
+            if (x.ended(" at 6.0")) break;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        } else try testing.expectEqualStrings("look ... at 6.0", x.order[0..x.order_len]);
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

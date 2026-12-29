@@ -63,6 +63,7 @@ bind . <<LookoutLibrary>> {
 | `check never`, `check start`, `check daily` | Action | When to look for new editions |
 | `looks BOOL` | Action | Keeps the choice of the user, if charts for the view load by themselves. The key `looks` of `state` has it |
 | `look BOOL` | Action | Looks at the view of now, after each move of the chart. With 1, the charts that it lacks load. With 0, nothing loads, and `lacks` still counts them |
+| `look overview` | Action | Loads only the overview charts, first those of the view. It needs no `looks`. The app calls it when a person accepts the agreement of NOAA at the first start |
 | `saves BOOL` | Action | 1 on a network that costs money. Lookout does not look for new editions by itself then |
 | `stop` | Action | Ends the work |
 | `loader CMD`, `give ID BYTES STATUS DONE` | Action | The network, see below |
