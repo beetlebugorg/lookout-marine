@@ -32,7 +32,7 @@ check "the line at the top says so" [until {[lindex [hud::Status] 0] eq "Old cha
 
 # The same chart, whole again, as a person has it after a new copy.
 set file [::lookout::library charts]
-file delete [file rootname $file].001
+if {[file isfile $set]} { file rename -force $set.whole $set } else { file delete [file rootname $file].001 }
 ::lookout::chart open $file
 check "and a whole chart says nothing" [until {[lindex [hud::Status] 0] eq "" && [charts::Incomplete [row]] eq ""}] [said]
 exit [expr {$failed > 0}]

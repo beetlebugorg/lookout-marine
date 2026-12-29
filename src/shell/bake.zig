@@ -151,6 +151,50 @@ pub fn isArchive(path: []const u8) bool {
     return std.ascii.endsWithIgnoreCase(path, ".zip");
 }
 
+/// The path of a chart that stays in its .zip: the path of the archive, a "/", and
+/// the name of the entry. The caller frees it.
+pub fn pathInside(alloc: std.mem.Allocator, archive: []const u8, entry: []const u8) ![:0]u8 {
+    return std.mem.concatWithSentinel(alloc, u8, &.{ archive, "/", entry }, 0);
+}
+
+pub const Inside = struct { archive: []const u8, entry: []const u8 };
+
+/// The two parts of a path that `pathInside` made, or null for a file on the disk. A
+/// folder can have a name that ends in .zip too, on the disk and in an archive, so the
+/// archive is the first such name that is no folder for `isFolder`.
+pub fn inside(path: []const u8, isFolder: *const fn ([]const u8) bool) ?Inside {
+    var from: usize = 0;
+    while (std.ascii.findIgnoreCase(path[from..], ".zip/")) |i| {
+        const end = from + i + 4;
+        if (!isFolder(path[0..end])) return .{ .archive = path[0..end], .entry = path[end + 1 ..] };
+        from = end + 1;
+    }
+    return null;
+}
+
+test "a chart in a zip has the path of the archive and the name of its entry" {
+    const Disk = struct {
+        fn none(_: []const u8) bool {
+            return false;
+        }
+        fn library(path: []const u8) bool {
+            return std.mem.eql(u8, path, "/Charts/Library.zip");
+        }
+    };
+    const p = try pathInside(t.allocator, "/Charts/All.ZIP", "ENC_ROOT/US5MD1MC/US5MD1MC.000");
+    defer t.allocator.free(p);
+    try t.expectEqualStrings("/Charts/All.ZIP/ENC_ROOT/US5MD1MC/US5MD1MC.000", p);
+    try t.expectEqualStrings("/Charts/All.ZIP", inside(p, Disk.none).?.archive);
+    try t.expectEqualStrings("ENC_ROOT/US5MD1MC/US5MD1MC.000", inside(p, Disk.none).?.entry);
+    try t.expect(inside("/Charts/All.zip", Disk.none) == null);
+    try t.expect(inside("/Charts/zip/US5MD1MC.000", Disk.none) == null);
+    // A folder on the disk with such a name, and one in the archive
+    const both = inside("/Charts/Library.zip/All.ZIP/ENC_ROOT/Set.zip/US3WA1EF.000", Disk.library).?;
+    try t.expectEqualStrings("/Charts/Library.zip/All.ZIP", both.archive);
+    try t.expectEqualStrings("ENC_ROOT/Set.zip/US3WA1EF.000", both.entry);
+    try t.expect(inside("/Charts/Library.zip/US3WA1EF.000", Disk.library) == null);
+}
+
 /// Where one prepared chart is written, under `out_dir`.
 ///
 /// Every prepared chart goes in a directory of its own name, which is the

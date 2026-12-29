@@ -63,6 +63,7 @@ pub const chartsets = @import("chartsets.zig");
 pub const noaa = @import("noaa.zig");
 pub const bakejob = @import("bakejob.zig");
 pub const bake_rules = @import("shell/bake.zig");
+const zips = @import("zips.zig");
 const extent = @import("shell/extent.zig"); // the box around all charts
 const frame_rules = @import("shell/frame.zig"); // when the next frame is
 const Glide = @import("shell/glide.zig").Glide; // the way to a new view
@@ -932,6 +933,8 @@ pub const Lookout = struct {
     /// and pictures live there (see tile57_aux_*), and a pick report names the
     /// cell, so this is what turns that name into files.
     chart_dirs: std.StringHashMapUnmanaged([]u8) = .empty,
+    /// Folders in the cache with the texts of charts in a ZIP. They go with this handle.
+    text_dirs: std.ArrayList([:0]u8) = .empty,
     /// Every opened archive's path, in the order the charts were opened.
     chart_paths: std.ArrayList([:0]u8) = .empty,
     /// The files that did not open, in the order in which they came.
@@ -1654,8 +1657,12 @@ pub const Lookout = struct {
         /// Touches nothing but the file, so any thread can do it.
         fn open(path: [:0]const u8) Slot {
             var s: Slot = .{};
-            const ask = if (isSource(path)) &cc.tile57_chart_open_tiles else &cc.tile57_chart_open;
-            if (ask(path.ptr, &s.chart, &s.err) != cc.TILE57_OK) s.chart = null;
+            if (zips.holds(path)) {
+                s.chart = zips.open(path, &s.err);
+            } else {
+                const ask = if (isSource(path)) &cc.tile57_chart_open_tiles else &cc.tile57_chart_open;
+                if (ask(path.ptr, &s.chart, &s.err) != cc.TILE57_OK) s.chart = null;
+            }
             if (isSource(path)) if (s.chart) |c| {
                 s.lacks = isIncomplete(c);
             };
@@ -2060,7 +2067,9 @@ pub const Lookout = struct {
         self.file_look_ms = now + file_look_every_ms;
         const path = self.chartPath(0) orelse return;
         const io = std.Io.Threaded.global_single_threaded.io();
-        std.Io.Dir.cwd().access(io, path, .{}) catch return;
+        // A chart in a ZIP is there again when the ZIP is.
+        const file = if (zips.split(path)) |in| in.archive else path;
+        std.Io.Dir.cwd().access(io, file, .{}) catch return;
         if (!self.failed_asked) self.failed_again.due = true;
     }
 
@@ -2173,7 +2182,15 @@ pub const Lookout = struct {
     /// caches a null so the miss costs one lookup.
     fn auxHandle(self: *Lookout, cell: []const u8) ?*cc.tile57_aux {
         if (self.aux.get(cell)) |cached| return cached;
-        const dir = self.chart_dirs.get(cell) orelse return null;
+        const at = self.chart_dirs.get(cell) orelse return null;
+        const root = self.assets_root orelse "";
+        const texts: ?[:0]u8 = if (root.len > 0) zips.texts(self.alloc, root, at) catch null else null;
+        if (texts) |dir| self.text_dirs.append(self.alloc, dir) catch {
+            dropFolder(dir);
+            self.alloc.free(dir);
+            return null;
+        };
+        const dir: []const u8 = texts orelse at;
         var buf: [1024]u8 = undefined;
         if (dir.len >= buf.len) return null;
         @memcpy(buf[0..dir.len], dir);
@@ -2185,6 +2202,12 @@ pub const Lookout = struct {
         self.aux.put(self.alloc, k, handle) catch self.alloc.free(k);
         return handle;
     }
+
+    fn dropFolder(dir: []const u8) void {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        std.Io.Dir.cwd().deleteTree(io, dir) catch {};
+    }
+
     fn finishOpen(self: *Lookout) !void {
         // A library of raster charts alone is a library. A mariner whose water
         // the ENC covers badly may carry only photographs of it, and the app
@@ -3183,6 +3206,11 @@ pub const Lookout = struct {
             self.alloc.free(kv.key_ptr.*);
         }
         self.aux.deinit(self.alloc);
+        for (self.text_dirs.items) |dir| {
+            dropFolder(dir);
+            self.alloc.free(dir);
+        }
+        self.text_dirs.deinit(self.alloc);
         var dir_it = self.chart_dirs.iterator();
         while (dir_it.next()) |kv| {
             self.alloc.free(kv.key_ptr.*);
@@ -5387,22 +5415,29 @@ fn takeInventory(
 /// actually is. This is the whole of the shell's knowledge about chart file
 /// formats now, and it amounts to passing the path along.
 fn askEngine(
-    _: ?*anyopaque,
+    ctx: ?*anyopaque,
     alloc: std.mem.Allocator,
     path: []const u8,
     out: *std.ArrayList(library.InventoryRow),
 ) bool {
-    // The engine's inventory opens files and folders. An archive is listed.
-    if (bake_rules.isArchive(path)) return takeZip(alloc, path, out) catch broken(alloc, path, out);
     const zpath = alloc.dupeSentinel(u8, path, 0) catch return false;
     defer alloc.free(zpath);
     var inv: ?*cc.tile57_inventory = null;
     var err: cc.tile57_error = undefined;
-    if (cc.tile57_inventory_open(zpath.ptr, &inv, &err) != cc.TILE57_OK) return false;
+    if (bake_rules.isArchive(path)) {
+        const look: *const library.Look = if (ctx) |p| @ptrCast(@alignCast(p)) else &.{};
+        if (!look.into_zip) return takeZip(alloc, path, out) catch broken(alloc, path, out);
+        var zip: ?*cc.tile57_zip = null;
+        if (cc.tile57_zip_open(zpath.ptr, &zip, &err) != cc.TILE57_OK) return broken(alloc, path, out);
+        defer cc.tile57_zip_close(zip);
+        if (cc.tile57_zip_inventory(zip, &inv, &err) != cc.TILE57_OK) return broken(alloc, path, out);
+    } else if (cc.tile57_inventory_open(zpath.ptr, &inv, &err) != cc.TILE57_OK) return false;
     defer cc.tile57_inventory_close(inv);
     var n: usize = 0;
     const rows = cc.tile57_inventory_rows(inv, &n) orelse return true;
     for (rows[0..n]) |r| {
+        // A picture is unpacked under the name of its entry.
+        if (bake_rules.isArchive(path) and library.climbs(std.mem.span(r.path))) continue;
         // The engine's row strings are valid until tile57_inventory_close,
         // and the defer above runs it before the scan reads a row. Copy them
         // into the scan's allocator; scanWith frees them with the row list.
