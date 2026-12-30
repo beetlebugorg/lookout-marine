@@ -42,6 +42,37 @@ test ships.words-3 {an alarm goes before all others, and it is red} -body {
     list [says_now] [expr {"danger" in [ztk::class .bar.ships.text]}] [dict get [ztk::accessible .bar.ships.text] -name]
 } -result {{Ships {Pass 0.22 nm} {4 min} 2} 1 {Alarm. Closest pass 0.22 nm, in 4 min, 2 ships}}
 
+# {WHAT IT SAYS} RED {FOR A SCREEN READER} with the rows, on a phone and on a computer
+proc both {rows reports} {
+    lmap size {390x844 1280x800} {
+        fleet $size {} setup_bar speed,depth,ships
+        set ::core::table $rows
+        dict set ::core::values ais.reports $reports
+        core::tell Boat; drive::Settle; ships::Look; drive::Settle
+        list [says_now] [expr {"danger" in [ztk::class .bar.ships.text]}] [dict get [ztk::accessible .bar.ships.text] -name]
+    }
+}
+proc last {id number state heard} { set r [ship $id "" $number 740 "" "" unknown $state]; dict set r cells [linsert [dict get $r cells] end $heard] }
+
+test ships.distress-1 {a person in the water is no ship: it has its own words, also with ships around it, and it is red} -body {
+    both [list $::pilot [last 7 972899001 alarm ""]] $::live
+} -result {{{{Person in the water} Person {0.40 nm} {}} 1 {Alarm. Person in the water, 0.40 nm}} {{{Person in the water} {0.40 nm} {} {}} 1 {Alarm. Person in the water, 0.40 nm}}}
+
+test ships.distress-2 {after the receiver went silent the person stays, with the time of the last report} -body {
+    lmap number {972899001 970899001 974899001} { both [list [last 7 $number alarm 240]] {value 0 age 240 state lost} }
+} -result {{{{{Person in the water} {Person 4 min ago} {0.40 nm} {}} 1 {Alarm. Person in the water, 0.40 nm, heard 4 min ago}} {{{Person in the water} {0.40 nm} {heard 4 min ago} {}} 1 {Alarm. Person in the water, 0.40 nm, heard 4 min ago}}} {{{{Rescue transmitter} {Rescue 4 min ago} {0.40 nm} {}} 1 {Alarm. Rescue transmitter, 0.40 nm, heard 4 min ago}} {{{Rescue transmitter} {0.40 nm} {heard 4 min ago} {}} 1 {Alarm. Rescue transmitter, 0.40 nm, heard 4 min ago}}} {{{{Emergency beacon} {Emergency 4 min ago} {0.40 nm} {}} 1 {Alarm. Emergency beacon, 0.40 nm, heard 4 min ago}} {{{Emergency beacon} {0.40 nm} {heard 4 min ago} {}} 1 {Alarm. Emergency beacon, 0.40 nm, heard 4 min ago}}}}
+
+test ships.distress-3 {a beacon in a test is neither a ship nor an alarm, and a silent one is AIS lost} -body {
+    list [both [list [last 7 972899001 "" ""]] $::live] [lindex [both [list [last 7 972899001 old 240]] {value 0 age 240 state lost}] 0 0]
+} -result {{{{{Only a test} {Test beacon} {} {}} 0 {Test beacon}} {{{Only a test} {Test beacon} {} {}} 0 {Test beacon}}} {Ships {AIS lost} {4 min} {}}}
+
+test ships.distress-4 {a ship that must be met comes first, and one that went silent in its alarm has its age and no pass} -body {
+    set gate [ship 4 OCEAN 899000004 1700 400 250 ahead alarm]
+    set silent $gate
+    dict set silent cells [linsert [dict get $gate cells] end 150]
+    list [lindex [both [list $gate [last 7 972899001 alarm ""]] $::live] 0 0] [lindex [both [list $silent] $::live] 0]
+} -result {{Ships {Pass 0.22 nm} {4 min} 1} {{Ship {Ship 2 min ago} {0.92 nm} {}} 1 {Alarm. Ship, 0.92 nm, heard 2 min ago}}}
+
 test ships.words-4 {no ship never reads like an all clear: each reason has its own words} -body {
     set out {}
     foreach {rows reports} [list {} {state none} {} $::live {} {value 0 age 250 state lost}] {
