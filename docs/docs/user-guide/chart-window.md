@@ -174,3 +174,5 @@ gets a name at once. Open the menu on the marker to rename or remove it.
 The first start prepares the symbols of the chart and takes a few seconds. Later
 starts skip that work. The status line shows the progress. You can move the
 chart meanwhile.
+
+<!-- not here: Pass 0.40 nm; heard 4 min ago -->
