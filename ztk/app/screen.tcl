@@ -655,7 +655,7 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
 
 # The lower edge of a page that begins at TOP: the bar at ABOVE, or the window at LOW where
 # the bar leaves no room to read
-proc screen::Foot {top low above} { expr {$above - $top < ([letters::huge] ? 320 : 200) ? $low : $above} }
+proc screen::Foot {top low above} { expr {$above - $top < ([letters::huge] ? ($::page::foot eq "" ? 320 : 420) : 200) ? $low : $above} }
 
 # With the keyboard open, a page is less high, and it scrolls to the field that a
 # person writes in, with its name. On a very low window the buttons at the foot

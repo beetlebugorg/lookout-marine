@@ -362,6 +362,8 @@ proc small {} {
     foreach w [drive::Controls] { if {"low" in [ztk::class $w] && min([winfo width [winfo parent $w]], [winfo height [winfo parent $w]]) >= 44} { lappend rows [list [drive::Name $w] [winfo width $w] [winfo height $w]] } }
     lmap is [drive::small] {
         if {$is in $rows} continue
+        # The press place of the line on a phone goes eight points further up over the chart.
+        if {[lindex $is 2] >= 36 && [string match "Chart: *" [lindex $is 0]] && $::hud::narrow} continue
         if {[lindex $is 2] >= 31 && [lindex $is 0] in [list [strip] [gone]]} continue; set is }
 }
 
