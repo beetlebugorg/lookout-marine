@@ -7,9 +7,9 @@ set f [open $dir/port]
 set server http://127.0.0.1:[read $f]
 close $f
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
-# The page "Shown now" loads a picture of each chart that Lookout offers. Here this server
-# gets those requests too, and never the true one.
-set net::instead [list https://tiles.openwaters.io $server]
+# A press on a chart that Lookout offers asks its service. Here this server gets those
+# requests, and never the true one.
+set net::instead [list https://tiles.openwaters.io/seamap/ $server/ https://tiles.openwaters.io $server]
 # The clock with no screen jumps from timer to timer, so 30 seconds are over
 # before a file is here.
 set net::quiet 1000000000
@@ -78,6 +78,50 @@ if {$start eq "first"} {
     turn slow 0
 
     source [file join [file dirname [info script]] kept.tcl]
+
+    # Lookout has its own pictures of the two charts that it offers, so nobody hears of a
+    # person who only looks at the pages. The log has what came to this server in their place.
+    set offered [dict keys $online::known]
+    # The places that show the pictures, and what each one asked for
+    proc look {} {
+        set out {}
+        forget
+        page::open Charts
+        page::go Shown
+        until 0 2000
+        if {[page::at] ne "Shown" || [asked] ne ""} { lappend out Shown [asked] }
+        foreach url $::offered {
+            forget
+            page::go Online $url
+            until 0 2000
+            if {[page::at] ne "Online" || [asked] ne ""} { lappend out $url [asked] }
+            page::back
+        }
+        page::close
+        # A star is no choice of a chart either.
+        set ids [lmap c [choose::all] { if {[dict getdef $c url ""] ni $::offered} continue; dict get $c id }]
+        foreach id $ids { choose::star $id 1 }
+        forget
+        choose::show
+        until 0 2000
+        if {![choose::shown] || [asked] ne ""} { lappend out card [asked] }
+        goto::close
+        foreach id $ids { choose::star $id 0 }
+        if {$out ne ""} { puts "   asked: $out" }
+        return $out
+    }
+    check "nobody is asked before a person chooses an offered chart" {[look] eq ""}
+    forget
+    online::Select [lindex $offered 0]
+    check "a press on one asks its service, and it shows" {[until {[S active] eq [lindex $offered 0]}] && [asked] ne ""}
+    lookout::online select
+    until {[S active] eq "" && $net::wants eq ""}
+    # A new place, so no picture is here already
+    lookout::chart go 20 40 -zoom 9
+    check "nor when a person chose one and went back" {[dict exists [S links] [lindex $offered 0]] && [look] eq ""}
+    lookout::online remove [lindex $offered 0]
+    until {[S links] eq ""}
+    forget
 
     # A chart
     page::open Charts
