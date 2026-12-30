@@ -542,6 +542,16 @@ fn originJob(ch: *Chart, a: Allocator, paths: [][:0]const u8) chart.Failure!Data
             .{ "update", .{ .int = o.update } },
             .{ "from", .{ .text = if (o.checked != 0) "list" else if (o.managed != 0) "app" else "person" } },
             .{ "at", .{ .int = o.checked_at } },
+            .{ "title", .{ .text = try a.dupe(u8, std.mem.sliceTo(&o.title, 0)) } },
+            .{ "scale", .{ .int = o.scale } },
+            .{ "issued", .{ .text = try a.dupe(u8, std.mem.sliceTo(&o.issued, 0)) } },
+            .{ "loaded", .{ .int = o.loaded_at } },
+            .{ "newer", .{ .text = switch (o.newer) {
+                1 => "none",
+                2 => "here",
+                3 => "behind",
+                else => "",
+            } } },
             .{ "hash", .{ .text = if (o.checked == 0) "" else try std.fmt.allocPrint(a, "{x}", .{&o.hash}) } },
         }) };
     }

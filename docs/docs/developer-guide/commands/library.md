@@ -82,6 +82,8 @@ error {there is no catalogue yet}
 
 A dict of `origin` has `name`, `edition`, and `update`. `from` is `list` for a file that was the same as on the signed list of the store, `app` for another chart that Lookout loaded, and `person` for one that a person added. For `list`, `at` is the time of that comparison in seconds since 1970, and `hash` the SHA-256 of the file. Else they are 0 and empty.
 
+The list of NOAA adds `title`, `scale`, and `issued`, the day of issue such as `20250903`. `issued` is empty when that list has another edition or update of the chart. `newer` is `none` for the newest chart, `here` when `update` can load a newer one, `behind` when NOAA has one that the store does not have yet, and empty when nobody can tell. `loaded` is the time when Lookout loaded the chart, and 0 for one of a person.
+
 `from` of `state` tells where the charts come from: `noaa`, `store` for a store with copies of NOAA's charts, or `tests` for such a store with a key that everybody knows. `seen` is the time when that store last looked at NOAA, in seconds, and 0 with `noaa`. `behind` has the names of the charts here that are the newest ones of the store while NOAA has a newer one, and `unloaded` those of the charts that a person ordered and that did not come. `cancelled` has the names of the charts here that NOAA cancelled, which draw no more. `outdated` counts the charts that have an update, and `updatesize` is its size in bytes.
 
 `waters` has a dict for each water:

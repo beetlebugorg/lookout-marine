@@ -161,7 +161,11 @@ const Service = struct {
         const kind = std.mem.findScalar(u8, "lap", p[p.len - 1]) orelse return 0;
         out.* = .{ .edition = 28, .update = 4, .managed = @intFromBool(kind < 2) };
         @memcpy(out.name[0..8], "US5MD1MC");
-        if (kind == 0) out.* = .{ .name = out.name, .edition = 28, .update = 4, .managed = 1, .checked = 1, .checked_at = 1767000000, .hash = @splat(0xab) };
+        if (kind == 0) out.* = .{ .name = out.name, .edition = 28, .update = 4, .managed = 1, .checked = 1, .checked_at = 1767000000, .hash = @splat(0xab), .newer = 3, .scale = 12000, .loaded_at = 1767000000 };
+        if (kind == 0) {
+            @memcpy(out.title[0..16], "Annapolis Harbor");
+            @memcpy(out.issued[0..8], "20251114");
+        }
         return 1;
     }
     fn updateSize(_: *c.Noaa) callconv(.c) u64 {
@@ -3045,6 +3049,8 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         try r.expect("lmap d [lindex $got 0 1] {if {[dict exists $d from]} {dict get $d from} else {set d none}}", "list app person none");
         try r.expect("lmap k {name edition update at} {dict get [lindex $got 0 1 0] $k}", "US5MD1MC 28 4 1767000000");
         try r.expect("list [expr {[dict get [lindex $got 0 1 0] hash] eq [string repeat ab 32]}] [dict get [lindex $got 0 1 1] hash]", "1 {}");
+        try r.expect("lmap k {title scale issued loaded newer} {dict get [lindex $got 0 1 0] $k}", "{Annapolis Harbor} 12000 20251114 1767000000 behind");
+        try r.expect("lmap k {title scale issued loaded newer} {dict get [lindex $got 0 1 2] $k}", "{} 0 {} 0 {}");
         _ = try r.it.eval("set got {}");
 
         // The id comes back as the number that went out.

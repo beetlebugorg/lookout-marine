@@ -1398,6 +1398,17 @@ typedef struct {
     uint8_t managed;
     /* 1 when the file was the one on the list that the key of this build signed. */
     uint8_t checked;
+    /* 0 when nobody can tell, 1 when this is the newest one, 2 when a newer one can be
+     * loaded, and 3 when NOAA has a newer one that the store does not have yet. */
+    uint8_t newer;
+    /* What the list of NOAA says of a chart with this name: the day of issue as NOAA
+     * writes it, such as 20250903, the scale 1:N, and the long name. The day is empty when
+     * the list has another edition or update. All empty for a chart that is not NOAA's. */
+    char issued[12];
+    uint32_t scale;
+    char title[128];
+    /* When this device loaded it, in seconds since 1970. 0 for the chart of a person. */
+    int64_t loaded_at;
 } lookout_noaa_origin;
 
 /* Fill `out` for the chart at `path`, a path of lookout_chart_sets_compose. Returns 0

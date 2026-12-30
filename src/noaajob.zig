@@ -2271,6 +2271,31 @@ pub const Origin = extern struct {
     managed: u8 = 0,
     /// 1 when the file was the one on the list that the key of this build signed
     checked: u8 = 0,
+    newer: Newer = .unknown,
+    /// What the list of NOAA says of a chart with this name. The day is that of the
+    /// edition here, and empty when the list has another one.
+    issued: [12]u8 = @splat(0),
+    scale: u32 = 0,
+    title: [128]u8 = @splat(0),
+    /// When this device loaded it, in seconds since 1970. 0 for the chart of a person.
+    loaded_at: i64 = 0,
+
+    pub const Newer = enum(u8) {
+        /// No list of this device names it, or nobody asked yet.
+        unknown = 0,
+        none = 1,
+        /// There is a newer one to load.
+        here = 2,
+        /// NOAA has a newer one, and the store does not have it yet.
+        behind = 3,
+    };
+
+    fn put(to: []u8, text: []const u8) void {
+        var n = @min(to.len - 1, text.len);
+        // No half of a letter at the end
+        while (n > 0 and n < text.len and text[n] & 0xc0 == 0x80) n -= 1;
+        @memcpy(to[0..n], text[0..n]);
+    }
 };
 
 /// One box of a region's coverage, in degrees.
@@ -3146,8 +3171,26 @@ pub const Handle = struct {
         const d = ((self.sets orelse return null).drawn(alloc, path) catch return null) orelse return null;
         defer d.free(alloc);
         var o: Origin = .{ .edition = d.edition, .update = d.update, .managed = @intFromBool(d.managed) };
-        const len = @min(d.name.len, o.name.len - 1);
-        @memcpy(o.name[0..len], d.name[0..len]);
+        Origin.put(&o.name, d.name);
+        // It can read the kept list, so it comes first.
+        const asked = self.checkedCatalog();
+        if (self.svc.cat) |*cat| for (cat.cells) |c| {
+            if (!std.mem.eql(u8, c.name, d.name)) continue;
+            Origin.put(&o.title, c.title);
+            o.scale = c.scale;
+            // A chart that states no edition cannot be compared.
+            if (d.edition == 0) break;
+            if (c.edition == d.edition and c.update == d.update) Origin.put(&o.issued, c.issued);
+            if (asked) {
+                const later = c.edition > d.edition or (c.edition == d.edition and c.update > d.update);
+                o.newer = if (later) .here else if (c.newer) .behind else .none;
+            }
+            break;
+        };
+        if (d.managed and d.source.len > 0) {
+            const io = std.Io.Threaded.global_single_threaded.io();
+            if (std.Io.Dir.cwd().statFile(io, d.source, .{})) |s| o.loaded_at = @intCast(@divFloor(s.mtime.nanoseconds, std.time.ns_per_s)) else |_| {}
+        }
         const store = self.svc.store orelse return o;
         if (!d.managed or d.source.len == 0) return o;
         const proof = encunpack.Origin.read(d.source) orelse return o;
@@ -3156,6 +3199,7 @@ pub const Handle = struct {
         if (proof.edition.edition != d.edition or proof.edition.update != d.update) return o;
         o.checked = 1;
         o.checked_at = proof.at;
+        o.loaded_at = proof.at;
         o.hash = proof.hash;
         return o;
     }
@@ -4297,7 +4341,7 @@ fn districtXml(alloc: std.mem.Allocator, district: u8, cells: u32, edition: u32)
         const row = try std.fmt.allocPrint(
             alloc,
             "<cell><name>US5{d:0>2}{d:0>3}</name><lname>Cell</lname>" ++
-                "<cscale>20000</cscale><edtn>{d}</edtn><updn>0</updn>" ++
+                "<cscale>20000</cscale><edtn>{d}</edtn><updn>0</updn><isdt>20250903</isdt>" ++
                 "<zipfile_location>https://charts.noaa.gov/ENCs/US5{d:0>2}{d:0>3}.zip</zipfile_location>" ++
                 "<zipfile_size>1000</zipfile_size>" ++
                 "<coast_guard_district>{d}</coast_guard_district>" ++
@@ -5808,6 +5852,25 @@ test "a water is the same as NOAA only when each chart of it draws the newest ed
     try testing.expectEqual(@as(u32, 1), m.older_engine);
     try testing.expectEqual(@as(u32, 1), m.unknown);
     try testing.expectEqual(@as(i64, 0), m.same_at);
+
+    // Each chart says the same for itself, and the list says its name and scale.
+    const paths = f.sets.compose();
+    try testing.expectEqual(@as(usize, 5), paths.len);
+    try testing.expectEqual(Origin.Newer.unknown, h.origin(std.mem.span(paths[0])).?.newer);
+    h.svc.fresh_reads = 1;
+    h.svc.cat.?.cells[1].newer = true;
+    for (paths, [_]Origin.Newer{ .none, .behind, .here, .none, .unknown }) |p, newer| {
+        const o = h.origin(std.mem.span(p)).?;
+        try testing.expectEqual(newer, o.newer);
+        try testing.expectEqual(@as(u32, 20000), o.scale);
+        try testing.expectEqualStrings("Cell", std.mem.sliceTo(&o.title, 0));
+        // The day belongs to the edition of the list.
+        try testing.expectEqualStrings(if (newer == .none or newer == .behind) "20250903" else "", std.mem.sliceTo(&o.issued, 0));
+        try testing.expectEqual(@as(u8, 0), o.checked);
+    }
+    try testing.expect(h.origin("/no/chart.pmtiles") == null);
+    h.svc.fresh_reads = 0;
+    h.svc.cat.?.cells[1].newer = false;
     try testing.expect(f.sets.remove(mixed));
 
     // One chart with one reason is enough. A chart that is newer than the last list
