@@ -116,7 +116,9 @@ proc choose::cell {w} {
     app::on $w <<LookoutChart>> choose::Moved
     app::on $w <<LookoutRaster>> choose::Again
     app::on $w <<LookoutOnline>> choose::Again
+    app::on $w <<LookoutLibrary>> {facts::Changed 1}
     app::on $w <<LookoutLibrary>> choose::Again
+    app::on $w <<LookoutNoaa>> {facts::Changed 0}
     variable had [maps]
     Moved
 }
@@ -303,6 +305,7 @@ proc choose::show {} {
     grid $w.row -row 1 -column 0 -columnspan 3 -sticky ew
     grid columnconfigure $w 0 -weight 1
     bind $w <Destroy> {if {"%W" eq ".goto"} online::Rest}
+    facts::Forget
     Fill
     if {$::choose::here eq ""} Ask
     screen::layout

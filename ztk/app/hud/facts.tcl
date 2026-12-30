@@ -15,34 +15,74 @@ namespace eval facts {
 
 proc facts::shown {} { expr {$::goto::kind eq "facts" && [winfo exists .goto]} }
 
-# The question goes out one time for each chart. The answer can come after the card is gone.
+# The question goes out one time for each chart, while the card is open. The answer can come
+# after the card is gone.
 proc facts::about {name} {
     variable cell
-    variable turn
     if {$name eq $cell} { Line; return }
+    Forget
     set cell $name
+    Line
     Ask
 }
-proc facts::Ask {} {
-    variable cell
+
+# A check belongs to the file, and another file can come under the same name. So nothing of
+# the answer stays for the next time.
+proc facts::Forget {} {
+    variable cell ""
     variable known {}
     variable turn
     incr turn
-    Line
+    after cancel facts::Ask
+}
+
+# The charts on this device changed (LIBRARY 1), or what NOAA has. An answer that is on its
+# way is of the time before. With other charts the old check goes at once.
+proc facts::Changed {library} {
+    variable known
+    variable turn
+    if {![choose::shown] && ![shown]} return
+    incr turn
+    if {$library} {
+        set known {}
+        if {[choose::shown]} Line else Wait
+    }
+    after cancel facts::Ask
+    after idle facts::Ask
+}
+
+proc facts::Ask {} {
+    variable cell
+    variable turn
+    incr turn
     if {$cell eq ""} return
     foreach path [::lookout::library charts] {
         if {[file rootname [file tail $path]] ne $cell} continue
         ::lookout::noaa origin [list $path] -command [list facts::Got $turn]
         return
     }
+    Got $turn ok {}
 }
 proc facts::Got {n ok answer} {
     variable turn
     variable known
-    if {$n != $turn || $ok ne "ok"} return
-    set known [lindex $answer 0]
+    if {$n != $turn} return
+    set now [expr {$ok eq "ok" ? [lindex $answer 0] : ""}]
+    if {$now eq $known && $now ne ""} return
+    set known $now
     Line
-    if {[shown]} { goto::close; show }
+    if {![shown]} return
+    # The chart is gone, or nobody knows it: the card has the rest.
+    if {$known ne ""} show else { goto::close; choose::show }
+}
+
+# The open facts while the answer is on its way
+proc facts::Wait {} {
+    set b .goto.view.facts
+    foreach w [winfo children $b] { if {$w ni [list $b.word $b.name]} { destroy $w } }
+    $b.word configure -text "Checking this chart again" -image ""
+    focus .goto.back
+    screen::layout
 }
 
 proc facts::Line {} {
