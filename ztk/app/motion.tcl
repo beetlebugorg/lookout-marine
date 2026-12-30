@@ -835,8 +835,9 @@ proc motion::Freeze {w} {
     if {$row eq ""} return
     foreach i $row { grid rowconfigure $w $i -weight 0 -minsize [expr {max(1, ($free - 2) / [llength $row])}] }
     # A part that scrolls can hold more than fits. It asks for no height on the way, or
-    # the row is higher than at the end, and the last picture jumps.
-    foreach i $row { foreach c [Scrolls $w $i] { flex propagate $c 0; $c configure -height 1 } }
+    # the row is higher than at the end, and the last picture jumps. It keeps the width
+    # that it asks for: else a list beside the rows is gone on the way.
+    foreach i $row { foreach c [Scrolls $w $i] { set across [winfo reqwidth $c]; flex propagate $c 0; $c configure -height 1 -width $across } }
 }
 
 # The parts in the row ROW of W that have rows of their own and scroll
@@ -848,7 +849,7 @@ proc motion::Thaw {w} {
     set row [dict get $cards $w row]
     foreach i $row {
         grid rowconfigure $w $i -weight 1 -minsize 0
-        foreach c [Scrolls $w $i] { flex propagate $c 1; $c configure -height 0 }
+        foreach c [Scrolls $w $i] { flex propagate $c 1; $c configure -height 0 -width 0 }
     }
     variable came
     if {[dict getdef $came $w ""] eq "line"} { grid columnconfigure $w 0 -weight 1 -minsize 0 }

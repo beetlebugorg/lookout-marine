@@ -53,7 +53,7 @@ proc hud::Picture {} {
     variable pictured
     variable label
     # The cell with the chart says it too (hud/choose.tcl).
-    set p [expr {"chart" in $::hud::cells ? "" : [Named]}]
+    set p [expr {[choose::shows] ? "" : [Named]}]
     set now {"" ""}
     if {$p ne ""} {
         set state [expr {![dict get $p active] ? "off" : [::lookout::raster hidechart] ? "chart hidden" : ""}]
@@ -109,5 +109,10 @@ proc hud::NextPicture {} {
 
 proc hud::Alone {{on ""}} {
     if {$on eq ""} { set on [expr {![::lookout::raster hidechart]}] }
+    # With each picture off there would be no chart at all, or a choice that nobody sees.
+    if {$on && ![dict getdef [Named] active 0]} {
+        if {[Named] eq ""} return
+        ::lookout::raster select [dict get [Named] index]
+    }
     ::lookout::raster hidechart $on
 }

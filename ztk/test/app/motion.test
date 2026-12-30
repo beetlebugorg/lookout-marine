@@ -619,3 +619,24 @@ test motion.large-1 {a page that takes the whole of a small window comes there, 
     }
     set out
 } -cleanup { rest; drive::device phone } -result {788 1 Charts 1 788 1 Charts 1}
+
+test motion.beside-4 {the scale glides beside the settings, and the list in them has its width all the way} -setup { moving computer; wm geometry . 1280x800; drive::Settle; set ::motion::way grow } -body {
+    set out {}
+    foreach how {open close} {
+        set steps {}
+        set wide {}
+        set was [winfo x .scale]
+        if {$how eq "open"} { page::open Settings } else { page::close }
+        for {set i 0} {$i < 200} {incr i} {
+            wait 1
+            set x [winfo x .scale]
+            if {$x != $was} { lappend steps [expr {$x - $was}] }
+            set was $x
+            if {[winfo exists .page.side] && [winfo manager .page.side] ne ""} { lappend wide [winfo width .page.side] }
+        }
+        # No step is half of the way at the slow clock of a test, all go to one side, and the list has one width.
+        set way [tcl::mathop::+ {*}$steps]
+        lappend out [expr {abs($way) > 400}] [expr {[tcl::mathfunc::max {*}[lmap s $steps { expr {abs($s)} }]] * 2 < abs($way)}] [expr {[lsearch -not -exact [lmap s $steps { expr {$s * $way > 0} }] 1] < 0}] [expr {[llength [lsort -unique $wide]] <= 1}]
+    }
+    set out
+} -cleanup { rest; drive::device phone; set ::motion::way soft } -result {1 1 1 1 1 1 1 1}

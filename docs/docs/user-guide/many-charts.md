@@ -12,7 +12,7 @@ too old.
 
 ## Choosing your waters
 
-Press the three lines in the bar, then **Charts**, and then **Charts from NOAA**. Press your
+Press **Settings** in the bar, then **Charts**, and then **Charts from NOAA**. Press your
 water on the map, or its switch in the list. The line at the bottom shows the number of
 charts and the size.
 

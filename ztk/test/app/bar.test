@@ -22,7 +22,7 @@ proc crowded {} {
     update idletasks
     set bad {}
     set seen {}
-    foreach w [list .bar.fix.text .bar.fix.who .bar.turn .compass .bar.numbers.zoom.out .bar.numbers.zoom.in .follow .bar.words .bar.lost {*}[concat {*}[lmap id $::hud::cells { if {$id eq "zoom"} continue; lmap part {name value unit age} { set p .bar.numbers.$id.$part; if {![winfo exists $p]} continue; set p } }]]] {
+    foreach w [list .bar.fix.text .bar.fix.who .bar.turn .compass .bar.numbers.zoom.out .bar.numbers.zoom.in .follow .bar.words .bar.lost .bar.numbers.light.value .bar.ships.who .bar.ships.text .bar.ships.sub .bar.ships.count {*}[concat {*}[lmap id [hud::Counted $::hud::cells] { list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
         if {![winfo ismapped $w]} continue
         lassign [box $w] x y r b
         if {[winfo width $w] < [winfo reqwidth $w] || $r > [lindex [box .bar] 2]} { lappend bad "$w is cut" }
@@ -96,8 +96,8 @@ test bar.form-1 {speed, depth, and the position are there at each size, whole, o
 } -result {}
 
 test bar.form-2 {a wide window has one line and more numbers, a narrow one has the position below three numbers} -body {
-    lmap size {390x844 1024x768 1920x1080} { bar $size; list $::hud::cells [expr {[winfo rooty .bar.fix] > [winfo rooty .bar.numbers.speed]}] }
-} -result {{{speed depth wind} 1} {{speed depth wind chart zoom} 0} {{speed depth wind course heading water warmth chart zoom} 0}}
+    lmap size {390x844 1024x768 1920x1080} { bar $size; list [hud::uppers] $::hud::cells [expr {[winfo rooty .bar.fix] > [winfo rooty .bar.numbers.speed]}] }
+} -result {{{} {speed depth wind} 1} {{} {speed depth wind course zoom} 0} {{} {speed depth wind course heading water warmth zoom} 0}}
 
 test bar.form-3 {a boat with no wind has its course there, and no empty places} -body {
     bar 390x844
@@ -117,13 +117,15 @@ test bar.place-1 {the degrees, the minutes, and the letters stand below each oth
     set out
 } -result {1 {38° 58.212' N|76° 27.978' W} {__8° 30.111' S|151° 12.000' E} {38.97020, -76.46630}}
 
-test bar.place-2 {a press on the position opens it large, with a code, and Copy has the text as a chart writes it} -body {
+test bar.place-2 {a press on the position leads to the large one with a code, and Copy has the text as a chart writes it} -body {
     bar 390x844
     drive::click "Position of the boat, 38°58.212'N 076°27.978'W"
-    set out [list [here::shown] [.goto.at cget -text] [here::Link] [winfo exists .goto.code]]
+    set out [list [goto::shown] [drive::sees "Go to a place"]]
+    drive::click "Send this position"
+    lappend out {*}[list [here::shown] [.goto.at cget -text] [here::Link] [winfo exists .goto.code]]
     drive::click Copy
     lappend out [here::shown] [clipboard get]
-} -result {1 {38° 58.212' N
+} -result {1 1 1 {38° 58.212' N
 76° 27.978' W} geo:38.967100,-76.459600 1 0 {38°58.212'N 076°27.978'W}}
 
 test bar.place-3 {the panel keeps the position that a person opened, also when the boat goes on} -body {
@@ -131,6 +133,7 @@ test bar.place-3 {the panel keeps the position that a person opened, also when t
     hud::Pressed
     set ::core::fix {state live lon -70 lat 10}
     core::tell Boat
+    drive::click "Send this position"
     here::Link
 } -result geo:38.967100,-76.459600
 
@@ -288,7 +291,7 @@ test bar.old-1 {the age of each number is whole at each size, on nothing else, a
         foreach {age says} {47 {45 s}  95 {1 min}  3560 {59 min}  86000 {23 h}} {
             aged $size $age
             foreach x [crowded] { lappend bad "$size $says $x" }
-            foreach id [dict keys $::hud::data] {
+            foreach id [hud::Counted $::hud::order] {
                 set f .bar.numbers.$id
                 if {[$f.age cget -text] ne $says || ![winfo ismapped $f.age] || "old" ni [ztk::class $f.value] || [$f.name cget -text] eq ""} { lappend bad "$size $id $says" }
                 foreach part {name value unit age} { if {[winfo x $f.$part] + [winfo reqwidth $f.$part] > [winfo width $f]} { lappend bad "$size $id $says: $part is out of its place, [winfo x $f.$part] + [winfo reqwidth $f.$part] in [winfo width $f]" } }
@@ -329,7 +332,7 @@ test bar.press-1 {a finger that slides away from the position opens nothing, and
         if {$by} { ztk::inject . touch move 5 $x [expr {$y + $by / 2}]; ztk::inject . touch move 5 $x [expr {$y + $by}] }
         ztk::inject . touch up 5 $x [expr {$y + $by}]
         drive::Settle
-        lappend out [here::shown]
+        lappend out [goto::shown]
     }
     set out
 } -cleanup { set ::app::finger 0 } -result {0 1}

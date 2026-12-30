@@ -6,7 +6,7 @@ sidebar_position: 4
 
 # Mariner settings
 
-Press the three lines in the bar, then **Settings**, or Ctrl+, (Command on a Mac). Every change shows on
+Press **Settings** in the bar, or Ctrl+, (Command on a Mac). Every change shows on
 the chart at once, and Lookout keeps it. There is no button to save.
 
 ## Choosing the colors, and how much the chart shows

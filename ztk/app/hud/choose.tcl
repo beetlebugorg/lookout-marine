@@ -2,7 +2,8 @@
 # the card that opens from it, with a picture of each favorite side by side. One press
 # changes the chart, and the place stays.
 #
-#   choose::cell W         the cell of the bar, with the id `chart` (hud/numbers.tcl)
+#   choose::cell W         the cell of the bar, with the id `chart`. It is one of the parts
+#                          of `hud::upper` (hud/numbers.tcl)
 #   choose::show           opens the card, or closes it
 #   choose::shown          1 while it is open
 #   choose::all            all that a person can look at: dicts with `id`, `name`,
@@ -18,13 +19,15 @@
 
 namespace eval choose {
     variable cell ""
-    # The number that stands beside it in the bar
-    variable beside ""
     # The name of the chart in the middle, and the question for it
     variable here ""
     variable asks ""
     variable turn 0
     variable stars {}
+    # What `maps` said the last time
+    variable had 0
+    # 1 while it is in the line above the numbers
+    variable foot 0
 }
 
 proc choose::all {} {
@@ -93,7 +96,8 @@ proc choose::star {id {on ""}} {
 proc choose::cell {w} {
     variable cell $w
     frame $w
-    ztk::class $w add clear
+    ztk::class $w add fix
+    label $w.icon -image icon-charts
     label $w.name -text Chart -anchor w
     label $w.value -anchor w
     ztk::class $w.name add name
@@ -103,22 +107,55 @@ proc choose::cell {w} {
     bind $w <Map> {+choose::Moved}
     # "Chart" alone is the name of the chart itself.
     ztk::accessible $w.name -name "Name of the chart"
-    # Both stay in the middle of a cell that has the whole height of the bar.
-    pack $w.name -fill x -expand 1 -anchor s
-    pack $w.value -fill x -expand 1 -anchor n
+    foreach p [list $w {*}[winfo children $w]] { bindtags $p [linsert [bindtags $p] 1 HudChart]; $p configure -cursor hand2 }
     # A scan that covers the water in view shows its sign here. While the scan shows, the
     # same place lays the own chart on it, or takes it away.
     button $w.over -width 44 -height 44
     ztk::class $w.over add over
-    foreach p [list $w $w.name $w.value] { bindtags $p [linsert [bindtags $p] 1 HudChart]; $p configure -cursor hand2 }
     app::on $w <<LookoutView>> choose::Moved
     app::on $w <<LookoutChart>> choose::Moved
     app::on $w <<LookoutRaster>> choose::Again
     app::on $w <<LookoutOnline>> choose::Again
-    Again
+    app::on $w <<LookoutLibrary>> choose::Again
+    variable had [maps]
     Moved
 }
-proc choose::Pressed {} { if {![change::on]} show }
+# 1 when the person has a raster map: a picture in the library, or an online chart that they
+# added or look at. The list of `lookout::raster` can still have a picture that is gone.
+proc choose::maps {} {
+    foreach s [::lookout::library list] { if {[dict get $s read] && [dict get $s on] && [dict get $s pictures]} { return 1 } }
+    set s [online::State]
+    expr {[dict get $s active] ne "" || [dict size [dict get $s links]]}
+}
+# One of the parts with one place (hud/numbers.tcl). With no choice of a person it comes with
+# the first raster map, and the layout says whether it has room.
+proc choose::shows {} {
+    set marks [hud::marks]
+    expr {"nochart" ni $marks && ("chart" in $marks || $::hud::charts)}
+}
+# In the line of a narrow window it has its sign, and in the bar its name above it.
+proc choose::form {narrow {pad 0}} {
+    variable cell
+    variable foot $narrow
+    foreach w {icon name value} { grid forget $cell.$w }
+    app::class $cell.value [expr {$narrow ? "add" : "remove"}] foot
+    if {$narrow} {
+        grid $cell.icon -row 0 -column 0 -padx {11 7}
+        grid $cell.value -row 0 -column 1 -sticky w -padx {0 8}
+    } else {
+        grid $cell.name -row 0 -column 1 -sticky w -padx {12 6} -pady [list $pad 0]
+        grid $cell.value -row 1 -column 1 -sticky w -padx {12 6}
+    }
+    grid rowconfigure $cell 0 -weight $narrow
+    grid columnconfigure $cell 1 -weight 1
+    Role
+}
+# Blue while its card is open
+proc choose::Lit {on} {
+    variable cell
+    foreach w [list $cell {*}[winfo children $cell]] { app::class $w [expr {$on ? "add" : "remove"}] chosen }
+}
+proc choose::Pressed {} { if {[change::free]} show }
 # A finger that slides away from it and lifts there wants something else.
 bind HudChart <ButtonRelease-1> { if {%x >= 0 && %y >= 0 && %x < [winfo width %W] && %y < [winfo height %W]} choose::Pressed }
 bind HudChart <Key-space> choose::Pressed
@@ -191,25 +228,28 @@ proc choose::Fit {} {
     variable cell
     set w $cell.value
     set name [hud::Short [Said] 18]
-    set room [expr {[winfo width $cell] - ([winfo manager $cell.over] ne "" ? 48 : 0)}]
+    variable foot
+    # In the line of a phone the cell has a sign, and with the button it needs none.
+    set over [expr {[winfo manager $cell.over] ne ""}]
+    if {$foot} { if {$over} { grid remove $cell.icon } else { grid $cell.icon } }
+    grid configure $cell.value -padx [expr {!$foot || $over ? {12 6} : {0 8}}]
+    set room [expr {[winfo width $cell] - ($foot && !$over ? 30 + [winfo reqwidth $cell.icon] : 14) - 50 * $over}]
     set small 0
     # Not on the screen yet: it comes again with its size.
     # The sizes of theme.css
-    set size [expr {"low" in [ztk::class $w] ? 17 : 20}]
-    if {$room > 1 && [font measure [letters $size bold] $name] > $room - 12} {
-        set small 1
-        set font [letters 15 bold]
+    set size [expr {$foot ? 14 : "low" in [ztk::class $w] ? 17 : 20}]
+    if {$room > 20 && [font measure [letters $size bold] $name] > $room - 8} {
+        set small [expr {!$foot}]
+        set font [letters [expr {$foot ? 14 : 15}] bold]
         set whole $name
-        while {[string length $name] > 2 && [font measure $font $name] > $room - 12} { set whole [string range $whole 0 end-1]; set name "[string trimright $whole]…" }
+        while {[string length $name] > 2 && [font measure $font $name] > $room - 8} { set whole [string range $whole 0 end-1]; set name "[string trimright $whole]…" }
+        # Two letters say nothing, and in the line the sign is enough.
+        if {$foot && [string length $name] < 6 && !$over} { set name "" }
     }
     if {[$w cget -text] ne $name} { $w configure -text $name }
     if {$small != ("small" in [ztk::class $w])} { app::class $w [expr {$small ? "add" : "remove"}] small }
-    # Its name stands on the line of the other names, whatever size its letters have.
-    variable beside
-    set below [expr {[winfo exists $beside] ? max(0, [winfo reqheight $beside] - [winfo reqheight $cell.name] - [winfo reqheight $w]) : 0}]
-    if {[dict get [pack info $w] -pady] ne [list 0 $below]} { pack configure $w -pady [list 0 $below] }
     # The button stands beside the name.
-    if {[winfo manager $cell.over] ne ""} { place $cell.over -x [expr {max(0, min([winfo width $cell] - 44, [font measure [letters [expr {$small ? 15 : $size}] bold] $name] + 12))}] }
+    if {$over} { place $cell.over -width 44 -height [expr {min(44, [winfo height $cell])}] -x [expr {max(0, min([winfo width $cell] - 46, [font measure [letters [expr {$small ? 15 : $size}] bold] $name] + 20))}] }
 }
 
 # The whole cell is one button. While a person changes the bar, it has another name.
@@ -224,6 +264,10 @@ proc choose::Role {} {
 # Something changed: the cell and the card say it.
 proc choose::Again {} {
     variable cell
+    # The first map brings the cell, and with the last one it goes.
+    variable had
+    set has [maps]
+    if {$has != $had} { set had $has; screen::layout }
     if {[winfo exists $cell.value]} {
         Over
         Fit

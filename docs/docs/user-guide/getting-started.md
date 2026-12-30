@@ -135,7 +135,7 @@ sell their charts, and most encrypt them with S-63. Lookout cannot read those ye
 
 ## Opening your charts
 
-Press the three lines in the bar, then **Charts**.
+Press **Settings** in the bar, then **Charts**.
 
 - **Add a folder** takes a folder with many charts, or with `.zip` files as you
   downloaded them. When one of them is damaged or not whole, Lookout names it, and the
@@ -162,7 +162,7 @@ beetle tells what Lookout does, such as **Opening your charts…**.
 
 ## Finding your water
 
-- Press the three lines in the bar, and choose **Go to a place…**. Type a position such as `38 58.3 N 76 27.7 W`.
+- Press the button with the pin at the top. Type a position such as `38 58.3 N 76 27.7 W`.
 - Or connect your instruments, and press **Back to boat**, the button
   with the outline of a boat.
 

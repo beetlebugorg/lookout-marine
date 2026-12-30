@@ -33,7 +33,7 @@ on a second device.
 2. Copy `settings.json` and `markers.json` to their folders there. They take the
    place of the new ones.
 3. Copy your own chart files too, such as the ZIP file from NOAA.
-4. Start Lookout, and press the three lines in the bar, then **Charts**.
+4. Start Lookout, and press **Settings** in the bar, then **Charts**.
 5. Add your chart files with **Add a folder** or **Add a file**.
 
 Lookout remembers where each chart file was. On the new computer, that place is

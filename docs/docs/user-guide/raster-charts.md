@@ -21,7 +21,7 @@ look at its date.
 
 ## Adding a raster chart
 
-Press the three lines in the bar, then **Charts**, then **Add a file** or **Add a folder**. Ctrl+Shift+I does
+Press **Settings** in the bar, then **Charts**, then **Add a file** or **Add a folder**. Ctrl+Shift+I does
 the same (Command on a Mac).
 
 A switch on the page takes a picture from the chart and does not delete it.
@@ -45,10 +45,10 @@ picture or a sign. Press one, and it shows. The place of the chart stays the sam
 - **All** opens the whole list. Press the star of a chart to put it on the card, or to take
   it out.
 
-On a phone the numbers of your boat have the room in the bar. You can
-[put the chart into the bar](chart-window.md#choosing-the-numbers-in-the-bar). Without it, the
-name of the picture shows above the bar when there is one for the water in view. It has the
-word **off** when the picture is off. Press the name for the list.
+The chart comes into the bar with your first raster chart, and stays there. You can
+[take it out](chart-window.md#choosing-the-numbers-in-the-bar). Without it, the name of the
+picture shows above the bar when there is one for the water in view. It has the word **off**
+when the picture is off. Press the name for the list.
 
 Ctrl+I goes to the next picture, then to none.
 

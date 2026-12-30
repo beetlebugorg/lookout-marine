@@ -15,7 +15,7 @@ also reads [Signal K servers](signal-k-servers.md).
 
 ## Adding a connection
 
-Join the WiFi of your boat first. Then press the three lines in the bar, then **Boat data**, and **Add
+Join the WiFi of your boat first. Then press **Settings** in the bar, then **Boat data**, and **Add
 connection**.
 
 ![The page Boat data](../img/settings-boat-data.webp)

@@ -31,6 +31,7 @@ state live lon -76.4767 lat 38.9763
 | `navigation.speedOverGround` | Meters per second |
 | `navigation.courseOverGroundTrue` | Degrees |
 | `environment.depth.belowTransducer` | Meters |
+| `ais.reports` | The number of ships that the core knows. Its age is that of the last report of any ship, and it is lost after 3 minutes with none |
 
 **Show a lost number as lost.** A number with `state lost` keeps its last value. Gray it out or take it away: a depth of a minute ago is not the depth of now. A lost position has no numbers at all.
 
