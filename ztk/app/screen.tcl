@@ -86,7 +86,7 @@ proc screen::open {} {
     variable seen {}
     hud::work .bar.work
     # It lies on the edge of the bar and has no press of its own.
-    bind .bar.work <ButtonRelease-1> {screen::Edge [expr {%X - [winfo rootx .chart]}] [expr {%Y - [winfo rooty .chart]}] touch}
+    foreach w {.bar.work .bar.work.done} { bind $w <ButtonRelease-1> {screen::Edge [expr {%X - [winfo rootx .chart]}] [expr {%Y - [winfo rooty .chart]}] touch} }
     set ::chart::seen 0
     hud::strip .bar.strip
     frame .bar.numbers
