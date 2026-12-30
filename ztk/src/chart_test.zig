@@ -477,6 +477,7 @@ const Core = struct {
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
     bar: [200:0]u8 = @splat(0),
+    favorites: [4000:0]u8 = @splat(0),
     kept: bool = false,
     /// The place of the vessel of the alert, when it is not beside the view
     vessel: ?[2]f64 = null,
@@ -869,6 +870,7 @@ const Core = struct {
     }
     fn storeText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8) callconv(.c) c.Text {
         if (std.mem.eql(u8, std.mem.span(key), "bar")) return &of(@ptrCast(s)).bar;
+        if (std.mem.eql(u8, std.mem.span(key), "favorites")) return &of(@ptrCast(s)).favorites;
         if (std.mem.eql(u8, std.mem.span(key), "by")) return if (of(@ptrCast(s)).by_hand) "hand" else "boat";
         if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
@@ -877,6 +879,10 @@ const Core = struct {
         const t = std.mem.span(text);
         if (std.mem.eql(u8, std.mem.span(key), "bar")) {
             @memcpy(of(@ptrCast(s)).bar[0 .. t.len + 1], t[0 .. t.len + 1]);
+            return;
+        }
+        if (std.mem.eql(u8, std.mem.span(key), "favorites")) {
+            @memcpy(of(@ptrCast(s)).favorites[0 .. t.len + 1], t[0 .. t.len + 1]);
             return;
         }
         if (std.mem.eql(u8, std.mem.span(key), "by")) {
@@ -2798,6 +2804,23 @@ test "the numbers of the bar stay as a person chose them, and an empty text give
     // Too long: it says so, and what was there stays.
     try r.expect("lookout::setup bar wind; catch {lookout::setup bar [string repeat a 200]}", "1");
     try r.expect("lookout::setup bar", "wind");
+}
+
+test "the charts with a star stay for the next start, also with long links" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup favorites", "");
+    try r.expect("set l [list own [list online https://a.example/[string repeat x 1000]]]; expr {[lookout::setup favorites $l] eq $l}", "1");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("list [expr {[lookout::setup favorites] eq $l}] [lookout::setup bar]", "1 {}");
+    // Too long: it says so, and what was there stays.
+    try r.expect("list [catch {lookout::setup favorites [string repeat a 4000]}] [llength [lookout::setup favorites]]", "1 2");
 }
 
 test "each setting has a type, a value, a default, and its limits" {

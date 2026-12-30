@@ -25,7 +25,7 @@ foreach {name data} {
     text "M5 7v-2.500h14v2.500M12 4.500v15M9 19.500h6"
     depth "M3 8c3-3 6 3 9 0s6 3 9 0M3 14c3-3 6 3 9 0s6 3 9 0M12 18.500v3"
     plug "M8 3v5M16 3v5M5 8h14v4a7 7 0 0 1-14 0zM12 19v3"
-    bar "M3 13h18v7h-18zM9 13v7M15 13v7M12 9.500v-7M9 5l3-3l3 3"
+    change "M3 13h18v7h-18zM9 13v7M15 13v7M12 9.500v-7M9 5l3-3l3 3"
     up "M12 3l5 16l-5-3.5l-5 3.5z"
     course "M12 21v-17M6.500 9.500l5.500-5.500l5.500 5.500"
     heading "M12 2.5c3.5 4 4.5 8 4.5 12v6.5h-9v-6.5c0-4 1-8 4.5-12z"
@@ -45,6 +45,24 @@ image create icon icon-more -data "M5 12a.5.5 0 1 0 .01 0M12 12a.5.5 0 1 0 .01 0
 image create icon icon-dot -data "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6" -size 16 -stroke 6 -viewbox {0 0 24 24}
 image create icon icon-ring -data "M12 5a7 7 0 1 0 0 14a7 7 0 0 0 0-14" -size 16 -stroke 3 -viewbox {0 0 24 24}
 image create icon icon-check -data "M6 12.500l4 4l8-9" -size 16 -stroke 3 -viewbox {0 0 24 24}
+# A star, and a full one: an icon has only lines, so smaller stars fill it.
+apply {{} {
+    set one {}
+    foreach {x y} {12 3.5 14.6 9 20.6 9.8 16.2 14 17.3 20 12 17.1 6.7 20 7.8 14 3.4 9.8 9.4 9} { lappend one [expr {$x - 12}] [expr {$y - 12.4}] }
+    foreach {name sizes} {star 1 starred {1 0.78 0.56 0.34 0.12}} {
+        set data ""
+        foreach k $sizes {
+            set at M
+            foreach {x y} $one { append data $at [format "%.2f %.2f" [expr {12 + $k * $x}] [expr {12.4 + $k * $y}]]; set at L }
+            append data z
+        }
+        image create icon icon-$name -data $data -size 26 -stroke 1.8 -viewbox {0 0 24 24}
+    }
+}}
+# As high as the picture of a chart, for a tile that has none
+foreach {name data} {charts "M3 6l6-2.5l6 2.5l6-2.5v14.5l-6 2.5l-6-2.5l-6 2.5zM9 3.5v14.5M15 6v14.5" plus "M12 5v14M5 12h14"} {
+    image create icon icon-tile$name -data $data -size 72 -stroke 2 -viewbox {-18 -18 60 60}
+}
 image create icon icon-chosen -data "M5 12.500l5 5l9-11" -size 26 -stroke 3 -viewbox {0 0 24 24}
 # With an image, a size is in points. With none, it is in letters.
 image create photo icon-none -width 16 -height 16

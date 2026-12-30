@@ -107,8 +107,8 @@ state "away from the boat, at rest" "Back to boat" { at_rest; core::tell Follow 
 state "that follows the boat" "North is up" { core::tell Follow } follow on
 state "a turned chart" "The chart is turned" { core::tell View } view {-76.4 38.9 14 40}
 state "at night" Settings { core::tell Mariner } scheme night
-state "a picture under the chart" "The picture under the chart: Bing" { core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
-state "a picture that is off" "The picture under the chart: Bing, off" { core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
+state "a picture under the chart" "The picture under the chart: Bing" { change::Mark chart 0; core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
+state "a picture that is off" "The picture under the chart: Bing, off" { change::Mark chart 0; core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
 state "an online chart" "" { core::tell Online } online $::harbor
 state "a fault" "Close the message" { screen::note "The marker did not change." 1 }
 state "old charts" "" { core::tell Library } sets $::sets
@@ -200,7 +200,7 @@ state "the first page with charts" "Show my charts" { start "" } sets $::sets ch
 state "the first start, NOAA" Later { start noaa }
 state "the first start, the terms" "I agree" { start noaa Terms }
 state "the first start, the charts" Later { start device }
-state "the first start, an online chart" "Open Waters Seamap" { start online }
+state "the first start, an online chart" Seamap { start online }
 state "the first start, the boat" "Go on" { start noaa Boat }
 state "the first start, the work" "Show the chart" { start noaa Preparing } noaa {work running preparing 1 done 118 total 118 prepared 4 toprepare 118 bands {Harbor {done 4 total 118}}}
 

@@ -38,18 +38,20 @@ namespace eval hud {
         warmth {"Water temp." environment.water.temperature 1 warmth °C}
     }
     # Where a short name says too little: for a screen reader, and in the choice
-    variable long {fix "Position" ships "Closest ship" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" light "Day and night" water "Speed through the water" warmth "Water temperature"}
+    variable long {fix "Position" chart "Chart" ships "Closest ship" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" light "Day and night" water "Speed through the water" warmth "Water temperature"}
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
     variable order {speed depth wind apparent course heading water warmth zoom light}
     # The parts with one place, between the position and the numbers, and in a narrow window
     # in the line above the numbers. Each has its width there, and it is a namespace with
     # `shows`, `form NARROW PAD`, `Fit`, and `Pressed`. Its widget is .bar.ID.
-    variable upper {ships 156}
+    variable upper {chart {156 choose} ships {156 ships}}
     # These have no number: the buttons for the zoom, and the colors for day and night
     variable others {zoom light}
     # 1 when the choice of the app has the buttons for the zoom (app/screen.tcl)
     variable zooms 0
+    # 1 when the layout has room for the chart (hud/choose.tcl)
+    variable charts 0
 }
 
 proc hud::title {id} { variable long; dict get $long $id }
@@ -65,7 +67,9 @@ proc hud::marks {} {
     lmap word [split [::lookout::setup bar] ,] { if {$word ni $all} continue; set word }
 }
 # Those of them that the bar shows now
-proc hud::uppers {} { variable upper; lmap id [dict keys $upper] { if {![${id}::shows]} continue; set id } }
+proc hud::uppers {} { variable upper; lmap id [dict keys $upper] { if {![upper $id shows]} continue; set id } }
+proc hud::upper {id verb args} { variable upper; [lindex [dict get $upper $id] 1]::$verb {*}$args }
+proc hud::across {id} { variable upper; expr {[lindex [dict get $upper $id] 0] * min(1.25, $::letters::now)} }
 
 proc hud::chosen {args} {
     variable order

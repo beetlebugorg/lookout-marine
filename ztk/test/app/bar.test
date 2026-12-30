@@ -44,7 +44,7 @@ test bar.bare-1 {with no data the bar has no number and one line for the GPS, an
             core::boat {state none} {state none} $depth
             core::tell Boat
             drive::Settle
-            lappend out [lsearch -all -inline -exact -not $::hud::cells zoom] [.bar.fix.text cget -text] [expr {[screen::High] < $full}]
+            lappend out [lmap id $::hud::cells { if {$id in {zoom chart}} continue; set id }] [.bar.fix.text cget -text] [expr {[screen::High] < $full}]
         }
     }
     set out
@@ -96,8 +96,8 @@ test bar.form-1 {speed, depth, and the position are there at each size, whole, o
 } -result {}
 
 test bar.form-2 {a wide window has one line and more numbers, a narrow one has the position below three numbers} -body {
-    lmap size {390x844 1024x768 1920x1080} { bar $size; list $::hud::cells [expr {[winfo rooty .bar.fix] > [winfo rooty .bar.numbers.speed]}] }
-} -result {{{speed depth wind} 1} {{speed depth wind course zoom} 0} {{speed depth wind course heading water warmth zoom} 0}}
+    lmap size {390x844 1024x768 1920x1080} { bar $size; list [hud::uppers] $::hud::cells [expr {[winfo rooty .bar.fix] > [winfo rooty .bar.numbers.speed]}] }
+} -result {{{} {speed depth wind} 1} {{} {speed depth wind course zoom} 0} {{} {speed depth wind course heading water warmth zoom} 0}}
 
 test bar.form-3 {a boat with no wind has its course there, and no empty places} -body {
     bar 390x844

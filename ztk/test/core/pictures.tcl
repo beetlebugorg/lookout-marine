@@ -54,13 +54,13 @@ if {$step eq "add"} {
     check "the chart is whole" {![::lookout::chart building] && [red] == [pass 300; red]}
     set with [red]
     hud::Alone 1
-    check "only the picture shows" {[red] > 95 && [string match "* chart hidden" [.picture cget -text]]}
+    check "only the picture shows" {[red] > 95 && [::lookout::raster hidechart] && [choose::Said] eq "Bing"}
     hud::Alone 0
     check "the chart is on it again" {abs([red] - $::with) <= 3}
     hud::NextPicture
     check "the next one is the second" {[shows] eq "ESRI" && [green] > 20 && [red] == 0}
     hud::NextPicture
-    check "then comes none" {[shows] eq "" && [colors] eq {0 0} && [string match "* off" [.picture cget -text]]}
+    check "then comes none" {[shows] eq "" && [colors] eq {0 0} && [choose::Said] ne "ESRI"}
     hud::NextPicture
     check "and then the first one" {[shows] eq "Bing" && [red] > 20}
     to -76.55 39.27

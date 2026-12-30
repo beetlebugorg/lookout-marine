@@ -91,8 +91,10 @@ lets you choose it.
 
 ![The page Charts](../img/settings-charts.webp)
 
-- **Shown now.** The chart of your own files, or an online chart. The parts of an online
-  chart that you have seen stay on this device, and show without the internet too.
+- **Shown now.** The chart that you see. Press the row for all charts: the one of your own
+  files, each picture, and the online charts. A star puts a chart on the card of the bar.
+  The parts of an online chart that you have seen stay on this device, and show without the
+  internet too.
 - **Your charts.** Each set has a switch. Off takes it from the chart and deletes
   nothing. Press the row to see what is in the set, or to remove it.
 - **Charts from NOAA.** Free charts for the waters of the United States.

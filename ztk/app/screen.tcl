@@ -91,6 +91,7 @@ proc screen::open {} {
     foreach class {clear numbers} { ztk::class .bar.numbers add $class }
     hud::numbers .bar.numbers
     hud::fix .bar.fix
+    choose::cell .bar.chart
     ships::part .bar.ships
     hud::top .top .find goto::place
     hud::what .what aim::open screen::layout
@@ -231,7 +232,7 @@ proc screen::Edge {x y kind} {
     if {$y >= $low - 8 && $kind eq "touch" && [winfo manager .bar.line] ne "" && [hud::Said] eq ""} {
         foreach id [hud::uppers] {
             set from [expr {[winfo rootx .bar.$id] - [winfo rootx .chart]}]
-            if {$x >= $from && $x < $from + [winfo width .bar.$id]} { ${id}::Pressed; return 1 }
+            if {$x >= $from && $x < $from + [winfo width .bar.$id]} { hud::upper $id Pressed; return 1 }
         }
     }
     set left [expr {[winfo rootx .scale] - [winfo rootx .chart]}]
@@ -465,6 +466,11 @@ proc screen::Place {} {
             set y [expr {max($y0, $onbar - [winfo reqheight $panel])}]
             place $panel -x [expr {$one_ ? max($x0, min($x1 - $width, [winfo rootx .bar.fix] - [winfo rootx .])) : $x0}] -y $y -anchor nw -width $width -height {}
             Above $panel $y $h
+        } elseif {[choose::shown]} {
+            # The choice of the chart stands on the bar, over its cell. On a phone it has the whole width.
+            set room [expr {$wide ? $room : $x1 - $x0}]
+            set x [expr {[winfo rootx .bar.chart] - [winfo rootx .]}]
+            place $panel -x [expr {$wide && [winfo ismapped .bar.chart] ? max($x0, min($x, $x1 - $room)) : $x0}] -y $onbar -anchor sw -width $room -height {}
         } else {
             place $panel -x $center -y $under -anchor n -width $room -height {}
             Above $panel $under $h
@@ -513,6 +519,7 @@ proc screen::Place {} {
         if {$wide && $part eq ".page"} { Credit [expr {[dict get [place info $part] -x] + [dict get [place info $part] -width] + $gap}] $x1 $above } elseif {!$wide} { Credit $x0 $x1 [Top $part] }
     }
     hud::Lit [expr {[goto::shown] && $::goto::bar}]
+    choose::Lit [choose::shown]
     ships::Lit [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Table"}]
     app::class .bar.turn [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Settings" ? "add" : "remove"}] on
     Stood
@@ -713,6 +720,10 @@ proc screen::Bar {width h} {
     set least [expr {($slim ? 84 : $one && $h < 600 ? 103 : $one ? 116 : 102) * $grown}]
     # The buttons of the boat and of the zoom do not grow.
     set fix [expr {[hud::fixes] || ($one && $::hud::fixed eq "lost")}]
+    # The chart comes by itself with the first raster map, and then it stays. In one line two
+    # numbers keep their room, such as the speed and the depth.
+    set free [expr {$one ? $width - ($fix ? 172 * $grown : 0) - 212 - [ships::shows] * [hud::across ships] : 0}]
+    set ::hud::charts [expr {[choose::maps] && (!$one || int(($free - [hud::across chart]) / ($least * .95)) >= 2)}]
     # Beside the ships and the like a small window has less free room at the position and at the numbers.
     set upper [hud::uppers]
     set room $place
@@ -721,7 +732,7 @@ proc screen::Bar {width h} {
     set mine [hud::chosen]
     set zoom [expr {$mine eq "" ? $::hud::zooms : "zoom" in $mine}]
     # A second number is worth more than the buttons for the zoom, when nobody chose.
-    if {$one} { foreach id $upper { set rest [expr {$rest - int(([dict get $::hud::upper $id] + 2) * $grown)}] } }
+    if {$one} { foreach id $upper { set rest [expr {$rest - int([hud::across $id] + 2)}] } }
     if {$one && $upper ne "" && $zoom && $mine eq "" && ($rest - 104) / $least < 2} { set zoom 0; set ::hud::zooms 0 }
     if {$one && $zoom} { set rest [expr {$rest - 104}] }
     set light [expr {"light" in $mine}]
@@ -735,6 +746,7 @@ proc screen::Bar {width h} {
     set bare [hud::bare]
     # A number that comes by itself leaves the tray.
     if {$ids ne $::hud::cells && [change::on]} { after idle change::Fill }
+    after idle hud::Picture
     set ::hud::cells $ids
     if {[hud::bare] != $bare} hud::Fix
     foreach w [grid slaves $n] { grid forget $w }
@@ -752,7 +764,7 @@ proc screen::Bar {width h} {
     # The numbers are as high as the position, where their cells have the room.
     set even [expr {$one && $lines == 1}]
     set tall [expr {$even && $rest / max(1, $across - $apart) >= 126 * $grown}]
-    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.ships.text] {
+    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.ships.text .bar.chart.value] {
         foreach {class on} [list large [expr {!$one}] low $low slim $slim tall $tall] { app::class $w [expr {$on ? "add" : "remove"}] $class }
     }
     set y [expr {$low ? 5 : $h < 600 ? 7 : $one ? 13 : 8}]
@@ -792,9 +804,9 @@ proc screen::Bar {width h} {
         }
         set column 4
         foreach id $upper {
-            ${id}::form 0 $y
+            hud::upper $id form 0 $y
             grid .bar.$id -in $n -row 0 -column $column -rowspan $lines -sticky nsew
-            grid columnconfigure $n $column -minsize [expr {int([dict get $::hud::upper $id] * $grown)}]
+            grid columnconfigure $n $column -minsize [expr {int([hud::across $id])}]
             Rule $id [expr {$column - 1}] 0 $lines
             incr column 2
         }
@@ -823,7 +835,7 @@ proc screen::Bar {width h} {
         pack propagate .bar.line 0
         .bar.line configure -height 36
         foreach id $upper {
-            ${id}::form 1
+            hud::upper $id form 1
             if {$id ne [lindex $upper 0]} { pack .bar.line.mid -side left -fill y }
             pack .bar.$id -in .bar.line -side left -fill both -expand 1
         }
@@ -847,7 +859,7 @@ proc screen::Bar {width h} {
     raise .bar.work
     update idletasks
     foreach id $numbers { hud::Fit $n.$id }
-    foreach id $upper { ${id}::Fit }
+    foreach id $upper { hud::upper $id Fit }
 }
 
 # The parts that stand in the bar lie above it, also when the bar comes above a page.

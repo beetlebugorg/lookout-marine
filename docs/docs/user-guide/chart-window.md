@@ -117,7 +117,7 @@ as a whole. Do not take gray ground for free water.
 ## Using a small window or a phone
 
 A narrow window has the button **Back to boat**, the position, and the settings in one line at
-the foot of the bar. The ships have a line at the top of it. The position of the cross has the
+the foot of the bar. The ships and the chart have a line at the top of it. The position of the cross has the
 sign of the cross. In each window a warning has a line of its own at the top of the bar.
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)

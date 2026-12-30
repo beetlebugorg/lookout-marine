@@ -640,7 +640,7 @@ test overlay.pin-1 {a click opens the card of a vessel, in the words of a sailor
     set ::core::symbol {}
     ztk::inject . press 1 900 500; ztk::inject . release 1 900 500
     wait 350
-    lappend out [pick::shown] [core::calls {pick at *}]
+    lappend out [pick::shown] [lsearch -all -inline -not [core::calls {pick at *}] *choose::Got*]
 } -result "{Thunder Bay} {Speed\t4.0 kn\nLast report\t3 s ago} 0 {}"
 
 test overlay.pin-6 {a ship with no nearest point shows why} -body {

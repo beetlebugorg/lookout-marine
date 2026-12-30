@@ -92,7 +92,7 @@ proc goto::name {id name} {
 }
 
 proc goto::close {} {
-    if {[winfo exists .goto]} { destroy .goto; focus .chart; variable bar 0; hud::Lit 0 }
+    if {[winfo exists .goto]} { destroy .goto; focus .chart; variable bar 0; hud::Lit 0; choose::Lit 0 }
 }
 
 proc goto::Make {what title field shut} {

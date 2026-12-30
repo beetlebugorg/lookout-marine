@@ -45,7 +45,7 @@ page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked signal
 page::section Ships "" ships
 # Its page is in app/settings/bar.tcl.
-page::section "Boat bar" bar::Now bar
+page::section "Boat bar" bar::Now list
 page::section Alarms plugin::Alarm alarm
 page::section Plugins plugin::Count plug
 

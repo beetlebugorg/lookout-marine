@@ -37,11 +37,18 @@ Outside of the picture, and in its holes, you see the whole ENC.
 
 ## Choosing which picture shows
 
-When there is a picture for the water in view, its name shows above the bar. It has the word
-**off** when the picture is off.
+Press the chart in the bar. A card opens with your favorites side by side. Each has a small
+picture or a sign. Press one, and it shows. The place of the chart stays the same.
 
-Press the name for the list. It has each picture for this water, **No picture**, and
-**Only the picture**.
+- **Normal** is the chart that Lookout draws from your own files.
+- A picture shows alone. Turn on **Your charts on top** to see the ENC on it.
+- **All** opens the whole list. Press the star of a chart to put it on the card, or to take
+  it out.
+
+The chart comes into the bar with your first raster chart, and stays there. You can
+[take it out](chart-window.md#choosing-the-numbers-in-the-bar). Without it, the name of the
+picture shows above the bar when there is one for the water in view. It has the word **off**
+when the picture is off. Press the name for the list.
 
 Ctrl+I goes to the next picture, then to none.
 

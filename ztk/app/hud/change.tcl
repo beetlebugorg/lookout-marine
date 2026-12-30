@@ -34,7 +34,7 @@ proc change::All {} { concat [Fixed] $::hud::order }
 proc change::Fixed {} { concat fix [dict keys $::hud::upper] }
 proc change::Part {id} { expr {$id in [Fixed] ? ".bar.$id" : ".bar.numbers.$id"} }
 # 1 when the bar shows it
-proc change::In {id} { expr {$id eq "fix" ? [hud::fixes] : $id in [Fixed] ? [${id}::shows] : $id in [Now]} }
+proc change::In {id} { expr {$id eq "fix" ? [hud::fixes] : $id in [Fixed] ? [hud::upper $id shows] : $id in [Now]} }
 
 proc change::show {} {
     variable open 1
@@ -80,6 +80,7 @@ proc change::done {} {
         ztk::accessible $f -role "" -name ""
         $f configure -takefocus 0
     }
+    choose::Role
     focus .chart
     screen::layout
 }
@@ -111,7 +112,7 @@ proc change::menu {id x} {
 # The name as it stands in the bar
 proc change::Short {id} {
     if {[dict exists $::hud::data $id]} { return [lindex [dict get $::hud::data $id] 0] }
-    dict get {fix Position ships Ships light Colors zoom Zoom} $id
+    dict get {fix Position chart Chart ships Ships light Colors zoom Zoom} $id
 }
 proc change::shut {} { if {[shown]} { motion::out .edit } }
 # Above the place of the press, and on the bar

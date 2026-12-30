@@ -446,7 +446,7 @@ test window.licenses-6 {a long license is in pieces, and no word is lost} -body 
 proc layers {args} { lmap {name here active} $args { dict create name $name here $here shown $active active $active } }
 
 test hud.raster-pill-1 {the label names the picture that covers the view, and says when it is off or alone} -body {
-    screen_on computer
+    screen_on phone
     drive::Settle
     set out [list [winfo ismapped .picture] [commands::can alone]]
     foreach {pictures alone} [list [layers Bing 1 0 Esri 1 1] 0 [layers Bing 1 0 Esri 1 1] 1 [layers Bing.kap 1 0 Esri 1 0] 0 [layers Bing 0 1] 0] {
@@ -513,6 +513,8 @@ test hud.raster-pill-5 {the label stands above the bar at its left edge, and the
     foreach {size name} {390x844 Esri 390x844 "NOAA Mid Atlantic" 320x568 Esri 700x390 Esri 780x900 Esri 1280x800 Esri} {
         screen_on computer layers [layers $name 1 1] online {active https://a.example/style.json credit "© OpenStreetMap contributors"}
         wm geometry . $size
+        # With the chart in the bar there is no label.
+        change::Mark chart 0
         core::tell Raster
         core::tell Online
         drive::Settle
