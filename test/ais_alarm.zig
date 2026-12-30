@@ -1104,6 +1104,53 @@ test "a person in the water sounds with the first signal, whatever the boat does
     try must(!rig.log.has("trapped"), "nothing trapped");
 }
 
+test "the list has the time since the last report of a silent target, and the alarm of a person stays" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    try must(rig.br.setTableOpen(ais_id, "targets", true), "the list opens");
+    const Row = struct {
+        /// The last cells of the row of MMSI: the state, and the seconds since its report
+        fn has(r: *Rig, mmsi: u32, state: ?[]const u8, silent: bool) !bool {
+            var out: std.ArrayList(u8) = .empty;
+            defer out.deinit(std.testing.allocator);
+            _ = try r.br.tableRowsJson(ais_id, "targets", "", true, &out);
+            const read = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, out.items, .{});
+            defer read.deinit();
+            var id_buf: [16]u8 = undefined;
+            const id = try std.fmt.bufPrint(&id_buf, "t{d}", .{mmsi});
+            for (read.value.object.get("rows").?.array.items) |row| {
+                if (!std.mem.eql(u8, row.object.get("id").?.string, id)) continue;
+                const cells = row.object.get("cells").?.array.items;
+                const said = cells[cells.len - 2];
+                const right = if (state) |s| said == .string and std.mem.eql(u8, said.string, s) else said == .null;
+                return right and (cells[cells.len - 1] != .null) == silent;
+            }
+            return false;
+        }
+        fn wait(r: *Rig, mmsi: u32, state: ?[]const u8, silent: bool) !void {
+            for (0..200) |_| {
+                // A new place of the boat makes the plugin look again.
+                try publishOwnShip(r.vessels, 1_000);
+                if (try has(r, mmsi, state, silent)) return;
+                broker.sleepMs(50);
+            }
+            std.debug.print("no row of {d} with {?s}, silent {}\n", .{ mmsi, state, silent });
+            return error.TimedOut;
+        }
+    };
+    for ([_]struct { u32, i64, ?[]const u8, bool }{
+        .{ 972899001, 0, "alarm", false },
+        .{ 972899001, 240_000, "alarm", true },
+        .{ 899000007, 0, null, false },
+        .{ 899000008, 100_000, "old", true },
+    }) |case| {
+        const mmsi, const age_ms, const state, const silent = case;
+        try rig.ais.upsert(.{ .mmsi = mmsi, .lat = latAt(5_000), .lon = lonAt(5_000), .sog = 5, .ts_ms = broker.wallMs() - age_ms }, test_source);
+        try Row.wait(&rig, mmsi, state, silent);
+    }
+}
+
 test "a beacon calls with no place, a test is silent, and the place comes later" {
     var rig = try Rig.init(std.testing.allocator);
     defer rig.deinit();

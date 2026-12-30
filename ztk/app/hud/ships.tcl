@@ -25,7 +25,7 @@ namespace eval ships {
     variable path ais.reports
     # {PLUGIN KEY} of the list, its columns, and its rows
     variable list {org.beetlebug.ais targets}
-    variable keys {name mmsi range brg sog cpa tcpa pass state}
+    variable keys {name mmsi range brg sog cpa tcpa pass state heard}
     variable rows {}
     # wait before the first answer, then ok, or off
     variable known wait
@@ -122,18 +122,44 @@ proc ships::Got {mine status value args} {
 
 # ---- What it says
 
-# {DISTANCE AHEAD SECONDS FLAG} of each ship. A buoy and a station on land are none.
+# {DISTANCE AHEAD SECONDS FLAG KIND HEARD} of each ship, and of each signal of distress.
+# HEARD has the seconds since the last report of one that went silent. A buoy and a station
+# on land are none of them.
 proc ships::Ships {} {
     variable rows
     variable keys
     set out {}
     foreach row $rows {
         lassign [dict get $row cells] {*}$keys
-        if {[string is digit -strict $mmsi] && [table::Kind $mmsi] in {"Buoy or beacon" "Coast station"}} continue
-        set ahead [expr {$pass eq "ahead" && $cpa ne "" && $state ne "old"}]
-        lappend out [list [expr {$ahead ? $cpa : $range}] $ahead $tcpa $state]
+        set kind [expr {[string is digit -strict $mmsi] ? [table::Kind $mmsi] : "Ship"}]
+        if {$kind in {"Buoy or beacon" "Coast station"}} continue
+        set ahead [expr {$pass eq "ahead" && $cpa ne "" && $state ne "old" && $heard eq "" && ![table::Distress $kind]}]
+        lappend out [list [expr {$ahead ? $cpa : $range}] $ahead $tcpa $state $kind $heard]
     }
     return $out
+}
+
+# The nearest one of LIST. One whose distance nobody knows is the last.
+proc ships::Nearest {list} {
+    set best [lindex $list 0]
+    foreach one $list {
+        if {[lindex $one 0] ne "" && ([lindex $best 0] eq "" || [lindex $one 0] < [lindex $best 0])} { set best $one }
+    }
+    return $best
+}
+
+# {STATE WHO TEXT SUB COUNT SAID} of one in distress, or of a ship that went silent in an
+# alarm. It is never "a ship" when it is a person, and its age says when its place was true.
+proc ships::Last {one} {
+    variable narrow
+    lassign $one far - - - kind heard
+    set where [expr {$far eq "" ? "distance unknown" : [hud::Miles $far]}]
+    set ago [expr {$heard eq "" ? "" : "[hud::Age [expr {int($heard)}]] ago"}]
+    set said "$kind, $where[expr {$ago eq {} ? {} : {, heard }}]$ago"
+    if {!$narrow} { return [list alarm $kind $where [expr {$ago eq "" ? "" : "heard $ago"}] "" $said] }
+    set short [dict getdef {"Person in the water" Person "Rescue transmitter" Rescue "Emergency beacon" Emergency} $kind $kind]
+    # With little room the distance goes, and the age stays.
+    list alarm $kind [string trim "$short $ago"] $where "" $said
 }
 
 proc ships::now {} {
@@ -143,21 +169,27 @@ proc ships::now {} {
     if {$state eq "none"} { return {nodata Ships "No AIS data" "" ""} }
     if {$known eq "off"} { return {off Ships "Ships are off" "" ""} }
     set all [Ships]
+    # One that must be met comes first, then somebody in need, then the last place of a ship
+    # that went silent in an alarm. Silence ends none of them.
+    set urgent [lsearch -all -inline -exact -index 3 $all alarm]
+    set need [lmap one $urgent { if {![table::Distress [lindex $one 4]]} continue; set one }]
+    set close [lmap one $urgent { if {[table::Distress [lindex $one 4]] || [lindex $one 5] ne ""} continue; set one }]
+    if {$close eq "" && $need ne ""} { return [Last [Nearest $need]] }
+    if {$close eq "" && $urgent ne ""} { return [Last [Nearest $urgent]] }
     set fresh [lsearch -all -inline -not -exact -index 3 $all old]
     # A ship at anchor sends each 3 minutes, so its silence is shorter than its limit.
     if {$state eq "lost" && $fresh eq ""} { return [list lost Ships "AIS lost" [hud::Age [expr {int([dict get $reports age])}]] ""] }
     if {$known eq "wait"} { return {wait Ships "– –" "" ""} }
     if {$all eq ""} { return {none Ships "No AIS targets" "" ""} }
-    set count [llength $all]
+    # A beacon in a test is no ship, and nobody waits there.
+    set ships [lmap one $all { if {[table::Distress [lindex $one 4]]} continue; set one }]
+    if {$ships eq ""} { return {ships "Only a test" "Test beacon" "" ""} }
+    set count [llength $ships]
     # An old report says where a ship was. It counts, and its distance is no news.
-    set urgent [lsearch -all -inline -exact -index 3 $fresh alarm]
-    set best ""
-    foreach one [expr {$urgent ne "" ? $urgent : $fresh}] {
-        if {[lindex $one 0] ne "" && ($best eq "" || [lindex $one 0] < [lindex $best 0])} { set best $one }
-    }
-    set state [expr {$urgent ne "" ? "alarm" : "ships"}]
+    set best [Nearest [expr {$close ne "" ? $close : [lmap one $ships { if {[lindex $one 3] eq "old"} continue; set one }]}]]
+    set state [expr {$close ne "" ? "alarm" : "ships"}]
     # With no position of the boat nobody knows how far they are.
-    if {$best eq ""} { return [list $state Ships "$count ship[expr {$count == 1 ? "" : "s"}]" "distance unknown" ""] }
+    if {[lindex $best 0] eq ""} { return [list $state Ships "$count ship[expr {$count == 1 ? "" : "s"}]" "distance unknown" ""] }
     lassign $best far ahead seconds
     if {$ahead} { return [list $state Ships "Pass [hud::Miles $far]" [table::text duration $seconds] $count] }
     list $state "Closest ship" [hud::Miles $far] "" $count
@@ -183,10 +215,11 @@ proc ships::Write {} {
         app::class $part.$w [expr {$state in {lost alarm} ? "add" : "remove"}] danger
         app::class $part.$w [expr {$state in {nodata none off wait} ? "add" : "remove"}] words
     }
-    lassign $now - - text sub count
+    lassign $now - - text sub count full
     set said $text
     if {[string match Pass* $text]} { set said "Closest pass [string range $text 5 end], in $sub" } elseif {$count ne ""} { set said "Closest ship, $text" } elseif {$sub ne ""} { append said ", $sub" }
     if {$count ne ""} { append said ", $count ship[expr {$count == 1 ? "" : "s"}]" }
+    if {$full ne ""} { set said $full }
     if {$state eq "alarm"} { set said "Alarm. $said" }
     if {[dict get [ztk::accessible $part.text] -name] ne $said} { ztk::accessible $part.text -role button -name $said }
     Fit

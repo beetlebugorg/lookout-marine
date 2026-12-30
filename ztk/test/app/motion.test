@@ -551,6 +551,19 @@ test motion.beside-1 {the search glides away from a wide page that opens, and ba
     set out
 } -cleanup { rest; set ::motion::way soft } -result {{220 1 1} {-220 1 1} {0 0 1}}
 
+test motion.beside-5 {the button of the bar opens the settings, and the search goes out of their way} -setup { moving computer; set ::motion::way grow } -body {
+    lmap size {820x1180 1024x768 1280x800} {
+        wm geometry . $size
+        drive::Settle
+        .bar.turn invoke
+        wait 500; wait 500
+        set on [winfo containing [expr {[winfo rootx .find] + [winfo width .find] / 2}] [expr {[winfo rooty .find] + [winfo height .find] / 2}]]
+        .bar.turn invoke
+        wait 500; wait 500
+        set on
+    }
+} -cleanup { rest; drive::device computer; set ::motion::way soft } -result {.find .find .find}
+
 test motion.beside-2 {the report opens out of the bar at the top, and the search and the compass stay on it} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
     set out {}
     foreach do {{pick::ask 200 300} pick::close} {
