@@ -10,6 +10,10 @@
 # is here at once. After that the service answers whether it changed. With no answer the
 # kept one shows. A service that forbids to keep a file (no-store) has none here.
 #
+# A service that has too much to do (429, or 503 with Retry-After) is not asked for as long
+# as it says, an hour at most. Until then the kept files show, and a file that nobody kept
+# does not come. After that one file asks first, and the others wait for its answer.
+#
 # A thread has the folder, so a slow card never stops the window. Each file is on the
 # disk under the SHA-256 of its URL. Its first line is a list: the status, until when it
 # is fresh, when the service was asked, its mark and its date, and the count of bytes.
@@ -25,6 +29,14 @@ namespace eval kept {
     variable wants {}
     # A service to the time until which it is not asked
     variable down {}
+    # A service with too much to do, to the time until which it gets no request at all, and
+    # how long that is when it does not say so, and at most
+    variable resting {}
+    variable rest 60
+    variable longest 3600
+    # After its rest: a service to the ID that asks first, and the calls that wait for it
+    variable first {}
+    variable held {}
     # Files from before this time are not fresh.
     variable since 0
     # The bytes on the disk, or nothing before they are counted
@@ -178,13 +190,13 @@ proc kept::Thread {} {
     set thread $new
 }
 
-proc kept::Tell {args} { thread::send -async [Thread] $args }
+proc kept::Tell {args} { if {[set to [Thread]] ne ""} { thread::send -async $to $args } }
 
 proc kept::get {id url command} {
     variable wants
     variable since
-    if {[Thread] eq ""} { net::small $id $url $command; return }
     dict set wants $id [list $url $command "" "" ""]
+    if {[Thread] eq ""} { Looked $id none; return }
     Tell look $id $url $since
 }
 
@@ -196,6 +208,9 @@ proc kept::drop {args} {
         dict unset wants $id
     }
     net::drop {*}$args
+    # When the first one goes, the next one asks.
+    variable first
+    dict for {host id} $first { if {![dict exists $wants $id]} { dict unset first $host; Held $host } }
 }
 
 proc kept::again {} { variable since [clock seconds]; variable down {} }
@@ -207,6 +222,15 @@ proc kept::Looked {id state {bytes ""} {status ""} {etag ""} {date ""}} {
     if {![dict exists $wants $id]} return
     lassign [dict get $wants $id] url command
     if {$state eq "fresh" || $state eq "old" && [clock milliseconds] < [dict getdef $down [net::Host $url] 0]} { Give $id $bytes $status; return }
+    if {[Rests $url]} { Give $id $bytes [expr {$state eq "old" ? $status : 429}]; return }
+    variable resting
+    variable first
+    variable held
+    set host [net::Host $url]
+    if {[dict exists $resting $host]} {
+        if {[dict exists $first $host]} { dict lappend held $host [list $id $state $bytes $status $etag $date]; return }
+        dict set first $host $id
+    }
     set ask {}
     if {$state eq "old"} {
         if {$etag ne ""} { lappend ask If-None-Match $etag }
@@ -229,6 +253,14 @@ proc kept::Loaded {id bytes status {meta ""}} {
     variable down
     if {![dict exists $wants $id]} return
     lassign [dict get $wants $id] url - old was
+    variable first
+    set host [net::Host $url]
+    set was_first [expr {[dict getdef $first $host ""] eq $id}]
+    if {$was_first} { dict unset first $host }
+    if {$status == 429 || $status == 503 && [dict exists $meta retry-after] || $status == 0 && $was_first} {
+        Rest $url [dict getdef $meta retry-after ""]
+    } elseif {$was_first} { variable resting; dict unset resting $host }
+    if {$was_first} { after idle [list kept::Held $host] }
     if {$status == 304 && $was ne ""} {
         dict unset down [net::Host $url]
         Tell renew $url $meta
@@ -243,10 +275,68 @@ proc kept::Loaded {id bytes status {meta ""}} {
     } else { Give $id $bytes $status }
 }
 
+proc kept::Rests {url} {
+    variable resting
+    expr {[clock milliseconds] < [dict getdef $resting [net::Host $url] 0]}
+}
+
+# The service asks for less. FOR is its Retry-After: a count of seconds, or a date.
+proc kept::Rest {url for} {
+    variable resting
+    variable rest
+    variable longest
+    variable wants
+    if {![string is digit -strict $for]} {
+        if {[catch { clock scan $for -format "%a, %d %b %Y %H:%M:%S GMT" -gmt 1 } at] || $for eq ""} { set for $rest } else { set for [expr {$at - [clock seconds]}] }
+    }
+    # A count can be longer than any number of a clock.
+    set for [expr {[string length $for] > 9 ? $longest : max(1, min($longest, [scan $for %d]))}]
+    set host [net::Host $url]
+    dict set resting $host [expr {max([dict getdef $resting $host 0], [clock milliseconds] + 1000 * $for)}]
+    after cancel [list kept::Back $host]
+    after [expr {1000 * $for + 100}] [list kept::Back $host]
+    # The files that still wait for a free place are not asked for either.
+    foreach id [dict keys $wants] {
+        if {![dict exists $wants $id] || ![net::waits $id]} continue
+        lassign [dict get $wants $id] other - bytes status
+        if {[net::Host $other] ne $host} continue
+        net::drop $id
+        Give $id $bytes [expr {$status eq "" ? 429 : $status}]
+    }
+}
+
+# The files that waited for the first one
+proc kept::Held {host} {
+    variable held
+    set calls [dict getdef $held $host {}]
+    dict unset held $host
+    foreach call $calls { Looked {*}$call }
+}
+
+# The rest is over. A chart with holes on the screen reads its files again.
+proc kept::Back {host} {
+    variable resting
+    set left [expr {[dict getdef $resting $host 0] - [clock milliseconds]}]
+    if {$left > 0} { after $left [list kept::Back $host]; return }
+    if {![dict exists $resting $host]} return
+    set s [online::State]
+    if {[dict get $s missing] && [dict get $s active] ne ""} { ::lookout::online refresh [dict get $s active] }
+}
+
+# Is there a service that wants no request now?
+proc kept::pause {} {
+    variable resting
+    foreach until [dict values $resting] { if {[clock milliseconds] < $until} { return 1 } }
+    return 0
+}
+
 # The service has no answer yet, and there is a file to show.
 proc kept::Late {id} {
     variable wants
+    variable first
     lassign [dict get $wants $id] url - bytes status
+    set host [net::Host $url]
+    if {[dict getdef $first $host ""] eq $id} { dict unset first $host; Rest $url ""; after idle [list kept::Held $host] }
     Down $url
     net::drop $id
     Give $id $bytes $status

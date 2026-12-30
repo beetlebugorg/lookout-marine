@@ -108,12 +108,16 @@ class Service(http.server.BaseHTTPRequestHandler):
         """/keep/RULE/N.png with the rule of the service for it: `fresh` for an hour, `check` each
         time, `never` to keep it, or `plain` with no word. `empty` is a place with nothing (204),
         and `gone` one that is not there (404), both with no word. The file DIR/new gives another edition,
-        and DIR/dead no file."""
+        and DIR/dead no file. With DIR/busy it has too much to do (429), and the file says for how long."""
         has = lambda name: os.path.exists(os.path.join(here, name))
         if has("slow"):
             time.sleep(5)
         if has("dead"):
             return self.answer(503, b"")
+        if has("busy"):
+            with open(os.path.join(here, "busy")) as f:
+                wait = f.read().strip()
+            return self.answer(429, b"", **({"Retry-After": wait} if wait else {}))
         rule = self.path.split("/")[2]
         if rule in ("empty", "gone"):
             return self.answer(204 if rule == "empty" else 404, b"")
