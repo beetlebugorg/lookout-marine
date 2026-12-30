@@ -466,7 +466,7 @@ test hud.raster-pill-2 {its menu has each picture of this view, and the next one
     set m .picture.m
     set out [list $::hud::chosen]
     for {set i 0} {$i <= [$m index end]} {incr i} { if {[$m type $i] ne "separator"} { lappend out [$m entrycget $i -label] } }
-    foreach label {Bing "No picture" "Only the picture"} { $m invoke $label }
+    foreach label {Bing "Only the picture" "No picture"} { $m invoke $label }
     commands::run picture
     concat $out [core::calls {raster [sn]*}] [core::calls {raster hidechart ?*}]
 } -cleanup { destroy .picture.m } -result {2 Bing Esri {No picture} {Only the picture} {Add a file…} {raster select 1} {raster select -1} {raster next} {raster hidechart 1}}

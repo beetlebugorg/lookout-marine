@@ -425,11 +425,21 @@ proc screen::Place {} {
             $panel.do.copy configure -image [expr {[letters::huge] ? "" : "icon-copy"}] -compound [expr {[letters::huge] ? "none" : "left"}]
             foreach b [winfo children $panel.do] { letters::whole $b [expr {($room - 48) / 2 - 6}] 17 }
             place $panel -x $x0 -y [expr {[letters::huge] ? $y1 : $above}] -anchor sw -width $room
-        } elseif {[choose::shown]} {
+        } elseif {[choose::shown] || [facts::shown]} {
             # The choice of the chart stands on the bar, over its cell. On a phone it has the whole width.
             set room [expr {$wide ? $room : $x1 - $x0}]
+            if {[facts::shown]} { facts::wrap $room } else {
+                $panel.title configure -wraplength [expr {max(60, $room - 84 - [winfo reqwidth $panel.all])}]
+                if {[winfo exists $panel.chart]} { $panel.chart configure -wraplength [expr {$room - 64}] }
+                choose::Low 0
+                update idletasks
+                if {[winfo reqheight $panel] > ([alarm::low] ? $above : $y1 - $high) - $under} { choose::Low 1 }
+            }
+            set foot [expr {[alarm::low] ? $above : $y1 - $high}]
+            # The bar can still move its cells until here.
+            update idletasks
             set x [expr {[winfo rootx .bar.numbers.chart] - [winfo rootx .]}]
-            place $panel -x [expr {$wide && [winfo ismapped .bar.numbers.chart] ? max($x0, min($x - 13, $x1 - $room)) : $x0}] -y [expr {[alarm::low] ? $above : $y1 - $high}] -anchor sw -width $room
+            place $panel -height [expr {[facts::shown] ? min([winfo reqheight $panel], $foot - $under) : ""}] -x [expr {$wide && [winfo manager .bar.numbers.chart] ne "" ? max($x0, min($x - 13, $x1 - $room)) : $x0}] -y $foot -anchor sw -width $room
         } else {
             place $panel -x $center -y $under -anchor n -width $room -height {}
             Above $panel $under $h
@@ -778,8 +788,8 @@ proc screen::Bar {width h} {
     raise .bar.work
     update idletasks
     foreach id $known { hud::Fit $n.$id }
-    # Its name stands on the line of the other names.
-    pack configure $n.chart.value -pady [list 0 [expr {$known ne "" ? max(0, [winfo reqheight $n.[lindex $known 0]] - [winfo reqheight $n.chart.name] - [winfo reqheight $n.chart.value]) : 0}]]
+    set ::choose::beside [expr {$known ne "" ? "$n.[lindex $known 0]" : ""}]
+    choose::Fit
 }
 
 # The parts that stand in the bar lie above it, also when the bar comes above a page.

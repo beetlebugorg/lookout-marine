@@ -18,6 +18,8 @@
 
 namespace eval choose {
     variable cell ""
+    # The number that stands beside it in the bar
+    variable beside ""
     # The name of the chart in the middle, and the question for it
     variable here ""
     variable asks ""
@@ -97,18 +99,23 @@ proc choose::cell {w} {
     ztk::class $w.name add name
     ztk::class $w.value add place
     $w configure -takefocus 1
-    bind $w <Configure> choose::Fit
-    bind $w <Map> choose::Moved
+    foreach e {Configure Map} { bind $w <$e> choose::Placed }
+    bind $w <Map> {+choose::Moved}
     # "Chart" alone is the name of the chart itself.
     ztk::accessible $w.name -name "Name of the chart"
     # Both stay in the middle of a cell that has the whole height of the bar.
     pack $w.name -fill x -expand 1 -anchor s
     pack $w.value -fill x -expand 1 -anchor n
+    # A scan that covers the water in view shows its sign here. While the scan shows, the
+    # same place lays the own chart on it, or takes it away.
+    button $w.over -width 44 -height 44
+    ztk::class $w.over add over
     foreach p [list $w $w.name $w.value] { bindtags $p [linsert [bindtags $p] 1 HudChart]; $p configure -cursor hand2 }
     app::on $w <<LookoutView>> choose::Moved
     app::on $w <<LookoutChart>> choose::Moved
     app::on $w <<LookoutRaster>> choose::Again
     app::on $w <<LookoutOnline>> choose::Again
+    Again
     Moved
 }
 proc choose::Pressed {} { if {![change::on]} show }
@@ -128,7 +135,7 @@ proc choose::Ask {} {
     variable turn
     variable cell
     # Only for a person who sees the answer
-    if {![winfo exists $cell] || ![winfo ismapped $cell] || [dict get [Now] group] ne "own"} return
+    if {(![winfo exists $cell] || ![winfo ismapped $cell]) && ![shown] || [dict get [Now] group] ne "own"} return
     lassign [::lookout::chart view] lon lat
     if {$lon eq ""} return
     ::lookout::pick at $lon $lat -command [list choose::Got [incr turn]]
@@ -144,11 +151,38 @@ proc choose::Got {n ok answer} {
     Again
 }
 
+proc choose::Over {} {
+    variable cell
+    set b $cell.over
+    set scan [lindex [hud::pictures] 0]
+    set group [dict get [Now] group]
+    if {$scan eq "" || $group eq "online" || [change::on]} { place forget $b; return }
+    if {$group eq "scan"} {
+        set on [expr {![::lookout::raster hidechart]}]
+        $b configure -image icon-layers -command choose::Lay
+        ztk::class $b [expr {$on ? "add" : "remove"}] chosen
+        ztk::accessible $b -name "Your charts on top" -description [expr {$on ? "On" : "Off"}]
+    } else {
+        $b configure -image icon-charts -command [list choose::take "scan [dict get $scan name]"]
+        ztk::class $b remove chosen
+        ztk::accessible $b -name "Show [hud::Plain [dict get $scan name]]" -description "It covers the water in view"
+    }
+    if {[winfo manager $b] eq ""} { place $b -x 0 -rely .5 -anchor w }
+    raise $b
+}
+proc choose::Lay {} { ::lookout::raster hidechart [expr {![::lookout::raster hidechart]}]; Again }
+
 proc choose::Said {} {
     variable here
     set now [Now]
     if {[dict get $now group] ne "own"} { return [dict get $now name] }
     expr {$here eq "" ? "No chart here" : $here}
+}
+
+# The cell has another place or width, and the open card stands over it.
+proc choose::Placed {} {
+    Fit
+    if {[shown] || [facts::shown]} { after cancel screen::layout; after idle screen::layout }
 }
 
 # The name in the cell: smaller where it has little room, and then with fewer letters. A
@@ -157,18 +191,25 @@ proc choose::Fit {} {
     variable cell
     set w $cell.value
     set name [hud::Short [Said] 18]
-    set room [winfo width $cell]
-    app::class $w remove small
+    set room [expr {[winfo width $cell] - ([winfo manager $cell.over] ne "" ? 48 : 0)}]
+    set small 0
     # Not on the screen yet: it comes again with its size.
     # The sizes of theme.css
     set size [expr {"low" in [ztk::class $w] ? 17 : 20}]
-    if {$room > 1 && [font measure [letters $size bold] $name] > $room - 4} {
-        app::class $w add small
+    if {$room > 1 && [font measure [letters $size bold] $name] > $room - 12} {
+        set small 1
         set font [letters 15 bold]
         set whole $name
-        while {[string length $name] > 2 && [font measure $font $name] > $room - 4} { set whole [string range $whole 0 end-1]; set name "[string trimright $whole]…" }
+        while {[string length $name] > 2 && [font measure $font $name] > $room - 12} { set whole [string range $whole 0 end-1]; set name "[string trimright $whole]…" }
     }
     if {[$w cget -text] ne $name} { $w configure -text $name }
+    if {$small != ("small" in [ztk::class $w])} { app::class $w [expr {$small ? "add" : "remove"}] small }
+    # Its name stands on the line of the other names, whatever size its letters have.
+    variable beside
+    set below [expr {[winfo exists $beside] ? max(0, [winfo reqheight $beside] - [winfo reqheight $cell.name] - [winfo reqheight $w]) : 0}]
+    if {[dict get [pack info $w] -pady] ne [list 0 $below]} { pack configure $w -pady [list 0 $below] }
+    # The button stands beside the name.
+    if {[winfo manager $cell.over] ne ""} { place $cell.over -x [expr {max(0, min([winfo width $cell] - 44, [font measure [letters [expr {$small ? 15 : $size}] bold] $name] + 12))}] }
 }
 
 # The whole cell is one button. While a person changes the bar, it has another name.
@@ -184,6 +225,7 @@ proc choose::Role {} {
 proc choose::Again {} {
     variable cell
     if {[winfo exists $cell.value]} {
+        Over
         Fit
         Role
     }
@@ -196,7 +238,7 @@ proc choose::Again {} {
 proc choose::shown {} { expr {$::goto::kind eq "chart" && [winfo exists .goto]} }
 
 proc choose::show {} {
-    if {[shown]} { goto::close; return }
+    if {[shown] || [facts::shown]} { goto::close; return }
     page::close
     goto::close
     set ::goto::kind chart
@@ -218,8 +260,13 @@ proc choose::show {} {
     grid columnconfigure $w 0 -weight 1
     bind $w <Destroy> {if {"%W" eq ".goto"} online::Rest}
     Fill
+    if {$::choose::here eq ""} Ask
     screen::layout
     focus $w.close
+}
+# With very large text on a small screen the tiles keep their words and lose their pictures.
+proc choose::Low {on} {
+    foreach t [winfo children .goto.row] { $t configure -compound [expr {$on ? "none" : "top"}] }
 }
 proc choose::Open {} { goto::close; page::open Shown }
 
@@ -250,6 +297,8 @@ proc choose::Fill {} {
         ztk::accessible $w.row.add -name "Add a chart"
         flex $w.row.add
     }
+    # The own chart leads to the facts of the one in the middle.
+    facts::about [expr {[dict get [Now] group] eq "own" ? $::choose::here : ""}]
     # A person who looks at a scan can lay their own chart on it.
     set scan [expr {[dict get [Now] group] eq "scan"}]
     if {!$scan} { destroy $w.top $w.says } elseif {![winfo exists $w.top]} {
