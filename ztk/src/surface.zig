@@ -62,7 +62,8 @@ pub const Screen = struct {
     leaps: ?way.Way = null,
     /// A widget shows the frames.
     viewed: bool = false,
-    /// How often a widget began or ended to show the frames. A new one has no picture yet.
+    /// How often a widget began or ended to show the frames, or lost one. After each of
+    /// them the picture of the core is not on the screen.
     views: u32 = 0,
     /// Memory for the pixels of the next frames.
     spare: [2][]u8 = .{ &.{}, &.{} },
@@ -91,6 +92,13 @@ pub const Screen = struct {
         s.views += 1;
         s.lock.unlock(s.io);
         if (!on) s.discard(s.take().frame);
+    }
+
+    /// A frame that came did not get to the screen, so the core has to draw it again.
+    pub fn lost(s: *Screen) void {
+        s.lock.lockUncancelable(s.io);
+        defer s.lock.unlock(s.io);
+        s.views += 1;
     }
 
     /// What came since the last call. The caller owns the frame.

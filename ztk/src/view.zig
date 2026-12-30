@@ -51,6 +51,8 @@ const Data = struct {
     beat: ?ztk.loop.TimerId = null,
     looks: u32 = 0,
     timer: ?ztk.loop.TimerId = null,
+    /// The last frame did not get to the screen.
+    lost: bool = false,
 };
 
 /// The motion looks after its next picture so often. The screen sets the pace.
@@ -180,24 +182,43 @@ fn show(w: *Widget, f: surface.Frame) void {
     switch (f.of) {
         .texture => |t| {
             defer t.release();
-            ext.show(gpa, p.id, t) catch return;
+            ext.show(gpa, p.id, t) catch return lose(d);
             freePixels(p);
             p.texture = t;
             d.looks = looks;
             if (d.timer == null) d.timer = w.app.loop.addNative(look_us, onTimer, w) catch null;
         },
         .pixels => |px| {
+            // The place for the change comes first. With an error after `set`, the scene
+            // would hold pixels that are given back here.
+            ext.pending.ensureUnusedCapacity(gpa, 1) catch {
+                screen.giveBack(px);
+                return lose(d);
+            };
             // `set` keeps the slice, so the old one is free only after it.
-            ext.set(gpa, p.id, f.w, f.h, px) catch return screen.giveBack(px);
+            ext.set(gpa, p.id, f.w, f.h, px) catch {
+                screen.giveBack(px);
+                return lose(d);
+            };
             freePixels(p);
             p.pixels = px;
             p.texture = null;
-            ext.mark(gpa, p.id, .{ 0, 0, f.w, f.h }) catch {};
+            ext.mark(gpa, p.id, .{ 0, 0, f.w, f.h }) catch unreachable;
         },
     }
     p.w = f.w;
     p.h = f.h;
+    d.lost = false;
     w.invalidate(.{ .style = false, .measure = false, .layout = false, .paint = true });
+}
+
+/// The frame is not on the screen. The first time this asks for another one, as a chart at
+/// rest draws none by itself. After that the next frame of the core has to do.
+fn lose(d: *Data) void {
+    screen.lost();
+    if (d.lost) return;
+    d.lost = true;
+    ch.act(kickJob, {}) catch {};
 }
 
 /// Ends a picture that shows no more.
