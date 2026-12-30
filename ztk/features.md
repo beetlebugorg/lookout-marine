@@ -2,7 +2,7 @@
 
 This is step 1 of [the plan](PLAN.md): each feature of the six native interfaces, the systems that have it, where the old code is, and how to test it. The new app is complete when each line works on each system in its row.
 
-The list comes from the code of the four old folders and from the user guide. The SwiftUI app in `apple/` is the reference. Main has only `android/` of the four now. The others are in Git: `git show 35d630c:apple/LookoutMarine/Chrome/Chrome.swift`. Where the other apps do something else, [the differences](#where-the-old-apps-differ) say so.
+The list comes from the code of the four old folders and from the user guide. The SwiftUI app in `apple/` is the reference. All four are in Git: `git show 35d630c:apple/LookoutMarine/Chrome/Chrome.swift`. Where the other apps do something else, [the differences](#where-the-old-apps-differ) say so.
 
 ## How to read a line
 
@@ -266,7 +266,6 @@ The new app has one interface, so each of these needs one answer. The first colu
 
 - `docs/docs/user-guide/chart-window.md` says that a click opens the report. On four of the six systems it does not.
 - `docs/docs/user-guide/ais-traffic.md` says that the alarm makes no sound and shows no banner. All four code bases have both.
-- `docs/docs/developer-guide/android.md` says that a long press changes the colour scheme and that the app brings a chart of Annapolis. A long press opens the menu, and no chart is in the package.
 - The iPad and the iPhone declare the file type `.lkplug`, so that the Files app can open one in Lookout. No code takes the file.
 - The page Plugins on Linux says that the file manager can open a `.lkplug`. The desktop file of Linux opens no files.
 - `docs/docs/developer-guide/windows.md` names `LOOKOUT_OPEN_SETTINGS`. The other systems use `LOOKOUT_SHOW=settings`.

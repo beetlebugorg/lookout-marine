@@ -9,8 +9,7 @@ full text of every license and is what the app's Licenses screen reads. A change
 to one belongs in the other.
 
 "Ships on" names the systems. In the list, the app in [ztk/](ztk/) has the names
-`ztk-linux`, `ztk-macos`, `ztk-windows`, `ztk-ios`, and `ztk-android`. `android` is the older app
-in [android/](android/).
+`ztk-linux`, `ztk-macos`, `ztk-windows`, `ztk-ios`, and `ztk-android`.
 
 ## Chart and rendering
 

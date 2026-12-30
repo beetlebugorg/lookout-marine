@@ -85,8 +85,7 @@ from. The quiet mark is kept here as a master but no platform icon is built from
 This directory holds the masters and the two scripts that turn them into platform artifacts.
 Nothing per-size is kept here. The generated sizes that the app is built with are in
 `assets/icons`: the iconset of the Mac, `phone-1024.png` for the iPhone and Android, the `.ico`
-of Windows, and the hicolor tree of Linux. The older app in
-`android/` has a copy of its own.
+of Windows, and the hicolor tree of Linux.
 
 | file | what it feeds |
 | --- | --- |

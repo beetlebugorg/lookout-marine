@@ -17,7 +17,6 @@ to find out where something lives.
 | `plugins/<name>/` | the shipped plugins: nmea0183, signalk, ownship, ais |
 | `ztk/plugins/` | the kit of the plugins, the laylines, and the wind panel |
 | `ztk/` | the app: `app/` has the screens, `src/` the commands and the threads. `ztk/README.md` is its map |
-| `android/` | the older app for Android, until `ztk/` runs there |
 | `include/lookout.h` | the C API every shell calls. Read this first for anything cross-shell |
 | `specs/plugins/` | design contracts, gitignored. Read the one for your feature BEFORE coding |
 | `docs/docs/` | the published site. See docs/STYLE.md, its rules are enforced |

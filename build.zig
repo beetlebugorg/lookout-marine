@@ -218,8 +218,7 @@ pub fn build(b: *std.Build) void {
     const build_opts_mod = build_opts.createModule();
 
     // Android cross-compile (mirrors tile57's -Dandroid-ndk): the C deps need the
-    // NDK sysroot's bionic + arch headers; the SDL backend also needs SDL3 headers
-    // (SDL itself is linked by the android gradle/CMake build, not here).
+    // bionic and arch headers of the NDK sysroot.
     const android_ndk = b.option([]const u8, "android-ndk", "Android NDK root (for -Dtarget=*-linux-android)");
     const android_api = b.option(u32, "android-api", "Android API level (default 24)") orelse 24;
     const android_libc: ?std.Build.LazyPath = if (androidTriple(target)) |triple|
@@ -322,15 +321,10 @@ pub fn build(b: *std.Build) void {
         \\#include "stb_image.h"
         \\
     , &.{ tile57_inc, b.path("vendor/stb") }, c_ndk, sysroot_opt);
-    const jni_c: ?*std.Build.Module = if (is_android)
-        cModule(b, target, "jni_c", "#include <jni.h>\n#include <android/native_window_jni.h>\n", &.{}, c_ndk, sysroot_opt)
-    else
-        null;
 
     const Cfg = struct {
         b: *std.Build,
         engine_c: *std.Build.Module,
-        jni_c: ?*std.Build.Module,
         tile57_inc: std.Build.LazyPath,
         tile57_lib: std.Build.LazyPath,
         charttable_mod: *std.Build.Module,
@@ -338,8 +332,7 @@ pub fn build(b: *std.Build) void {
         sysroot: ?[]const u8,
         build_opts_mod: *std.Build.Module,
         /// charttable leaves the Vulkan loader to its host, so every
-        /// executable on a Vulkan target links it (the gradle
-        /// shell does the same for its own).
+        /// executable on a Vulkan target links it.
         vk_loader: bool,
         /// `link_archives` adds the prebuilt archive of tile57: for an exe, and
         /// never for a static lib (see addObjectFile below).
@@ -348,7 +341,6 @@ pub fn build(b: *std.Build) void {
             mod.addImport("build_options", self.build_opts_mod); // the plugin-host switch
             mod.addImport("charttable", self.charttable_mod);
             mod.addImport("engine_c", self.engine_c);
-            if (self.jni_c) |m| mod.addImport("jni_c", m);
             // The world coastline src/basemap.zig embeds. An anonymous import
             // rather than a path: @embedFile cannot reach outside the module's
             // own directory, and the archive sits in vendor/ beside the source
@@ -398,7 +390,7 @@ pub fn build(b: *std.Build) void {
             if (link_archives and self.vk_loader) mod.linkSystemLibrary("vulkan", .{});
         }
     };
-    const cfg = Cfg{ .b = b, .engine_c = engine_c, .jni_c = jni_c, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .sysroot = sysroot_opt, .build_opts_mod = build_opts_mod, .vk_loader = is_android or is_linux };
+    const cfg = Cfg{ .b = b, .engine_c = engine_c, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .sysroot = sysroot_opt, .build_opts_mod = build_opts_mod, .vk_loader = is_android or is_linux };
 
     // A read's arena and its publishing helpers. Both the plugin shapes and
     // src/pick.zig hang off it, and a file belongs to one module, so it is a
@@ -577,7 +569,6 @@ pub fn build(b: *std.Build) void {
         "src/library.zig",
         "src/png.zig",
         "src/firstrun.zig",
-        "src/jni_rows.zig",
         // The generator's round trip re-parses the log it writes and runs the
         // ais plugin's own solver over it, so the scenario the harness replays
         // is checked by the gate here rather than only by eye in the harness.

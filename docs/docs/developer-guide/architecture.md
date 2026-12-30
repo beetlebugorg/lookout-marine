@@ -121,8 +121,8 @@ ztk/              the app
   test/             the tests of the screens, and scripts for the real core
 scripts/          the packages for each system
 docs/             these pages
-android/          the app for Android, until the new app runs there
 ```
 
 The tag `v0.3.0` has the apps for Mac, iPhone, Linux, and Windows that came before
-this one.
+this one. The tag `old-android-app` has the one for Android. The new app does not run on
+Android yet.

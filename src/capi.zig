@@ -841,11 +841,4 @@ comptime {
     _ = @import("capi/settings.zig");
     _ = @import("capi/plugins.zig");
     _ = @import("capi/setup.zig");
-    // The Android Java shell's JNI natives ride in the same archive (they
-    // wrap this C ABI for org.beetlebug.lookout.Lookout). Only an android
-    // target analyzes the file: it takes the NDK's jni.h, which only the
-    // NDK sysroot holds.
-    if (builtin.abi.isAndroid()) {
-        _ = @import("jni_android.zig");
-    }
 }
