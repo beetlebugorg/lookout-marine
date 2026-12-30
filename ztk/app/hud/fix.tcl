@@ -59,8 +59,8 @@ bind HudFix <Key-Return> hud::Pressed
 proc hud::Pressed {} {
     variable written
     if {![change::free]} return
-    if {[goto::shown]} { goto::close; return }
-    if {$written eq ""} { page::open "Boat data" } else { goto::place bar }
+    if {[goto::shown] && $::goto::bar eq ".bar.fix"} { goto::close; return }
+    if {$written eq ""} { page::open "Boat data" } else { goto::place .bar.fix }
 }
 # Blue while the panel of the position is open
 proc hud::Lit {on} {
@@ -107,8 +107,8 @@ proc hud::Narrows {on} {
     variable fix
     variable narrow
     variable stacked
-    # On the smallest phone the position has two lines between the buttons.
-    set two [expr {$on && "slim" in [ztk::class .]}]
+    # On a phone the position has two lines between the buttons: one line would have small letters.
+    set two [expr {$on && [winfo width .] < 440}]
     if {$on == $narrow && $two == $stacked} return
     set narrow $on
     set stacked $two

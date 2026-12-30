@@ -160,7 +160,7 @@ test bar.place-6 {the cross has its position, its word, and its color, and the w
     list [.bar.fix.who cget -text] [expr {"cross" in [ztk::class .bar.fix.text]}] [.bar.fix.far cget -text] [crowded]
 } -result {Cross 1 {0.36 nm, 301°} {}}
 
-test bar.foot-2 {in a narrow window the position is small at the foot with the menu, in one line or on the smallest phone in two, and a warning hides neither it nor its loss} -body {
+test bar.foot-2 {in a narrow window the position is small at the foot with the menu, in one line or on a phone in two, and a warning hides neither it nor its loss} -body {
     set out {}
     foreach size {320x568 390x844 480x900} {
         foreach {fix words} {{state live lon -76.4596 lat 38.9671} "" {state live lon -76.4596 lat 38.9671} "Old charts may be missing a danger" {state lost} "Old charts may be missing a danger" {state none} ""} {
@@ -169,7 +169,7 @@ test bar.foot-2 {in a narrow window the position is small at the foot with the m
             drive::Settle
             foreach x [crowded] { lappend out "$size $words: $x" }
             set text [.bar.fix.text cget -text]
-            if {([string first \n $text] >= 0) != ($size eq "320x568" && [dict get $fix state] eq "live") || ![winfo ismapped .bar.fix.text]} { lappend out "$size: $text" }
+            if {([string first \n $text] >= 0) != ($size ne "480x900" && [dict get $fix state] eq "live") || ![winfo ismapped .bar.fix.text]} { lappend out "$size: $text" }
             if {[winfo ismapped .bar.words] != ($words ne "")} { lappend out "$size: the words $words" }
             if {[winfo ismapped .bar.lost] != ([dict get $fix state] eq "lost")} { lappend out "$size: the loss" }
             lassign [box .bar] - y - b
@@ -276,7 +276,7 @@ test bar.foot-3 {a window that gets wide and narrow again has the position in it
         lappend out [winfo manager .bar.fix] [regexp -all \n [.bar.fix.text cget -text]] [crowded]
     }
     set out
-} -result {pack 0 {} grid 1 {} pack 0 {}}
+} -result {pack 1 {} grid 1 {} pack 1 {}}
 
 # Each number with the AGE in seconds, all eight in the bar
 proc aged {size age} {
@@ -693,7 +693,7 @@ test bar.strip-5 {words that are too long are cut once, and not for each step of
     set ::cuts
 } -result 0
 
-test bar.right-1 {the menu is at the left edge and north at the right one at each width, whatever a person put in the bar, and the zoom buttons stand beside the boat when they are last} -body {
+test bar.right-1 {the menu is at the left edge and north at the right one at each width, whatever a person put in the bar, and the zoom buttons stand beside "Go to" when they are last} -body {
     set bad {}
     foreach size {700x700 1000x800 1400x900 2560x1300} {
         foreach mine {{} zoom {speed zoom} {zoom speed} {speed depth wind apparent course heading water warmth zoom}} {
@@ -705,8 +705,8 @@ test bar.right-1 {the menu is at the left edge and north at the right one at eac
             set gap [expr {[winfo rootx .bar.turn] - [lindex [box .bar] 0]}]
             if {$gap > 4} { lappend bad "$size $mine: the menu begins $gap behind the edge" }
             if {[llength $mine] <= 2 && [lindex $::hud::cells end] eq "zoom"} {
-                set gap [expr {[winfo rootx .follow] - [lindex [box .bar.numbers.zoom.in] 2]}]
-                if {$gap > 24} { lappend bad "$size $mine: the zoom buttons end $gap before the boat" }
+                set gap [expr {[winfo rootx .bar.goto] - [lindex [box .bar.numbers.zoom.in] 2]}]
+                if {$gap > 24} { lappend bad "$size $mine: the zoom buttons end $gap before it" }
             }
             lappend bad {*}[crowded]
         }

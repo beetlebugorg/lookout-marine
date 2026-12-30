@@ -108,7 +108,7 @@ Button.off { color: var(--warn); }
 /* "Later" in the place of the cross, in the steps of the first start */
 Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 /* The ends of the bar: the menu, the boat, and the compass. A press colors all of the end. */
-Button.end { font-size: 12px; font-weight: 600; border: 0; border-radius: 0; min-width: 64px; min-height: 56px; }
+Button.end { font-size: 12px; font-weight: 600; border: 0; border-radius: 0; min-width: 44px; min-height: 56px; }
 /* In the line at the foot of a narrow window */
 Button.foot { min-width: 44px; min-height: 44px; border: 0; padding: 0; }
 /* The position in the bar: a table of two lines (app/hud/fix.tcl) */

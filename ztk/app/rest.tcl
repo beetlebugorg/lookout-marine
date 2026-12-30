@@ -249,10 +249,10 @@ proc rest::Place {} {
     foreach w {.what .picture} { if {[screen::Placed $w]} { place forget $w } }
     hud::away
     grid forget $n.zoom
-    if {[winfo manager .bar.turn] ne ""} { [winfo manager .bar.turn] forget .bar.turn }
+    foreach w {.bar.turn .bar.goto} { if {[winfo manager $w] ne ""} { [winfo manager $w] forget $w } }
     foreach w {.follow .compass} { if {[winfo manager $w] in {grid pack}} { [winfo manager $w] forget $w } }
     foreach side {left mid right} { pack forget .bar.strip.$side }
-    foreach r {begin end boat} { if {[winfo exists $n.rule$r]} { grid forget $n.rule$r } }
+    foreach r {begin end goto boat} { if {[winfo exists $n.rule$r]} { grid forget $n.rule$r } }
     lassign [screen::Room [winfo width .chart] [winfo height .chart]] x0 y0 x1 y1
     # The bar keeps its form and all of its numbers, and it is only as wide as they
     # need, so it has room to go to and fro. On a phone it goes up and down.

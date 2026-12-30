@@ -95,8 +95,8 @@ proc hud::Words {} {
 proc hud::Lined {} { variable narrow; expr {$narrow && [uppers] ne ""} }
 # The lines at the top
 proc hud::Said {} { lmap w {.bar.lost .bar.words} { if {[winfo manager $w] eq ""} continue; set w } }
-# The widths of the menu, of the button of the boat, and of the compass
-proc hud::Ends {} { expr {[winfo reqwidth .bar.turn] + [winfo reqwidth .follow] + [winfo reqwidth .compass]} }
+# The widths of the settings, of the place, of the button of the boat, and of the compass
+proc hud::Ends {} { expr {[winfo reqwidth .bar.turn] + [winfo reqwidth .bar.goto] + [winfo reqwidth .follow] + [winfo reqwidth .compass]} }
 proc hud::Foot {} {
     variable narrow
     expr {$narrow ? 45 : 0}
