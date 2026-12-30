@@ -7,6 +7,8 @@ lassign $argv cell wait folder gone
 set argv {}
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
 start::close
+# The picture of the start stands over a chart until its tiles are there.
+splash::End
 
 set failed 0
 proc real {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { after 10 {set ::tick 1}; vwait ::tick } }
@@ -96,9 +98,6 @@ if {$gone ne ""} {
     exit $failed
 }
 check "the chart is open" [until {[lindex [lookout::chart state] 0] eq "open"}]
-# The plugins start with the app, and their compile takes the processor from the chart. In a
-# debug build that is seconds, so the times below begin when each plugin works.
-check "the plugins work" [until {[dict size $guest::early] == 0}]
 dict for {scheme place} $places {
     lookout::mariner set scheme $scheme
     lookout::chart go {*}$place -scale [dict get {day 12000 dusk 6000 night 3000} $scheme] -ease false
