@@ -15,7 +15,9 @@ world leads back to this computer, where nobody answers, and a listener writes d
 was asked. It needs no root, but the right to make a user namespace. Ubuntu may refuse
 that: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
 Mac: sandbox-exec refuses each connection to another computer. It does not name the
-address, so there only the test itself can fail."""
+address, so there only the test itself can fail. It also gives no sound to a test: the
+collision alarm is loud, and a shared screen carries it to another person even when the
+Mac is muted. One sandbox cannot start inside another, so this one does both."""
 import ctypes
 import fcntl
 import os
@@ -30,7 +32,9 @@ import threading
 NEWUSER, NEWNET = 0x10000000, 0x40000000
 MAC = """(version 1)(allow default)
 (deny network-outbound (remote ip "*:*"))
-(allow network-outbound (remote ip "localhost:*"))"""
+(allow network-outbound (remote ip "localhost:*"))
+(deny mach-lookup (global-name-regex #"^com\\.apple\\.audio"))
+(deny iokit-open (iokit-user-client-class "IOAudioEngineUserClient"))"""
 
 
 def stop(why):
