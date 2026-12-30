@@ -133,6 +133,21 @@ foreach {name w open close} [sheets] {
     }
 }
 
+test motion.back-other {a sheet that takes the place of another one at rest begins at the bar} -setup { barred phone 390x844 } -body {
+    set out {}
+    foreach {first second w} {{goto::place .bar.fix} choose::Pressed .goto choose::Pressed {goto::place .bar.fix} .goto {.bar.turn invoke} ships::Pressed .page ships::Pressed {.bar.turn invoke} .page} {
+        uplevel #0 $first; wait 500
+        uplevel #0 $second
+        update idletasks
+        lappend out [expr {[dict get [place info $w] -height] < 20}]
+        wait 500
+        lappend out [expr {[winfo height $w] > 100}]
+        if {$w eq ".page"} page::close else goto::close
+        wait 500
+    }
+    set out
+} -cleanup { rest; motion::end .goto; drive::device phone } -result {1 1 1 1 1 1 1 1}
+
 test motion.sheet-one {only one sheet is open: a press on another part sends the first one down} -setup { barred phone 390x844 } -body {
     set out {}
     set all [sheets]

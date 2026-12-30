@@ -561,7 +561,8 @@ proc motion::end {w} {
     variable going
     variable cards
     # A sheet on its way down can come again in the same moment, as a new one.
-    if {[dict exists $going $w] && [dict exists $cards $w] && [dict getdef $came $w ""] eq "sheet"} {
+    # One that stood at rest until this press gives way to another sheet, which begins at the bar.
+    if {[dict exists $going $w] && [dict exists $cards $w] && [dict getdef $came $w ""] eq "sheet" && [part $w] < 1} {
         set at [dict get $cards $w place]
         dict set ::motion::left $w [list [dict get $at -x] [dict get $at -width] [expr {[part $w] * [dict get $at -height]}] [Now]]
     }
