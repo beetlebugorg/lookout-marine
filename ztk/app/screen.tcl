@@ -85,6 +85,8 @@ proc screen::open {} {
     # The field that the page scrolled to, and the height for it
     variable seen {}
     hud::work .bar.work
+    # It lies on the edge of the bar and has no press of its own.
+    foreach w {.bar.work .bar.work.done} { bind $w <ButtonRelease-1> {screen::Edge [expr {%X - [winfo rootx .chart]}] [expr {%Y - [winfo rooty .chart]}] touch} }
     set ::chart::seen 0
     hud::strip .bar.strip
     frame .bar.numbers
@@ -232,7 +234,11 @@ proc screen::Edge {x y kind} {
     if {$y >= $low - 8 && $kind eq "touch" && [winfo manager .bar.line] ne "" && [hud::Said] eq ""} {
         foreach id [hud::uppers] {
             set from [expr {[winfo rootx .bar.$id] - [winfo rootx .chart]}]
-            if {$x >= $from && $x < $from + [winfo width .bar.$id]} { hud::upper $id Pressed; return 1 }
+            if {$x >= $from && $x < $from + [winfo width .bar.$id]} {
+                # The button in the cell of the chart has the edge above it.
+                if {$id ne "chart" || ![choose::Above [expr {$x + [winfo rootx .chart]}]]} { hud::upper $id Pressed }
+                return 1
+            }
         }
     }
     set left [expr {[winfo rootx .scale] - [winfo rootx .chart]}]
@@ -466,11 +472,24 @@ proc screen::Place {} {
             set y [expr {max($y0, $onbar - [winfo reqheight $panel])}]
             place $panel -x [expr {$one_ ? max($x0, min($x1 - $width, [winfo rootx .bar.fix] - [winfo rootx .])) : $x0}] -y $y -anchor nw -width $width -height {}
             Above $panel $y $h
-        } elseif {[choose::shown]} {
+        } elseif {[choose::shown] || [facts::shown]} {
             # The choice of the chart stands on the bar, over its cell. On a phone it has the whole width.
             set room [expr {$wide ? $room : $x1 - $x0}]
+            if {[facts::shown]} { facts::wrap $room } else {
+                $panel.title configure -wraplength [expr {max(60, $room - 84 - [winfo reqwidth $panel.all])}]
+                if {[winfo exists $panel.chart]} { $panel.chart configure -wraplength [expr {$room - 64}] }
+                choose::Low 0
+                update idletasks
+                foreach step {1 2} {
+                    if {[winfo reqheight $panel] <= $onbar - $under} break
+                    choose::Low $step
+                    update idletasks
+                }
+            }
+            # The bar can still move its cells until here.
+            update idletasks
             set x [expr {[winfo rootx .bar.chart] - [winfo rootx .]}]
-            place $panel -x [expr {$wide && [winfo ismapped .bar.chart] ? max($x0, min($x, $x1 - $room)) : $x0}] -y $onbar -anchor sw -width $room -height {}
+            place $panel -height [expr {[facts::shown] ? min([winfo reqheight $panel], $onbar - $under) : ""}] -x [expr {$wide && [winfo manager .bar.chart] ne "" ? max($x0, min($x, $x1 - $room)) : $x0}] -y $onbar -anchor sw -width $room
         } else {
             place $panel -x $center -y $under -anchor n -width $room -height {}
             Above $panel $under $h
@@ -835,7 +854,8 @@ proc screen::Bar {width h} {
         pack .bar.strip.right -after .follow -side right -fill y
         # Two of them share the line, with a rule between them.
         pack propagate .bar.line 0
-        .bar.line configure -height 36
+        # The button for a raster map needs the room of a finger, also with a warning above it.
+        .bar.line configure -height [expr {"chart" in $upper && ([choose::maps] || [hud::pictures] ne "") ? 44 : 36}]
         foreach id $upper {
             hud::upper $id form 1
             if {$id ne [lindex $upper 0]} { pack .bar.line.mid -side left -fill y }
@@ -862,6 +882,7 @@ proc screen::Bar {width h} {
     update idletasks
     foreach id $numbers { hud::Fit $n.$id }
     foreach id $upper { hud::upper $id Fit }
+    choose::Fit
 }
 
 # The parts that stand in the bar lie above it, also when the bar comes above a page.

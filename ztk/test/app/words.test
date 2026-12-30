@@ -48,6 +48,8 @@ proc cut {} {
         }
         set x [winfo rootx $w]
         for {set p [winfo parent $w]} {$p ne ""} {set p [winfo parent $p]} {
+            # A finger pulls this row to its other parts.
+            if {[winfo class $p] eq "Frame" && "across" in [ztk::class $p]} break
             if {$x < [winfo rootx $p] - 1 || $x + [winfo width $w] > [winfo rootx $p] + [winfo width $p] + 1} { lappend out "$w \"$text\" goes past the side of $p"; break }
         }
     }
@@ -69,7 +71,7 @@ proc under {} {
     drive::Settle
     set out {}
     foreach w [shown] {
-        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w]} continue
+        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w] || [string match .goto.view.* $w]} continue
         if {[winfo rooty $w] + [winfo height $w] > [winfo rooty .] + [winfo height .] + 1 || [winfo rooty $w] < [winfo rooty .] - 1} { lappend out "$w leaves the window" }
     }
     if {[winfo exists .page.view.rows]} { foreach row [winfo children .page.view.rows] {

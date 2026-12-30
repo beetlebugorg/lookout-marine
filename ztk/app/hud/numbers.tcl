@@ -69,7 +69,11 @@ proc hud::marks {} {
 # Those of them that the bar shows now
 proc hud::uppers {} { variable upper; lmap id [dict keys $upper] { if {![upper $id shows]} continue; set id } }
 proc hud::upper {id verb args} { variable upper; [lindex [dict get $upper $id] 1]::$verb {*}$args }
-proc hud::across {id} { variable upper; expr {[lindex [dict get $upper $id] 0] * min(1.25, $::letters::now)} }
+proc hud::across {id} {
+    variable upper
+    # With a raster map the chart has its button too.
+    expr {[lindex [dict get $upper $id] 0] * min(1.25, $::letters::now) + ($id eq "chart" && ([choose::maps] || [hud::pictures] ne "") ? 44 : 0)}
+}
 
 proc hud::chosen {args} {
     variable order

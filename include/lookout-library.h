@@ -1383,6 +1383,39 @@ typedef struct {
 size_t lookout_noaa_names(lookout_noaa *n, int of, const char *region_id,
                           lookout_noaa_name *out, size_t cap);
 
+/* Where a chart that draws came from. */
+typedef struct {
+    /* The dataset name, with a zero at its end */
+    char name[64];
+    uint32_t edition;
+    uint32_t update;
+    /* When this device compared the file with the signed list of the store, in seconds
+     * since 1970, or 0. */
+    int64_t checked_at;
+    /* The SHA-256 of the file on that list. All zero when `checked` is 0. */
+    uint8_t hash[32];
+    /* 1 for a chart that the app loaded, 0 for one that a person added. */
+    uint8_t managed;
+    /* 1 when the file was the one on the list that the key of this build signed. */
+    uint8_t checked;
+    /* 0 when nobody can tell, 1 when this is the newest one, 2 when a newer one can be
+     * loaded, and 3 when NOAA has a newer one that the store does not have yet. */
+    uint8_t newer;
+    /* What the list of NOAA says of a chart with this name: the day of issue as NOAA
+     * writes it, such as 20250903, the scale 1:N, and the long name. The day is empty when
+     * the list has another edition or update. All empty for a chart that is not NOAA's. */
+    char issued[12];
+    uint32_t scale;
+    char title[128];
+    /* When this device loaded it, in seconds since 1970. 0 for the chart of a person. */
+    int64_t loaded_at;
+} lookout_noaa_origin;
+
+/* Fill `out` for the chart at `path`, a path of lookout_chart_sets_compose. Returns 0
+ * when no such chart draws. It reads a small file, so call it for the few charts that a
+ * page shows, and not for all of them. */
+int lookout_noaa_origin_of(lookout_noaa *n, const char *path, lookout_noaa_origin *out);
+
 /* How many of the managed sets' cells NOAA has withdrawn: the catalog no longer
  * lists them, so they get no new edition and no update. On the terms of
  * lookout_noaa_outdated. A catalog that is cut off, or that lists far fewer

@@ -103,16 +103,22 @@ proc choose::cell {w} {
     ztk::class $w.name add name
     ztk::class $w.value add place
     $w configure -takefocus 1
-    bind $w <Configure> choose::Fit
-    bind $w <Map> choose::Moved
+    foreach e {Configure Map} { bind $w <$e> choose::Placed }
+    bind $w <Map> {+choose::Moved}
     # "Chart" alone is the name of the chart itself.
     ztk::accessible $w.name -name "Name of the chart"
     foreach p [list $w {*}[winfo children $w]] { bindtags $p [linsert [bindtags $p] 1 HudChart]; $p configure -cursor hand2 }
+    # A scan that covers the water in view shows its sign here. While the scan shows, the
+    # same place lays the own chart on it, or takes it away.
+    button $w.over -width 44 -height 44
+    ztk::class $w.over add over
     app::on $w <<LookoutView>> choose::Moved
     app::on $w <<LookoutChart>> choose::Moved
     app::on $w <<LookoutRaster>> choose::Again
     app::on $w <<LookoutOnline>> choose::Again
+    app::on $w <<LookoutLibrary>> {facts::Changed 1}
     app::on $w <<LookoutLibrary>> choose::Again
+    app::on $w <<LookoutNoaa>> {facts::Changed 0}
     variable had [maps]
     Moved
 }
@@ -151,6 +157,14 @@ proc choose::Lit {on} {
     variable cell
     foreach w [list $cell {*}[winfo children $cell]] { app::class $w [expr {$on ? "add" : "remove"}] chosen }
 }
+# Presses the button at X of the screen, and says if there is one.
+proc choose::Above {x} {
+    variable cell
+    set b $cell.over
+    if {[winfo manager $b] eq "" || $x < [winfo rootx $b] || $x >= [winfo rootx $b] + [winfo width $b]} { return 0 }
+    $b invoke
+    return 1
+}
 proc choose::Pressed {} { if {[change::free]} show }
 # A finger that slides away from it and lifts there wants something else.
 bind HudChart <ButtonRelease-1> { if {%x >= 0 && %y >= 0 && %x < [winfo width %W] && %y < [winfo height %W]} choose::Pressed }
@@ -168,7 +182,7 @@ proc choose::Ask {} {
     variable turn
     variable cell
     # Only for a person who sees the answer
-    if {![winfo exists $cell] || ![winfo ismapped $cell] || [dict get [Now] group] ne "own"} return
+    if {(![winfo exists $cell] || ![winfo ismapped $cell]) && ![shown] || [dict get [Now] group] ne "own"} return
     lassign [::lookout::chart view] lon lat
     if {$lon eq ""} return
     ::lookout::pick at $lon $lat -command [list choose::Got [incr turn]]
@@ -184,11 +198,38 @@ proc choose::Got {n ok answer} {
     Again
 }
 
+proc choose::Over {} {
+    variable cell
+    set b $cell.over
+    set scan [lindex [hud::pictures] 0]
+    set group [dict get [Now] group]
+    if {$scan eq "" || $group eq "online" || [change::on]} { place forget $b; return }
+    if {$group eq "scan"} {
+        set on [expr {![::lookout::raster hidechart]}]
+        $b configure -image icon-layers -command choose::Lay
+        ztk::class $b [expr {$on ? "add" : "remove"}] chosen
+        ztk::accessible $b -name "Your charts on top" -description [expr {$on ? "On" : "Off"}]
+    } else {
+        $b configure -image icon-charts -command [list choose::take "scan [dict get $scan name]"]
+        ztk::class $b remove chosen
+        ztk::accessible $b -name "Show [hud::Plain [dict get $scan name]]" -description "It covers the water in view"
+    }
+    if {[winfo manager $b] eq ""} { place $b -x 0 -rely .5 -anchor w }
+    raise $b
+}
+proc choose::Lay {} { ::lookout::raster hidechart [expr {![::lookout::raster hidechart]}]; Again }
+
 proc choose::Said {} {
     variable here
     set now [Now]
     if {[dict get $now group] ne "own"} { return [dict get $now name] }
     expr {$here eq "" ? "No chart here" : $here}
+}
+
+# The cell has another place or width, and the open card stands over it.
+proc choose::Placed {} {
+    Fit
+    if {[shown] || [facts::shown]} { after cancel screen::layout; after idle screen::layout }
 }
 
 # The name in the cell: smaller where it has little room, and then with fewer letters. A
@@ -198,20 +239,27 @@ proc choose::Fit {} {
     set w $cell.value
     set name [hud::Short [Said] 18]
     variable foot
-    set room [expr {[winfo width $cell] - ($foot ? 30 + [winfo reqwidth $cell.icon] : 14)}]
-    app::class $w remove small
+    # In the line of a phone the cell has a sign, and with the button it needs none.
+    set over [expr {[winfo manager $cell.over] ne ""}]
+    if {$foot} { if {$over} { grid remove $cell.icon } else { grid $cell.icon } }
+    grid configure $cell.value -padx [expr {!$foot || $over ? {12 6} : {0 8}}]
+    set room [expr {[winfo width $cell] - ($foot && !$over ? 30 + [winfo reqwidth $cell.icon] : 14) - 50 * $over}]
+    set small 0
     # Not on the screen yet: it comes again with its size.
     # The sizes of theme.css
     set size [expr {$foot ? 14 : "low" in [ztk::class $w] ? 17 : 20}]
-    if {$room > 20 && [font measure [letters $size bold] $name] > $room - 4} {
-        if {!$foot} { app::class $w add small }
+    if {$room > 20 && [font measure [letters $size bold] $name] > $room - 8} {
+        set small [expr {!$foot}]
         set font [letters [expr {$foot ? 14 : 15}] bold]
         set whole $name
-        while {[string length $name] > 2 && [font measure $font $name] > $room - 4} { set whole [string range $whole 0 end-1]; set name "[string trimright $whole]…" }
+        while {[string length $name] > 2 && [font measure $font $name] > $room - 8} { set whole [string range $whole 0 end-1]; set name "[string trimright $whole]…" }
         # Two letters say nothing, and in the line the sign is enough.
-        if {$foot && [string length $name] < 6} { set name "" }
+        if {$foot && [string length $name] < 6 && !$over} { set name "" }
     }
     if {[$w cget -text] ne $name} { $w configure -text $name }
+    if {$small != ("small" in [ztk::class $w])} { app::class $w [expr {$small ? "add" : "remove"}] small }
+    # The button stands beside the name.
+    if {$over} { place $cell.over -width 44 -height [expr {min(44, [winfo height $cell])}] -x [expr {max(0, min([winfo width $cell] - 46, [font measure [letters [expr {$small ? 15 : $size}] bold] $name] + 20))}] }
 }
 
 # The whole cell is one button. While a person changes the bar, it has another name.
@@ -231,6 +279,7 @@ proc choose::Again {} {
     set has [maps]
     if {$has != $had} { set had $has; screen::layout }
     if {[winfo exists $cell.value]} {
+        Over
         Fit
         Role
     }
@@ -243,7 +292,7 @@ proc choose::Again {} {
 proc choose::shown {} { expr {$::goto::kind eq "chart" && [winfo exists .goto]} }
 
 proc choose::show {} {
-    if {[shown]} { goto::close; return }
+    if {[shown] || [facts::shown]} { goto::close; return }
     page::close
     goto::close
     set ::goto::kind chart
@@ -264,9 +313,17 @@ proc choose::show {} {
     grid $w.row -row 1 -column 0 -columnspan 3 -sticky ew
     grid columnconfigure $w 0 -weight 1
     bind $w <Destroy> {if {"%W" eq ".goto"} online::Rest}
+    facts::Forget
     Fill
+    if {$::choose::here eq ""} Ask
     screen::layout
     focus $w.close
+}
+# With very large text on a small screen the tiles keep their words and lose their pictures.
+# Where that is not enough (2), the line of the chart has only its number: the rest is behind it.
+proc choose::Low {step} {
+    foreach t [winfo children .goto.row] { $t configure -compound [expr {$step ? "none" : "top"}] }
+    if {[winfo exists .goto.chart]} { .goto.chart configure -text [facts::Words [expr {$step < 2}]] }
 }
 proc choose::Open {} { goto::close; page::open Shown }
 
@@ -297,6 +354,8 @@ proc choose::Fill {} {
         ztk::accessible $w.row.add -name "Add a chart"
         flex $w.row.add
     }
+    # The own chart leads to the facts of the one in the middle.
+    facts::about [expr {[dict get [Now] group] eq "own" ? $::choose::here : ""}]
     # A person who looks at a scan can lay their own chart on it.
     set scan [expr {[dict get [Now] group] eq "scan"}]
     if {!$scan} { destroy $w.top $w.says } elseif {![winfo exists $w.top]} {
