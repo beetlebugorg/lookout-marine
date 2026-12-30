@@ -85,6 +85,8 @@ proc screen::open {} {
     # The field that the page scrolled to, and the height for it
     variable seen {}
     hud::work .bar.work
+    # It lies on the edge of the bar and has no press of its own.
+    bind .bar.work <ButtonRelease-1> {screen::Edge [expr {%X - [winfo rootx .chart]}] [expr {%Y - [winfo rooty .chart]}] touch}
     set ::chart::seen 0
     hud::strip .bar.strip
     frame .bar.numbers
@@ -232,7 +234,11 @@ proc screen::Edge {x y kind} {
     if {$y >= $low - 8 && $kind eq "touch" && [winfo manager .bar.line] ne "" && [hud::Said] eq ""} {
         foreach id [hud::uppers] {
             set from [expr {[winfo rootx .bar.$id] - [winfo rootx .chart]}]
-            if {$x >= $from && $x < $from + [winfo width .bar.$id]} { hud::upper $id Pressed; return 1 }
+            if {$x >= $from && $x < $from + [winfo width .bar.$id]} {
+                # The button in the cell of the chart has the edge above it.
+                if {$id ne "chart" || ![choose::Above [expr {$x + [winfo rootx .chart]}]]} { hud::upper $id Pressed }
+                return 1
+            }
         }
     }
     set left [expr {[winfo rootx .scale] - [winfo rootx .chart]}]
@@ -844,7 +850,8 @@ proc screen::Bar {width h} {
         pack .bar.strip.right -after .follow -side right -fill y
         # Two of them share the line, with a rule between them.
         pack propagate .bar.line 0
-        .bar.line configure -height 36
+        # The button for a raster map needs the room of a finger, also with a warning above it.
+        .bar.line configure -height [expr {"chart" in $upper && ([choose::maps] || [hud::pictures] ne "") ? 44 : 36}]
         foreach id $upper {
             hud::upper $id form 1
             if {$id ne [lindex $upper 0]} { pack .bar.line.mid -side left -fill y }

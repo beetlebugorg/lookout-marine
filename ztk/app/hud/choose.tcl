@@ -157,6 +157,14 @@ proc choose::Lit {on} {
     variable cell
     foreach w [list $cell {*}[winfo children $cell]] { app::class $w [expr {$on ? "add" : "remove"}] chosen }
 }
+# Presses the button at X of the screen, and says if there is one.
+proc choose::Above {x} {
+    variable cell
+    set b $cell.over
+    if {[winfo manager $b] eq "" || $x < [winfo rootx $b] || $x >= [winfo rootx $b] + [winfo width $b]} { return 0 }
+    $b invoke
+    return 1
+}
 proc choose::Pressed {} { if {[change::free]} show }
 # A finger that slides away from it and lifts there wants something else.
 bind HudChart <ButtonRelease-1> { if {%x >= 0 && %y >= 0 && %x < [winfo width %W] && %y < [winfo height %W]} choose::Pressed }
