@@ -412,6 +412,22 @@ jobs:
           name: release-windows
           path: release/
 
+  # For one trial run, and out again before the landing: the subject that
+  # GitHub gives this repository in its pass for Azure.
+  oidc-subject:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - name: Print the subject of the pass, and no other part of it
+        run: |
+          curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" |
+            python3 -c 'import sys, json, base64
+          p = json.load(sys.stdin)["value"].split(".")[1]
+          print("sub:", json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))["sub"])'
+
   publish:
     name: Release
     # A skipped job, as windows-trial for a tag, skips each job after it
