@@ -55,7 +55,7 @@ test online.select-2 {the settings that do nothing now say so} -body {
         foreach page {Display Depths Text} {
             screen_on computer {*}$more
             page::open Settings
-            drive::click $page
+            drive::click $page -in .page.side
             lappend out [drive::sees "These settings do not change online charts."]
         }
     }
