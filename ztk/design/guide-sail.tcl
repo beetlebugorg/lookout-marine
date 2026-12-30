@@ -4,6 +4,12 @@ go 38.9690 -76.4590 12000
 screen::scheme night
 take night
 screen::scheme day
+# The picture of a shared link: 2 to 1, as GitHub and the apps of messages show
+# it, at 1:20,000. docs/pictures.sh makes share.jpg of 1280 x 640 from it.
+size share
+go 38.9690 -76.4590 20000
+take share
+size desktop
 foreach {name page} {
     settings-display Display settings-text Text settings-charts Charts settings-boat-data "Boat data"
     settings-ships Ships settings-alarms Alarms settings-advanced Advanced

@@ -120,6 +120,14 @@ convert_() {
   "$im" "$cv_png" -resize '1500x1500>' -strip -background white -flatten -define jpeg:extent=195kb "$cv_dir/$cv_name.jpg"
 }
 
+# share_ PNG DIR: share.jpg, the picture of a shared link, in the size that
+# GitHub wants, 1280 x 640. A JPEG only, as each app reads it.
+share_() {
+  im=magick; command -v magick > /dev/null || im=convert
+  command -v "$im" > /dev/null || die "no ImageMagick: install it (apt install imagemagick)"
+  "$im" "$1" -resize '1280x640!' -strip -background white -flatten -define jpeg:extent=195kb "$2/share.jpg"
+}
+
 # svg_ SVG DIR: the SVG into DIR, with a JPEG in place of the one PNG inside.
 # Base64 makes a file a third larger, so the JPEG has 140 KB at most.
 svg_() {
@@ -146,6 +154,7 @@ pack() {
   for f in "$in"/*; do
     [ -f "$f" ] || continue
     case $f in
+      */share.png) share_ "$f" "$t/set";;
       *.png) convert_ "$f" "$t/set";;
       *.svg) svg_ "$f" "$t/set";;
       *.webp|*.jpg) cp "$f" "$t/set/";;
