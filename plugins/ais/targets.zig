@@ -79,6 +79,10 @@ pub fn vessel(
     const cpa_m: ?f64 = if (s) |x| x.cpa_m else null;
     const tcpa_s: ?f64 = if (s) |x| x.tcpa_s else null;
 
+    // The danger zone is about ships. A beacon calls for help near and far, and in a test
+    // it calls for none.
+    const alarm = if (distress.kind(t.mmsi) != null) !(t.under_test orelse false) else in_gate;
+
     Targets.upsert(.{
         .id = id,
         // The one ruling the shell may not overturn: an alarmed target holds
@@ -93,7 +97,7 @@ pub fn vessel(
         .cpa = cpa_m,
         .tcpa = tcpa_s,
         .pass = if (passes(t.mmsi)) pass.word() else null,
-        .state = @as(?[]const u8, if (in_gate or (distress.kind(t.mmsi) != null and !(t.under_test orelse false))) "alarm" else if (old) "old" else null),
+        .state = @as(?[]const u8, if (alarm) "alarm" else if (old) "old" else null),
         .heard = heard(t, old),
         .lat = at.lat,
         .lon = at.lon,
