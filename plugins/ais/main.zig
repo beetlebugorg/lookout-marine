@@ -441,7 +441,8 @@ pub fn draw(c: *lk.Chart) void {
             drawAid(c, t, at);
         } else {
             drawVessel(c, t, at, g, set);
-            if (g.in_gate) danger += 1;
+            // The line is about ships. A beacon has an alarm of its own, or is in a test.
+            if (g.in_gate and distress.kind(t.mmsi) == null) danger += 1;
         }
         drawn += 1;
     }

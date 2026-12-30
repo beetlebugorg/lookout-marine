@@ -1160,6 +1160,12 @@ test "the list has the time since the last report of a silent target, and the al
         broker.sleepMs(50);
     }
     try must(try Row.has(&rig, 974899001, null, false), "a test is no alarm");
+    const p = rig.h.find(ais_id) orelse return error.PluginNotLoaded;
+    try waitFor(p, struct {
+        fn ready(x: *broker.Plugin) bool {
+            return std.mem.indexOf(u8, x.status(), " targets, 0 in CPA alarm") != null;
+        }
+    }.ready);
 }
 
 test "a beacon calls with no place, a test is silent, and the place comes later" {
