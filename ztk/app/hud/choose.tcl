@@ -248,7 +248,7 @@ proc choose::Fit {} {
     set small 0
     # Not on the screen yet: it comes again with its size.
     # The sizes of theme.css
-    set size [expr {$foot ? 14 : "low" in [ztk::class $w] ? 17 : 20}]
+    set size [expr {$foot ? 14 : "low" in [ztk::class $w] ? 16 : 17}]
     if {$room > 20 && [font measure [letters $size bold] $name] > $room - 8} {
         set small [expr {!$foot}]
         set font [letters [expr {$foot ? 14 : 15}] bold]

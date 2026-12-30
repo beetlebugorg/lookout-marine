@@ -58,7 +58,7 @@ Label.big.large { font-size: 31px; }
 Label.big.slim, Label.big.low { font-size: 28px; }
 Label.big.large.slim { font-size: 25px; }
 /* Beside the position in a wide window: as high as its two lines */
-Label.big.tall { font-size: 41px; }
+Label.big.tall { font-size: 36px; }
 Label.big.tall.low { font-size: 33px; }
 /* The line at the foot of the bar (app/hud/strip.tcl) */
 Label.thin, Button.thin { font-size: 12px; font-weight: 500; color: var(--soft); }
@@ -113,13 +113,13 @@ Button.end { font-size: 12px; font-weight: 600; border: 0; border-radius: 0; min
 Button.foot { min-width: 44px; min-height: 44px; border: 0; padding: 0; }
 /* The position in the bar: a table of two lines (app/hud/fix.tcl) */
 Frame.fix { background: transparent; border: 0; }
-Label.place { font-size: 20px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
+Label.place { font-size: 17px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
 Label.place:focus-visible { outline-color: var(--go); }
 /* One small line at the foot of the bar */
 Label.place.foot { font-size: 14px; font-weight: 600; }
 Label.place.foot.slim { font-size: 13px; }
 Label.place.foot.tight { font-size: 12px; }
-Label.place.low { font-size: 17px; }
+Label.place.low { font-size: 16px; }
 Label.place.small { font-size: 15px; }
 Label.place.lost { color: var(--warn); }
 Label.place.none { color: var(--go); }

@@ -815,7 +815,7 @@ proc screen::Bar {width h} {
     foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.fix.high .bar.ships.text .bar.chart.value] {
         foreach {class on} [list large [expr {!$one}] low $low slim $slim tall $tall] { app::class $w [expr {$on ? "add" : "remove"}] $class }
     }
-    set y [expr {$low ? 5 : $h < 600 ? 7 : $one ? 13 : 8}]
+    set y [expr {$low ? 5 : $h < 600 || $one ? 6 : 8}]
     # The cells begin at column 1 beside the position, or at column 0 above it. Between
     # two of them stands a rule.
     # The button of the settings and its rule are the columns 0 and 1.
