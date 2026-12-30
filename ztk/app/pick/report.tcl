@@ -9,7 +9,7 @@
 #   pick::shown          1 while the report is there
 #
 # A vessel or another symbol of a plugin comes before the objects of the chart.
-# "Data of the chart" opens a fold with each attribute as the chart file has it. The
+# "Chart data" opens a fold with each attribute as the chart file has it. The
 # up and down arrows go through the objects.
 # Its card stays with it: it has the newest values, and goes with the vessel.
 # What opens comes out of the thing that a person touched. The report of the line
@@ -46,6 +46,8 @@ namespace eval pick {
     variable said ""
     variable next ""
     variable missed 0
+    # 1 when the report can lack a thing, as the charts of its place still opened
+    variable early 0
     # The words of a sailor for the short ones of a plugin
     variable words {
         SOG {Speed "%s"} COG {Course "%s"} HDG {Heading "%s"} Age {"Last report" "%s ago"}
@@ -60,6 +62,7 @@ proc pick::ask {x y {only ""}} {
     variable touched
     variable coming
     variable line $coming
+    variable early [chart::Waits]
     incr turn
     set touched [list $x $y]
     ::lookout::pick symbol $x $y -command [list pick::Symbol $turn $x $y $only]
@@ -71,6 +74,8 @@ proc pick::these {list lon lat x y} {
     variable touched [list $x $y]
     variable coming
     variable line $coming
+    # The answer is a moment old, and a chart can have come meanwhile.
+    variable early [expr {$::chart::rounds ne ""}]
     incr turn
     Show $list $lon $lat
 }
@@ -111,6 +116,7 @@ proc pick::Live {value} {
     variable symbol
     variable said
     variable missed 0
+    variable early 0
     set said $value
     Show [list [Thing $value]] [dict get $value lon] [dict get $value lat]
     set symbol [dict get $value id]
@@ -276,11 +282,12 @@ proc pick::Objects {mine at status value args} {
     variable turn
     if {$mine != $turn} return
     if {$status ne "ok"} { set value [list [dict create title "The report did not open" subtitle $value]] }
-    if {$value eq ""} { set value [list [dict create title "Nothing here" subtitle "The chart says nothing about this place."]] }
+    if {$value eq ""} { set value [list [dict create title "Nothing here" subtitle "The chart has no information here."]] }
     Show $value {*}$at
 }
 
 proc pick::Show {list lon lat} {
+    menu::close
     variable card
     variable things [lmap thing $list { Plain $thing }]
     variable index 0
@@ -294,6 +301,37 @@ proc pick::Show {list lon lat} {
     if {[page::shown] && [screen::beside] eq ""} page::close
     ::lookout::chart pin report $lon $lat
     Fill
+    screen::layout
+    Whole
+}
+
+# The charts of the place are there now, so the report asks once more. What a person
+# reads stays where it is, as long as the chart still has it.
+proc pick::Whole {} {
+    variable early
+    variable turn
+    variable place
+    variable symbol
+    if {!$early || ![shown] || $symbol ne "" || [chart::Waits]} return
+    set early 0
+    ::lookout::pick at {*}$place -command [list pick::More $turn]
+}
+
+proc pick::More {mine status value args} {
+    variable turn
+    variable things
+    variable index
+    variable fold
+    variable card
+    if {$mine != $turn || $status ne "ok" || $value eq ""} return
+    set new [lmap thing $value { Plain $thing }]
+    if {$new eq $things} return
+    set now [lindex $things $index]
+    set things $new
+    # At the first thing a person sees what is the most important now.
+    set at [expr {$index ? max(0, [lsearch -exact $new $now]) : 0}]
+    set index $at
+    if {[lindex $new $at] eq $now} { Count } else { set fold 0; Fill }
     screen::layout
 }
 
@@ -323,7 +361,7 @@ proc pick::Make {} {
     chart::over .mark.ring
     text $card.rows -wrap word -state disabled -highlightthickness 0 -borderwidth 0 -padx 0 -pady 0 -cursor "" -yscrollcommand [list pick::Scrolled $card.bar] -width 10 -height 4
     ztk::class $card.rows add report
-    ztk::accessible $card.rows -name "What the chart says"
+    ztk::accessible $card.rows -name "Chart report"
     scrollbar $card.bar -command [list $card.rows yview]
     # More lines below fade out, so none is cut through its middle.
     frame $card.rows.fade -height 28
@@ -402,7 +440,14 @@ proc pick::Fill {} {
     $t tag configure raw -font [letters 14]
     # An open fold begins at the top, so a person sees its data at once.
     $t yview [expr {$fold ? "data" : "1.0"}]
-    # What a press shows, so a person knows when all of them were there.
+    Count
+}
+
+# What a press shows, so a person knows when all of them were there
+proc pick::Count {} {
+    variable card
+    variable things
+    variable index
     $card.next configure -text "Next: [expr {($index + 1) % [llength $things] + 1}] of [llength $things]"
     Buttons
 }
@@ -594,7 +639,7 @@ proc pick::Text {thing} {
     set out {}
     foreach n [dict get $thing notes] { lappend out note $n }
     foreach r [dict get $thing rows] { lappend out label [dict get $r label] value [dict get $r value] }
-    if {[dict get $thing empty] ne ""} { lappend out note "The chart has no more to say about it." }
+    if {[dict get $thing empty] ne ""} { lappend out note "No more details." }
     if {[dict get $thing footnote] ne ""} { lappend out note [dict get $thing footnote] }
     return $out
 }
@@ -604,7 +649,7 @@ proc pick::Source {t source} {
     variable fold
     variable form
     variable wide
-    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Data of the chart"}] -font [letters 16 bold] -padx 16 -wraplength [expr {max(120, ($form ? 520 - 168 : $wide) - 80)}] -command pick::Fold
+    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Chart data"}] -font [letters 16 bold] -padx 16 -wraplength [expr {max(120, ($form ? 520 - 168 : $wide) - 80)}] -command pick::Fold
     ztk::class $t.fold add press
     $t insert end \n
     $t window create end -window $t.fold -pady 10
@@ -647,7 +692,7 @@ proc pick::Copy {} {
     lappend lines [::lookout::format position {*}$place]
     foreach n [dict get $thing notes] { lappend lines $n }
     foreach r [dict get $thing rows] { lappend lines "[dict get $r label]: [dict get $r value]" }
-    if {[dict get $thing empty] ne ""} { lappend lines "The chart has no more to say about it." }
+    if {[dict get $thing empty] ne ""} { lappend lines "No more details." }
     # A sailor who sends this on says from which chart it is.
     if {[dict get $thing footnote] ne ""} { lappend lines [string map [list \u00a0 " "] [dict get $thing footnote]] }
     # The words of the chart itself, for a person who reports a fault of it.

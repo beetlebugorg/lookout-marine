@@ -22,6 +22,7 @@ proc here::Link {} { variable at; lassign $at - lon lat; format geo:%.6f,%.6f $l
 proc here::Web {} { variable at; lassign $at - lon lat; format https://maps.google.com/?q=%.6f,%.6f $lat $lon }
 
 proc here::show {} {
+    menu::close
     variable at
     if {[shown]} { goto::close; return }
     set text [hud::written]
@@ -54,8 +55,8 @@ proc here::show {} {
         set all [expr {$each * ($size + 8)}]
         canvas $w.code -width $all -height $all -highlightthickness 0 -borderwidth 0 -background white
         qr::draw $w.code 0 0 $each [Link] black white
-        ztk::accessible $w.code -role image -name "A code with this position for the camera of a phone"
-        label $w.how -text "The camera of another phone reads this and opens its map here." -justify left
+        ztk::accessible $w.code -role image -name "Code to open this place on a phone"
+        label $w.how -text "Scan it with a phone to open this place in its map." -justify left
         ztk::class $w.how add sub
         grid $w.code -row 3 -column 0 -columnspan 2 -sticky w -padx 8
         grid $w.how -row 4 -column 0 -columnspan 2 -sticky w -padx 20 -pady {8 2}

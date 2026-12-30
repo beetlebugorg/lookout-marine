@@ -15,7 +15,7 @@ the chart at once, and Lookout keeps it. There is no button to save.
 
 **Colors.** Day, dusk, or night. At night the bar and the pages are dark too.
 
-**How much the chart shows.**
+**Detail.**
 
 - **Base** is the least that a chart may show. It is not enough to find your way:
   many marks and dangers are not on it.
@@ -26,20 +26,20 @@ the chart at once, and Lookout keeps it. There is no button to save.
 
 Depth numbers show with each of the three, unless you change that on the page **Depths**.
 
-**Small things from far away.** The chart hides an object until you are close
+**Small details when zoomed out.** The chart hides an object until you are close
 enough to use it, so that the picture stays clear. With this switch on, each one
 shows at each zoom. The chart can get very full.
 
 **Simple symbols.** Shapes that are easy to see from far away, in place of those
 of a paper chart.
 
-**Full lines of the lights.** Draws each sector of a light to the end of its
+**Long light sectors.** Draws each sector of a light to the end of its
 range.
 
-**Symbols on boundaries.** Draws the edge of an area with symbols, and not only as
+**Symbols along boundaries.** Draws the edge of an area with symbols, and not only as
 a line.
 
-**All symbols and text.** A size from 100 % to 200 %. Raise it for a screen that
+**Symbols and text.** A size from 100 % to 200 %. Raise it for a screen that
 you read from two steps away.
 
 **Laylines.** The two angles of your boat to the wind. See
@@ -91,7 +91,8 @@ lets you choose it.
 
 ![The page Charts](../img/settings-charts.webp)
 
-- **Shown now.** The chart of your own files, or an online chart.
+- **Shown now.** The chart of your own files, or an online chart. The parts of an online
+  chart that you have seen stay on this device, and show without the internet too.
 - **Your charts.** Each set has a switch. Off takes it from the chart and deletes
   nothing. Press the row to see what is in the set, or to remove it.
 - **Charts from NOAA.** Free charts for the waters of the United States.
@@ -131,7 +132,7 @@ already.
 
 **Quality of the survey.** Shows which surveys are old or have gaps.
 
-**Signs for more information** and **Edges of the data** show the notes of the
+**Information signs** and **Edges of the data** show the notes of the
 chart, and where a survey or a buoyage system ends.
 
 **Seasonal objects.** Shows them only on the days when they are there, such as a

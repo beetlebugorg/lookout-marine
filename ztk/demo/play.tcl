@@ -50,6 +50,13 @@ namespace eval demo {
     variable pointer {}
     # The settings of the person
     variable mine {}
+    # So long the charts of the first view may take, in milliseconds. A small computer
+    # that was off needs a minute for the charts of a whole country.
+    variable patience 180000
+    # 1 when they were there
+    variable ready 0
+    # What the chart has in the middle of the first view, or "" with no answer yet
+    variable found ""
 }
 
 proc demo::Read {file} {
@@ -142,7 +149,7 @@ proc demo::Sign {} {
         dict set taken $w [list $x $y [expr {$x + [winfo width $w]}] [expr {$y + [winfo height $w]}]]
     }
     set places {}
-    set card [expr {[dict exists $taken .scale] ? ".scale" : ".bar"}]
+    set card .bar
     if {[dict exists $taken .compass]} {
         lassign [dict get $taken .compass] x0 y0 x1 y1
         lappend places [list [expr {$x1 - $wide}] [expr {$y1 + 8}]]
@@ -151,7 +158,9 @@ proc demo::Sign {} {
         lassign [dict get $taken $card] x0 y0 x1 y1
         # The card at rest can be at the top, and then the sign is beside its scale.
         set above [expr {$y0 - $high - 8 < 4 ? [list [expr {$x1 + 8}] [expr {($y0 + $y1 - $high) / 2}]] : [list $x0 [expr {$y0 - $high - 8}]]}]
-        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above {*}$places] : [list {*}$places $above]}]
+        # The scale stands above the left end of the card, so the sign has the right end too.
+        set right [list [expr {$x1 - $wide}] [expr {$y0 - $high - 8}]]
+        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above $right {*}$places] : [list {*}$places $above]}]
     }
     lappend places [list [expr {($all - $wide) / 2}] 10] [list 12 12]
     foreach at $places {
@@ -279,6 +288,49 @@ proc demo::do-start {lat lon zoom} {
     Cover 0
 }
 
+# Waits for the charts of the first `start`, before a boat sails and before a finger comes.
+# The app can stand for a minute before its charts open. The world that it draws until then
+# looks whole too, so only a chart that has something in the middle of the view counts.
+proc demo::Ready {} {
+    variable steps
+    variable line
+    variable patience
+    variable ready
+    variable found
+    set at [lsearch -exact -index 2 $steps start]
+    if {$at < 0} { set ready 1; return }
+    lassign [lindex $steps $at] line - - lat lon zoom
+    set from [Now]
+    set told 0
+    set same 0
+    set was ""
+    while 1 {
+        if {[Now] - $from > $patience} { error "no chart came to $lat $lon in [expr {round($patience / 1000.0)}] seconds" }
+        if {!$told && [Now] - $from > 8000} { set told 1; Cover 1 "The demo waits for its charts" }
+        Later 100
+        if {[::lookout::chart state] ne "open"} { set same 0; continue }
+        # The app moves its first view for some seconds, and each new part of the charts can
+        # do it again. So the view has to stay for two seconds.
+        lassign [Away $lat $lon] x y
+        set is [::lookout::chart view]
+        if {hypot($x, $y) > 2 || abs([lindex $is 2] - $zoom) > .01} {
+            if {$is eq $was} { ::lookout::chart follow 0; ::lookout::chart go $lon $lat -zoom $zoom -rotation 0 -ease 0 }
+            set was $is
+            set same 0
+            continue
+        }
+        set was $is
+        if {[chart::Waits] || [::lookout::chart building]} { set same 0; continue }
+        if {$same % 5 == 0} { set found ""; ::lookout::pick at $lon $lat -command demo::Found }
+        if {$found eq "0"} { set same 0; continue }
+        if {[incr same] > 20 && $found eq "1"} break
+    }
+    set ready 1
+    # `Run` takes an answer for a fault.
+    return
+}
+proc demo::Found {status value args} { variable found [expr {$status eq "ok" && [llength $value] > 0}] }
+
 # Only the chart is there: the first window of the app, a page, and a report close.
 proc demo::Clear {} {
     if {[winfo exists .start]} { start::close }
@@ -343,6 +395,11 @@ proc demo::Still {} {
     }
 }
 
+# The part of the screen at a point of the window
+proc demo::Over {x y} {
+    winfo containing [expr {[winfo rootx .] + round($x)}] [expr {[winfo rooty .] + round($y)}]
+}
+
 # The place comes to the middle of the chart, or to BESIDE the middle.
 proc demo::do-move {lat lon seconds {beside {0 0}}} {
     lassign $beside bx by
@@ -373,6 +430,8 @@ proc demo::do-move {lat lon seconds {beside {0 0}}} {
         set dy [expr {$dy * $k}]
         set x0 [expr {$x + $dx / 2}]
         set y0 [expr {$y + $dy / 2}]
+        # On a small screen the scale or a button can lie there: higher up is chart.
+        while {$y0 > 60 && [Over $x0 $y0] ne ".chart"} { set y0 [expr {$y0 - 12}] }
         # A finger goes a little beside the straight line.
         set bow [expr {hypot($dx, $dy) * .04}]
         set at { [expr {$x0 - $dx * $t + $side * $dy}] [expr {$y0 - $dy * $t - $side * $dx}] }
@@ -476,34 +535,12 @@ proc demo::do-tap {args} {
     Press {*}[Middle [Seen $name]]
 }
 
-# A line of the menu that the button in the bar opens
+# A button of the menu that the button in the bar opens
 proc demo::Entry {name} {
-    set button [Control Menu]
-    if {[tk windowingsystem] eq "aqua"} {
-        # The menu is one of the system there, and no part of this window. So the
-        # line does its work with no finger on it.
-        set m $button.m
-        destroy $m
-        menu::new $m
-        menu::fill $m
-        Wait 400
-        $m invoke [Line $m $name]
-        destroy $m
-        Wait 400
-        return
-    }
-    Press {*}[Middle $button]
-    set m $button.m
-    Open $m "no menu above the bar"
+    Press {*}[Middle [Control Menu]]
+    Open .menucard "no menu above the bar"
     Wait 700
-    set n [Line $m $name]
-    lassign [Middle $m] x
-    set top [$m yposition $n]
-    set end [expr {$n == [$m index end] ? [winfo height $m] : [$m yposition [expr {$n + 1}]]}]
-    Press $x [expr {[winfo rooty $m] - [winfo rooty .] + ($top + $end) / 2}]
-}
-proc demo::Line {m name} {
-    for {set i 0} {$i <= [$m index end]} {incr i} { if {[$m type $i] ne "separator" && [$m entrycget $i -label] eq $name} { return $i } }
+    foreach w [winfo children .menucard] { if {[winfo class $w] eq "Button" && [$w cget -text] eq $name} { Press {*}[Middle $w]; return } }
     error "the menu has no \"$name\" now"
 }
 # Waits until the menu M is there.
@@ -516,18 +553,28 @@ proc demo::Open {m why} {
 }
 
 proc demo::Aim {lat lon} {
-    # A place that is off the screen comes nearer first.
+    # A place that is off the screen, or under the scale or a button, comes nearer first.
     lassign [Away $lat $lon] dx dy
-    if {abs($dx) > .4 * [winfo width .chart] || abs($dy) > .27 * [winfo height .chart]} { do-move $lat $lon 1.4 }
+    lassign [Hand] x y
+    if {abs($dx) > .4 * [winfo width .chart] || abs($dy) > .27 * [winfo height .chart] || [Over [expr {$x + $dx}] [expr {$y + $dy}]] ne ".chart"} { do-move $lat $lon 1.4 }
     for {set i 0} {$i < 4} {incr i} {
         Still
         lassign [Away $lat $lon] dx dy
-        # On the cross itself a tap opens the report, and that is what comes next.
+        # On the cross itself a tap opens the report, and that is what comes next. The
+        # cross stands above the middle, as the bar is over the chart. A place that is
+        # only near it can have another name in the line: a short drag brings it there.
+        lassign [hud::Middle] cx cy
         set px [expr {[winfo width .chart] / 2.0 + $dx}]
         set py [expr {[winfo height .chart] / 2.0 + $dy}]
-        if {[aim::on $px $py] && $::hud::shown} break
-        # A tap brings the place under the cross.
-        Press $px $py
+        if {[aim::on $px $py] && $::hud::shown} {
+            if {hypot($px - $cx, $py - $cy) < 12} break
+            do-move $lat $lon .5 [list [expr {$cx - [winfo width .chart] / 2.0}] [expr {$cy - [winfo height .chart] / 2.0}]]
+            continue
+        }
+        # A tap brings the place under the cross. The finger counts from the window,
+        # and the chart can begin below a title bar.
+        lassign [Hand] x y
+        Press [expr {$x + $dx}] [expr {$y + $dy}]
     }
     if {$i == 4} { error "the place $lat $lon did not come under the cross" }
     # A person reads the line at the top, and wants more.
@@ -776,23 +823,17 @@ proc demo::play {} {
     variable again
     variable down
     variable round 0
-    # The first view of a chart moves for some seconds.
-    set was ""
-    set same 0
-    while {$same < 20} {
-        Later 100
-        set is [::lookout::chart view]
-        set same [expr {[::lookout::chart state] eq "open" && $is eq $was ? $same + 1 : 0}]
-        set was $is
-    }
+    variable ready 0
     variable mine [::lookout::mariner get]
     while 1 {
         set fault ""
         set rested 0
-        foreach step $steps {
+        variable line
+        if {!$ready && [catch Ready fault]} {
+            puts stderr "demo, line $line: $fault"
+        } else { foreach step $steps {
             # What was open before the rest is closed, so it begins again.
             if {[set rested [Rested]]} break
-            variable line
             set args [lassign $step line only word]
             if {$only ne "" && ![Is $only]} continue
             if {[catch { do-$word {*}$args } fault]} {
@@ -800,7 +841,7 @@ proc demo::play {} {
                 break
             }
             set fault ""
-        }
+        } }
         # A demo that stands still tells nobody why.
         if {$fault ne ""} {
             foreach id [dict keys $down] { Touch up $id {*}[dict get $down $id] }
@@ -888,6 +929,7 @@ ztk::style add {
     Frame.democover Label { background: transparent; color: white; font-size: 24px; font-weight: 600; }
     Frame.democover Label.away { color: transparent; }
     Label.demomark { background: rgba(40, 50, 60, 0.70); color: white; font-size: 13px; font-weight: 600; border-radius: 9px; padding: 2px 10px; }
+    :root.night Label.demomark { color: var(--soft); }
 }
 foreach e {<<TouchBegan>> <Key> <MouseWheel>} { bind all $e +demo::Real }
 bind all <Button> {+demo::Real %b}

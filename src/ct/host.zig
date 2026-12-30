@@ -33,6 +33,7 @@ const ctiles = @import("tiles.zig");
 const csigns = @import("signs.zig");
 const cprovided = @import("provided.zig");
 const cbasemap = @import("../basemap.zig");
+const undrawn = @import("../undrawn.zig");
 const Lock = @import("../lock.zig").Lock;
 const RwLock = @import("../lock.zig").RwLock;
 const clock = @import("../clock.zig");
@@ -65,7 +66,7 @@ pub const Options = struct {
     native_kind: NativeKind = .none,
 };
 
-pub const Error = error{ SurfaceFailed, StyleFailed, SourceFailed, OutOfMemory };
+pub const Error = error{ SurfaceFailed, StyleFailed, SourceFailed, TooManySources, OutOfMemory };
 
 /// One raster underlay set: the style source name and the provider that
 /// answers its tiles (ct/raster.zig).
@@ -136,6 +137,9 @@ pub const Host = struct {
     /// is acquired while it is held.
     gpu_mu: Lock = .{},
     bound: Bound = .none,
+    /// The tiles of the charts in the scene `scene_seen` of the map.
+    scene_tiles: std.ArrayList(struct { key: ct.cache.Key, answered: bool = false }) = .empty,
+    scene_seen: u64 = 0,
 
     style: cstyle.Style = .{},
     sprite: ?ct.sprite.Sprite = null,
@@ -188,7 +192,6 @@ pub const Host = struct {
     }
 
     pub fn deinit(self: *Host) void {
-        self.tiles.deinit();
         // Before the device goes: joins any build whose worker is staging
         // GPU buffers on it, and frees the staged scene.
         self.m.setStagingGpu(null);
@@ -205,6 +208,10 @@ pub const Host = struct {
         self.provided.deinit();
         // The charts close only after this: the thread of the signs still reads `tiles`.
         self.signs.deinit();
+        // Last of the three: the workers of the map and the thread of the signs both
+        // use it until they stop.
+        self.tiles.deinit();
+        self.scene_tiles.deinit(self.alloc);
         self.style.deinit();
         if (self.sprite) |*s| s.deinit();
         if (self.glyph_atlas) |*a| a.deinit();
@@ -322,6 +329,9 @@ pub const Host = struct {
         var built = cstyle.build(inputs) catch return Error.StyleFailed;
         errdefer built.deinit();
         self.m.setStyleJson(built.json) catch return Error.StyleFailed;
+        // This style was made for the older rules of names and signs, and the
+        // chart keeps its look. An online chart follows the standard.
+        self.m.assets.old_layout = true;
         self.dropProvidedSources();
         self.style.deinit();
         self.style = built;
@@ -346,6 +356,7 @@ pub const Host = struct {
     /// borrowed for the call.
     pub fn setStyleJson(self: *Host, json: []const u8) Error!void {
         self.m.setStyleJson(json) catch return Error.StyleFailed;
+        self.m.assets.old_layout = false;
         self.style.deinit();
         self.reportDiagnostics();
         self.dropProvidedSources();
@@ -369,7 +380,7 @@ pub const Host = struct {
             // A source of the engine's own style can have this name too.
             self.m.unbindSource(name);
             s.bound = true;
-            _ = self.m.bindProvider(name, &s.provider) catch return Error.SourceFailed;
+            _ = self.m.bindProvider(name, &s.provider) catch |e| return if (e == error.TooManySources) Error.TooManySources else Error.SourceFailed;
         }
     }
 
@@ -469,6 +480,9 @@ pub const Host = struct {
         // The source has to declare where its data stops, or the map asks
         // for tiles that can only ever be answered "no tile there".
         self.tiles.provider.maxzoom = meta.max_zoom;
+        // A chart begins at its own scale, so a tile has other charts at another step.
+        self.tiles.provider.variant = ctiles.Tiles.variant;
+        self.tiles.provider.variant_ctx = &self.tiles;
         // Not bindProvider: it takes the format of the tiles from the style
         // of now, and the style of a file names another one.
         _ = self.m.refreshSource(cstyle.source_name, self.tiles.provider.source()) catch
@@ -476,6 +490,15 @@ pub const Host = struct {
         self.bound = .compositor;
         self.tiles.start();
         self.signs.again();
+    }
+
+    /// Ask for each tile again, as charttable keeps the answer of a tile that failed. The
+    /// picture stays until the new tiles are here.
+    pub fn askAgain(self: *Host) void {
+        if (self.bound != .compositor) return;
+        self.tiles.forget();
+        _ = self.m.refreshSource(cstyle.source_name, self.tiles.provider.source()) catch return;
+        self.tiles.start();
     }
 
     /// Show or hide every chart layer at once, leaving the tiles and the style
@@ -510,33 +533,37 @@ pub const Host = struct {
     /// One sheet of a sprite: its index and its PNG, both borrowed.
     pub const Sheet = struct { json: []const u8, png: []const u8 };
 
+    pub const Loaded = struct { sprite: ct.sprite.Sprite, whole: bool };
+
     /// The sprite of tile57's style. The area patterns have a sheet of their
     /// own, and the style names them "pat:ID". An area whose pattern is not
     /// here draws none, so a missing sheet is printed. It never takes the
     /// symbols away: a chart without buoys is worse than one without patterns.
-    fn loadSprite(alloc: std.mem.Allocator, symbols: Sheet, patterns: ?Sheet) !ct.sprite.Sprite {
+    /// `whole` is false then, and such a sprite never goes into a file.
+    pub fn loadSprite(alloc: std.mem.Allocator, symbols: Sheet, patterns: ?Sheet) !Loaded {
         var s = try ct.sprite.Sprite.load(alloc, symbols.json, symbols.png);
         errdefer s.deinit();
-        if (patterns) |p| {
-            s.addSheet("pat", p.json, p.png) catch |e| std.debug.print("pattern sheet: {s}, areas draw no pattern\n", .{@errorName(e)});
-        } else std.debug.print("pattern sheet: none, areas draw no pattern\n", .{});
-        return s;
+        const p = patterns orelse {
+            std.debug.print("pattern sheet: none, areas draw no pattern\n", .{});
+            return .{ .sprite = s, .whole = false };
+        };
+        s.addSheet("pat", p.json, p.png) catch |e| {
+            std.debug.print("pattern sheet: {s}, areas draw no pattern\n", .{@errorName(e)});
+            return .{ .sprite = s, .whole = false };
+        };
+        return .{ .sprite = s, .whole = true };
     }
 
-    /// The style's sprite sheet: tile57's MapLibre sprite index + its PNG.
-    /// charttable decodes the PNG itself, so the host hands over bytes and
-    /// keeps no atlas of its own.
-    pub fn setSprite(self: *Host, symbols: Sheet, patterns: ?Sheet, ratio: f32, scheme: cc.tile57_scheme) bool {
+    /// Draw with this sprite from now on. The host owns it.
+    pub fn setSprite(self: *Host, loaded: ct.sprite.Sprite, ratio: f32, scheme: cc.tile57_scheme) void {
         self.beforeSheets();
         // The sheet's index states the real pixelRatio per cell — tile57 writes
         // the bake scale into it (1 at a 1x bake, 2 at 2x) — so charttable
         // already draws each cell at its authored logical size. Do NOT correct
         // for the density here as well; that halves every symbol on a Retina
         // display.
-        var loaded = loadSprite(self.alloc, symbols, patterns) catch return false;
         if (self.sprite) |*s| s.deinit();
         self.sprite = loaded;
-        errdefer loaded.deinit();
         self.applyAssets();
         self.asset_ratio = ratio;
         self.asset_scheme = scheme;
@@ -546,7 +573,6 @@ pub const Host = struct {
         // Symbol runs answered for the old sheet were rendered in the old
         // palette at the old density.
         self.forgetReported();
-        return true;
     }
 
     /// Take the face the shell found for the scripts the bundled font has no
@@ -579,6 +605,7 @@ pub const Host = struct {
         self.m.setAssets(.{
             .sprite = if (self.sprite) |*s| s else null,
             .glyph_atlas = if (self.glyph_atlas) |*a| a else null,
+            .old_layout = self.m.assets.old_layout,
         });
         self.sheets_after = self.m.scene_generation;
     }
@@ -1030,6 +1057,7 @@ pub const Host = struct {
         // swap instead of a buffer upload.
         self.m.setStagingGpu(if (self.g) |*g| g else null);
         self.tick = self.m.update() catch .{};
+        self.noteScene();
         // Before the missing signs below: they change the sheet for the next
         // scene, and this one needs it as it was.
         const ta = clock.ticksUs();
@@ -1046,12 +1074,52 @@ pub const Host = struct {
         self.prof_serve_us = clock.ticksUs() - t1;
     }
 
+    /// Keep in mind which tiles of the charts a new picture was made for.
+    fn noteScene(self: *Host) void {
+        if (self.scene_seen == self.m.scene_generation) return;
+        self.scene_seen = self.m.scene_generation;
+        self.scene_tiles.clearRetainingCapacity();
+        const source = for (self.m.bound.items) |b| {
+            if (std.mem.eql(u8, b.name, cstyle.source_name)) break b.index;
+        } else return;
+        for (self.m.wanted.items) |k| {
+            const key: ct.cache.Key = @bitCast(k);
+            if (key.source == source) self.scene_tiles.append(self.alloc, .{ .key = key }) catch return;
+        }
+    }
+
+    /// The tiles of the charts that the picture on the screen was made for, and whether it
+    /// has them.
+    pub fn sceneTiles(self: *Host, a: std.mem.Allocator, out: *std.ArrayList(undrawn.Tile)) !void {
+        try out.ensureUnusedCapacity(a, self.scene_tiles.items.len);
+        for (self.scene_tiles.items) |*s| {
+            // The picture has the tile, also when it is the one of another step.
+            if (!s.answered) s.answered = for (self.m.resident.items) |k| {
+                var have: ct.cache.Key = @bitCast(k);
+                have.variant = s.key.variant;
+                if (have == s.key) break true;
+            } else false;
+            // No chart is there. The answer can leave the cache before the picture goes.
+            if (!s.answered) s.answered = self.m.cache.state(s.key) == .empty;
+            const failed = !s.answered and self.m.cache.state(s.key) == .failed;
+            // The map also fails a tile whose bytes it cannot read, so each one counts but
+            // the one that has no bytes.
+            const at = s.key.tileId();
+            const drawn = s.answered or failed and self.tiles.bareAt(at.z, at.x, at.y, at.variant);
+            out.appendAssumeCapacity(.{ .z = at.z, .x = at.x, .y = at.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
+        }
+    }
+
     /// Asks for the signs that the view lacks, once it rests. The answer is the time
     /// in which this wants to be called again, or null.
     pub fn stepSigns(self: *Host, ship: ?[2]f64, mariner: cc.tile57_mariner) ?c_int {
         const st = self.m.style orelse return null;
         if (self.bound != .compositor or !st.sources.contains(csigns.source_name)) return null;
         const v = self.view();
+        // The signs change with the charts: until the tiles of a new step are on the screen,
+        // those of before belong to it.
+        const step = self.tiles.stepAt(v.lat, self.m.cam.zoom);
+        if (self.tileStep()) |on_screen| if (on_screen != step) return csigns.look_ms;
         const s = self.signs.step(&self.tiles, .{
             .lon = v.lon,
             .lat = v.lat,
@@ -1059,6 +1127,7 @@ pub const Host = struct {
             .rotation_deg = v.rotation_deg,
             .w = @intFromFloat(@max(1, self.m.cam.vw)),
             .h = @intFromFloat(@max(1, self.m.cam.vh)),
+            .step = step,
         }, ship, mariner, clock.ticksMs());
         if (s.changed) _ = self.m.refreshSource(csigns.source_name, self.signs.source()) catch {};
         return s.wait_ms;
@@ -1081,9 +1150,10 @@ pub const Host = struct {
         return self.m.buildingScene();
     }
 
-    /// The level of the chart tiles on the screen, for a question to tile57.
-    pub fn tileLevel(self: *const Host) u8 {
-        return self.m.tileLevel();
+    /// The step of the scale of the chart tiles on the screen. For a moment after the
+    /// view passes the scale of a chart it is still the one before.
+    pub fn tileStep(self: *const Host) ?u4 {
+        return self.m.tileVariant(cstyle.source_name);
     }
 
     pub fn pendingTiles(self: *const Host) usize {
@@ -1231,16 +1301,18 @@ test "the sprite has the patterns of the areas" {
         .{ .json = sym.sprite_json[0..sym.sprite_json_len], .png = sym.sprite_png[0..sym.sprite_png_len] },
         .{ .json = pat.pattern_json[0..pat.pattern_json_len], .png = pat.pattern_png[0..pat.pattern_png_len] },
     );
-    defer s.deinit();
+    defer s.sprite.deinit();
+    try std.testing.expect(s.whole);
     // A buoy of the symbols, the shallow water, and the overscale lines.
     for ([_][]const u8{ "BOYLAT13", "pat:DIAMOND1", "pat:OVERSC01" }) |name|
-        try std.testing.expect(s.lookup(name) != null);
+        try std.testing.expect(s.sprite.lookup(name) != null);
 
     // With no patterns, or with a sheet that is broken, the symbols stay.
     for ([_]?Host.Sheet{ null, .{ .json = "{", .png = "" } }) |none| {
         var bare = try Host.loadSprite(std.testing.allocator, .{ .json = sym.sprite_json[0..sym.sprite_json_len], .png = sym.sprite_png[0..sym.sprite_png_len] }, none);
-        defer bare.deinit();
-        try std.testing.expect(bare.lookup("BOYLAT13") != null);
+        defer bare.sprite.deinit();
+        try std.testing.expect(bare.sprite.lookup("BOYLAT13") != null);
+        try std.testing.expect(!bare.whole);
     }
 }
 

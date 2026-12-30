@@ -15,12 +15,12 @@
       "switch": "enabled",
       "services": [{"type": "_signalk-ws._tcp", "values": {"websocket": 1}}],
       "fields": [
-        {"key": "name", "label": "Name", "help": "What you call this server. Leave it empty to show the address.", "kind": "text", "optional": true},
-        {"key": "host", "label": "Address", "help": "The name or IP address of the Signal K server.", "kind": "text"},
-        {"key": "port", "label": "Port", "help": "Most Signal K servers stream on port 8375, and on port 3000 with WebSocket.", "kind": "number", "min": 1, "max": 65535, "default": 8375},
-        {"key": "websocket", "label": "WebSocket", "help": "Read the WebSocket stream instead of the plain one. The reference server serves it on port 3000.", "kind": "switch", "default": false},
-        {"key": "mmsi", "label": "Your MMSI", "help": "The number of your own AIS transponder, when this source hears it as a ship. A ship with this number near your boat is then not shown.", "kind": "text", "optional": true},
-        {"key": "enabled", "label": "On", "help": "Off closes the stream and stops reconnecting.", "kind": "switch", "default": true}
+        {"key": "name", "label": "Name", "help": "Empty shows the address.", "kind": "text", "optional": true},
+        {"key": "host", "label": "Address", "help": "The name or IP address of your server.", "kind": "text"},
+        {"key": "port", "label": "Port", "help": "Often 8375, or 3000 with WebSocket.", "kind": "number", "min": 1, "max": 65535, "default": 8375},
+        {"key": "websocket", "label": "WebSocket", "help": "For servers that send over WebSocket.", "kind": "switch", "default": false},
+        {"key": "mmsi", "label": "Your MMSI", "help": "The number of your own AIS. A ship with this number near your boat is not shown.", "kind": "text", "optional": true},
+        {"key": "enabled", "label": "On", "kind": "switch", "default": true}
       ]
     }
   ]

@@ -202,6 +202,8 @@ proc drive::choose {name label} {
         lassign $row w class
         if {$class eq "Menu" && [winfo ismapped $w]} { set menu $w }
     }
+    # The menu of the app is a card of buttons.
+    if {$menu eq "" && [winfo exists .menucard]} { click $label -in .menucard; return }
     if {$menu eq ""} { error "\"$name\" opens no menu" }
     set lines {}
     for {set i 0} {$i <= [$menu index end]} {incr i} {

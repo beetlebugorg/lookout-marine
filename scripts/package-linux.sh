@@ -52,7 +52,8 @@ fi
 
 target=(-Dtarget="$arch-linux-gnu.2.36" -Dcpu="$cpu" -Doptimize=fast --search-prefix "$libs/usr" --prefix "$out/build")
 "$zig" build plugins -Doptimize=fast
-"$zig" build lib "${target[@]}"
+. scripts/chart-store.sh
+"$zig" build lib "${target[@]}" $store
 (cd ztk && "$zig" build "${target[@]}" "-Dcore=$out/build/lib" "-Dversion=$version")
 
 # The program finds its folders beside its own file, also through a link.

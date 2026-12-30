@@ -32,7 +32,7 @@ pub const Spot = extern struct {
     up_deg: f64 = 0,
     feet: c_int = 0,
     hidden: c_int = 0,
-    level: c_int = 0,
+    step: c_int = 0,
 };
 
 /// `lookout_picks`
@@ -192,7 +192,10 @@ pub const Noaa = opaque {};
 /// `lookout_noaa_region`
 pub const NoaaRegion = extern struct { id: Text, name: Text, blurb: Text = null, district: c_int = 0, west: f64, south: f64, east: f64, north: f64, panel: c_int = 0 };
 /// `lookout_noaa_region_info`
-pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0, newer: u32 = 0, waiting: u32 = 0, older_engine: u32 = 0, ahead: u32 = 0, unknown: u32 = 0, same_at: i64 = 0 };
+pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0, ordered: u8 = 0, newer: u32 = 0, waiting: u32 = 0, older_engine: u32 = 0, ahead: u32 = 0, unknown: u32 = 0, same_at: i64 = 0 };
+/// `LOOKOUT_NOAA_BEHIND` and the others
+pub const NoaaNames = enum(c_int) { behind = 0, absent = 1, unloaded = 2, cancelled = 3 };
+pub const NoaaName = extern struct { text: [12]u8 = @splat(0) };
 /// `lookout_noaa_state`
 pub const NoaaState = extern struct {
     phase: enum(u8) { idle = 0, reading = 1, ready = 2, loading = 3, _ } = .idle,
@@ -225,6 +228,8 @@ pub const NoaaState = extern struct {
     look_missing: u32 = 0,
     look_wait_s: u32 = 0,
     look_run: u8 = 0,
+    store: enum(u8) { noaa = 0, store = 1, tests = 2, _ } = .noaa,
+    store_looked_at: i64 = 0,
 };
 
 /// `lookout_depth_plan`: what a boat needs from the chart, in meters. The fields
@@ -352,9 +357,11 @@ pub const Api = struct {
     fit_all: *const fn (*Handle, *View) callconv(.c) void,
     scale_denominator: *const fn (*Handle) callconv(.c) f64,
     overscale: *const fn (*Handle) callconv(.c) f64,
+    finer_zoom: *const fn (*Handle) callconv(.c) f64,
     withdrawn: *const fn (*Handle) callconv(.c) c_int,
     scheme_shown: *const fn (*Handle) callconv(.c) c_int,
     atlas_cache_ready: *const fn () callconv(.c) c_int,
+    online_cache_dir: *const fn ([*]u8, usize) callconv(.c) usize,
     s52_color: *const fn ([*:0]const u8, u32, *[4]f32) callconv(.c) c_int,
     zoom_delta_for_scale: *const fn (f64, f64) callconv(.c) f64,
     pan_logical: *const fn (*Handle, f32, f32) callconv(.c) void,
@@ -371,6 +378,7 @@ pub const Api = struct {
     geo_to_screen: *const fn (*Handle, f64, f64, *f32, *f32) callconv(.c) void,
     follow_set: *const fn (*Handle, c_int) callconv(.c) void,
     follow_active: *const fn (*Handle) callconv(.c) c_int,
+    follow_foot: *const fn (*Handle, f32) callconv(.c) void,
     course_up_set: *const fn (*Handle, c_int) callconv(.c) void,
     course_up_active: *const fn (*Handle) callconv(.c) c_int,
     own_ship: *const fn (*Handle, ?*f64, ?*f64) callconv(.c) c_int,
@@ -444,6 +452,14 @@ pub const Api = struct {
     charts_count: *const fn (*Handle) callconv(.c) u32,
     charts_add: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
     chart_outdated: *const fn (*Handle, u32) callconv(.c) ?[*:0]const u8,
+    charts_add_behind: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
+    charts_refused: *const fn (*Handle) callconv(.c) u32,
+    charts_sooner: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
+    charts_coming: *const fn (*Handle) callconv(.c) c_int,
+    charts_waiting: *const fn (*Handle) callconv(.c) u32,
+    chart_refused: *const fn (*Handle, u32, *[*:0]const u8) callconv(.c) ?[*:0]const u8,
+    chart_lacking: *const fn (*Handle, u32) callconv(.c) ?[*:0]const u8,
+    chart_faults: *const fn (*Handle) callconv(.c) u32,
     plugins_load_installed: *const fn (*Handle) callconv(.c) c_int,
     plugin_inspect: *const fn (*Handle, [*:0]const u8, *usize) callconv(.c) ?[*]const u8,
     /// Null when it worked, else the reason.
@@ -509,9 +525,11 @@ pub const core: Api = .{
     .fit_all = lookout_fit_all,
     .scale_denominator = lookout_scale_denominator,
     .overscale = lookout_overscale,
+    .finer_zoom = lookout_finer_zoom,
     .withdrawn = lookout_withdrawn,
     .scheme_shown = lookout_scheme_shown,
     .atlas_cache_ready = lookout_atlas_cache_ready,
+    .online_cache_dir = lookout_online_cache_dir,
     .s52_color = lookout_s52_color,
     .zoom_delta_for_scale = lookout_zoom_delta_for_scale,
     .pan_logical = lookout_pan_logical,
@@ -527,6 +545,7 @@ pub const core: Api = .{
     .geo_to_screen = lookout_geo_to_screen,
     .follow_set = lookout_follow_set,
     .follow_active = lookout_follow_active,
+    .follow_foot = lookout_follow_foot,
     .course_up_set = lookout_course_up_set,
     .course_up_active = lookout_course_up_active,
     .own_ship = lookout_own_ship,
@@ -597,6 +616,14 @@ pub const core: Api = .{
     .charts_count = lookout_charts_count,
     .charts_add = lookout_charts_add,
     .chart_outdated = lookout_chart_outdated,
+    .charts_add_behind = lookout_charts_add_behind,
+    .charts_refused = lookout_charts_refused,
+    .charts_sooner = lookout_charts_sooner,
+    .charts_coming = lookout_charts_coming,
+    .charts_waiting = lookout_charts_waiting,
+    .chart_refused = lookout_chart_refused,
+    .chart_lacking = lookout_chart_lacking,
+    .chart_faults = lookout_chart_faults,
     .plugins_load_installed = lookout_plugins_load_installed,
     .plugin_inspect = lookout_plugin_inspect,
     .plugin_install = lookout_plugin_install,
@@ -658,7 +685,9 @@ pub const LibraryApi = struct {
     rescan: *const fn (*Sets, [*:0]const u8) callconv(.c) c_int,
     remove: *const fn (*Sets, [*:0]const u8) callconv(.c) c_int,
     set_on: *const fn (*Sets, [*:0]const u8, c_int) callconv(.c) c_int,
+    set_from_files: *const fn (*Sets, c_int) callconv(.c) void,
     compose: *const fn (*Sets, *usize) callconv(.c) ?[*]const Text,
+    compose_boxes: *const fn (*Sets, *usize) callconv(.c) ?[*]const [4]f64,
     bake_start: *const fn ([*:0]const u8, [*]const [*:0]const u8, [*]const [*:0]const u8, usize, usize, usize, c_int) callconv(.c) ?*Bake,
     bake_cancel: *const fn (*Bake) callconv(.c) void,
     bake_poll: *const fn (*const Bake, *Progress) callconv(.c) void,
@@ -689,7 +718,9 @@ pub const library: LibraryApi = .{
     .rescan = lookout_chart_sets_rescan,
     .remove = lookout_chart_sets_remove,
     .set_on = lookout_chart_sets_set_on,
+    .set_from_files = lookout_chart_sets_set_from_files,
     .compose = lookout_chart_sets_compose,
+    .compose_boxes = lookout_chart_sets_compose_boxes,
     .bake_start = lookout_bake_start,
     .bake_cancel = lookout_bake_cancel,
     .bake_poll = lookout_bake_poll,
@@ -728,6 +759,8 @@ pub const NoaaApi = struct {
     apply: *const fn (*Noaa, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) u32,
     gives_back: *const fn (*Noaa, [*:0]const u8, ?[*]Text, usize) callconv(.c) usize,
     outdated: *const fn (*Noaa) callconv(.c) u32,
+    update_size: *const fn (*Noaa) callconv(.c) u64,
+    names: *const fn (*Noaa, NoaaNames, [*:0]const u8, ?[*]NoaaName, usize) callconv(.c) usize,
     withdrawn: *const fn (*Noaa) callconv(.c) u32,
     update: *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
     @"resume": *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
@@ -755,6 +788,8 @@ pub const noaa: NoaaApi = .{
     .apply = lookout_noaa_apply,
     .gives_back = lookout_noaa_gives_back,
     .outdated = lookout_noaa_outdated,
+    .update_size = lookout_noaa_update_size,
+    .names = lookout_noaa_names,
     .withdrawn = lookout_noaa_withdrawn,
     .update = lookout_noaa_update,
     .@"resume" = lookout_noaa_resume,
@@ -781,9 +816,11 @@ extern fn lookout_fit_chart(h: *Handle, out: *View) void;
 extern fn lookout_fit_all(h: *Handle, out: *View) void;
 extern fn lookout_scale_denominator(h: *Handle) f64;
 extern fn lookout_overscale(h: *Handle) f64;
+extern fn lookout_finer_zoom(h: *Handle) f64;
 extern fn lookout_withdrawn(h: *Handle) c_int;
 extern fn lookout_scheme_shown(h: *Handle) c_int;
 extern fn lookout_atlas_cache_ready() c_int;
+extern fn lookout_online_cache_dir(out: [*]u8, cap: usize) usize;
 extern fn lookout_pan_logical(h: *Handle, dx_pt: f32, dy_pt: f32) void;
 extern fn lookout_fling_start(h: *Handle, vx: f64, vy: f64) void;
 extern fn lookout_zoom_at_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32) void;
@@ -797,6 +834,7 @@ extern fn lookout_water_at_spot(h: *Handle, spot: *const Spot, most: f32, out: [
 extern fn lookout_geo_to_screen(h: *Handle, lon: f64, lat: f64, x_pt: *f32, y_pt: *f32) void;
 extern fn lookout_follow_set(h: *Handle, on: c_int) void;
 extern fn lookout_follow_active(h: *Handle) c_int;
+extern fn lookout_follow_foot(h: *Handle, points: f32) void;
 extern fn lookout_course_up_set(h: *Handle, on: c_int) void;
 extern fn lookout_course_up_active(h: *Handle) c_int;
 extern fn lookout_own_ship(h: *Handle, lon: ?*f64, lat: ?*f64) c_int;
@@ -882,6 +920,14 @@ extern fn lookout_alert_place(h: *Handle, id: u64, lon: *f64, lat: *f64, age: *f
 // include/lookout-library.h
 extern fn lookout_charts_count(h: *Handle) u32;
 extern fn lookout_charts_add(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
+extern fn lookout_charts_add_behind(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
+extern fn lookout_charts_refused(h: *Handle) u32;
+extern fn lookout_charts_sooner(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
+extern fn lookout_charts_coming(h: *Handle) c_int;
+extern fn lookout_charts_waiting(h: *Handle) u32;
+extern fn lookout_chart_refused(h: *Handle, i: u32, reason: *[*:0]const u8) ?[*:0]const u8;
+extern fn lookout_chart_lacking(h: *Handle, i: u32) ?[*:0]const u8;
+extern fn lookout_chart_faults(h: *Handle) u32;
 extern fn lookout_chart_outdated(h: *Handle, i: u32) ?[*:0]const u8;
 extern fn lookout_raster_add(h: *Handle, path: [*:0]const u8) c_int;
 extern fn lookout_raster_set_count(h: *Handle) u32;
@@ -906,7 +952,9 @@ extern fn lookout_chart_sets_note_bake(s: *Sets, path: [*:0]const u8, b: *const 
 extern fn lookout_chart_sets_add(s: *Sets, path: [*:0]const u8) c_int;
 extern fn lookout_chart_sets_rescan(s: *Sets, path: [*:0]const u8) c_int;
 extern fn lookout_chart_sets_remove(s: *Sets, path: [*:0]const u8) c_int;
+extern fn lookout_chart_sets_set_from_files(s: *Sets, on: c_int) void;
 extern fn lookout_chart_sets_set_on(s: *Sets, path: [*:0]const u8, on: c_int) c_int;
+extern fn lookout_chart_sets_compose_boxes(s: *Sets, out_n: *usize) ?[*]const [4]f64;
 extern fn lookout_chart_sets_compose(s: *Sets, out_n: *usize) ?[*]const Text;
 extern fn lookout_bake_start(source: [*:0]const u8, ins: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) ?*Bake;
 extern fn lookout_bake_cancel(b: *Bake) void;
@@ -959,6 +1007,8 @@ extern fn lookout_noaa_region_state(a0: *Noaa, a1: [*:0]const u8, a2: *NoaaHeld)
 extern fn lookout_noaa_apply(a0: *Noaa, a1: [*:0]const u8, a2: [*:0]const u8, a3: c_int) u32;
 extern fn lookout_noaa_gives_back(a0: *Noaa, a1: [*:0]const u8, a2: ?[*]Text, a3: usize) usize;
 extern fn lookout_noaa_outdated(a0: *Noaa) u32;
+extern fn lookout_noaa_update_size(a0: *Noaa) u64;
+extern fn lookout_noaa_names(a0: *Noaa, a1: NoaaNames, a2: [*:0]const u8, a3: ?[*]NoaaName, a4: usize) usize;
 extern fn lookout_noaa_withdrawn(a0: *Noaa) u32;
 extern fn lookout_noaa_update(a0: *Noaa, a1: [*:0]const u8) void;
 extern fn lookout_noaa_resume(a0: *Noaa, a1: [*:0]const u8) void;

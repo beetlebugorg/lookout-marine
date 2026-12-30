@@ -142,7 +142,7 @@ the position stops for half a minute, an alarm sounds.
 
 ![The page Ships](../img/settings-ships.webp)
 
-**Course vectors**, on the page **Ships**, is how many minutes ahead each
+**Course lines**, on the page **Ships**, is how many minutes ahead each
 ship's dashed line is drawn. Six minutes is the start, and it takes 1 to 24. A
 longer vector shows which ships are converging on you. A shorter one keeps a
 crowded harbor readable. It changes the ships' lines only, not your own

@@ -26,9 +26,13 @@ test "a large block goes back to the system, also after a larger one was freed" 
     const Info = extern struct { arena: usize, ordblks: usize, smblks: usize, hblks: usize, hblkhd: usize, usmblks: usize, fsmblks: usize, uordblks: usize, fordblks: usize, keepcost: usize };
     const mallinfo2 = @extern(*const fn () callconv(.c) Info, .{ .name = "mallinfo2" });
     giveBack();
-    std.c.free(std.c.malloc(20 << 20));
+    // The compiler leaves out a block that nobody looks at.
+    const larger = std.c.malloc(20 << 20);
+    std.mem.doNotOptimizeAway(larger);
+    std.c.free(larger);
     const before = mallinfo2().hblkhd;
     const block = std.c.malloc(1 << 20);
+    std.mem.doNotOptimizeAway(block);
     try std.testing.expect(mallinfo2().hblkhd >= before + (1 << 20));
     std.c.free(block);
     try std.testing.expectEqual(before, mallinfo2().hblkhd);

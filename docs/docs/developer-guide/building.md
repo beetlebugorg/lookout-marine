@@ -74,6 +74,18 @@ the first build, a chart of Annapolis is there too:
 sh scripts/try-on-a-mac.sh mac $(find zig-pkg -name US5MD1MC.000 | head -1)
 ```
 
+The same line starts Lookout again later, after a short build. For an app to put into the
+folder Applications, make the package. It needs a Mac with Apple silicon. It takes the
+Zig that the script above got, or the one on your `PATH`, and it writes
+`LookoutMarine-1.0.0-mine-macos-arm64.dmg`:
+
+```sh
+sh scripts/package-mac.sh 1.0.0-mine
+```
+
+An app that you build runs on your own Mac only. Apple has not checked it, so another Mac
+does not open it.
+
 ## Building for an iPhone or an iPad
 
 You need a Mac with Xcode and its iOS platform.
@@ -126,6 +138,37 @@ times are from a computer with four cores:
 
 A build after a change does again only what the change touches.
 
+## Using a store of charts
+
+A build of your own gets free charts from NOAA. The packages of Lookout get copies of
+them from the store at `charts.beetlebug.org`, with a signed list:
+`scripts/chart-store.sh` has its address and its key. To use a store in your own build,
+give the build of the core all of this:
+
+| Option | What it is |
+|---|---|
+| `-Dchart-store=https://charts.example` | The address of the store, with no `/` at the end |
+| `-Dchart-store-root=KEY` | The public root key of the store, 64 letters `0-9` and `a-f` |
+| `-Dchart-store-from=EPOCH.VERSION` | The oldest list that this build takes. You can leave it out |
+| `-Dchart-store-test` | The key is for tests. Then the address can begin with `http://` |
+
+Nothing else can change the address or the key: no setting, no plugin, and no file on the
+device. An app with a test key says so on the page **Charts**, and it does not start as a
+release. `ztk/test/core/store.sh` tests a store on your computer.
+
+## Building with your own tile57 or charttable
+
+Lookout always takes the commits that `build.zig.zon` names, also when a folder `tile57`
+or `charttable` lies beside it. To try a change of your own in one of them, name its
+folder:
+
+```sh
+zig build lib plugins -Doptimize=fast --fork=../tile57
+```
+
+The build prints the folder and its commit. After a change that draws a symbol in another
+way, delete Lookout's folder for symbols in the cache, as it keeps the old ones.
+
 ## Running the tests
 
 | Command | What it tests | What it needs |
@@ -142,7 +185,7 @@ from the commit that Lookout uses:
 cd ztk/zig-pkg/ztk-*/
 zig build -Doptimize=debug --prefix ~/ztk
 cd ../..
-~/ztk/bin/ztk test
+~/ztk/bin/ztk test --allow thread,file,channels,package
 ```
 
 This `ztk` builds in 4 minutes. With it all screens take 9 minutes, so give it the one
@@ -154,6 +197,7 @@ file that you work on, such as `test/app/chart.test`. For all of them, build it 
 | What you see | What to do |
 |---|---|
 | `the app needs the core` or a missing `liblookout_marine.a` | Build the core first: `zig build lib plugins` in the root. |
+| `The core in zig-out/lib is from other sources than these` | After a pull or a change of branch, build the core again: `zig build lib plugins -Doptimize=fast` in the root. |
 | `glslc` is not found | Install it. On Ubuntu it is the package `glslc`. |
 | The build stops while it gets a package | Run `zig build --fetch=all` in the root and in `ztk/`, and build again. |
 | The app reports that it has no Vulkan | Install `mesa-vulkan-drivers`, or the driver of your GPU. |

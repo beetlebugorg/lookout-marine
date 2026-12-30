@@ -44,7 +44,7 @@ Both have a magenta line with small anchors. The difference is easy to miss.
 - **An anchor that is crossed out:** anchoring is prohibited or restricted on one side of
   the line. The report has the details.
 
-The lines have anchors only while **Symbols on boundaries** is on, on the page
+The lines have anchors only while **Symbols along boundaries** is on, on the page
 **Display**.
 
 Off Annapolis the two lie next to each other. The channel between buoys 7 and 8 is

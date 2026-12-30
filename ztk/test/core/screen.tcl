@@ -30,9 +30,9 @@ proc check {what condition} {
 }
 
 check "the chart opens, and the message goes" {[lookout::chart state] eq "open" && ![lookout::chart building] && ![winfo exists .note]}
-check "the scale has its words" {[string match 1:* [.scale.number cget -text]] && [.scale.band cget -text] ne ""}
+check "the scale has its words" {[string match 1:* [hud::said number]] && [hud::said band] ne ""}
 set before [lookout::chart scale]
-.zoom.in invoke
+::lookout::chart zoom 1
 check "plus makes the scale half" {abs([lookout::chart scale] / $before - 0.5) < 0.02}
 
 lookout::chart rotate 740 400 640 500
@@ -59,12 +59,12 @@ screen::toggle
 check "night" {[lookout::mariner get scheme] eq "night" && $::screen::night}
 # The text of the core, when the two lines in the bar are that text
 proc fix {} {
-    set shown [.bar.numbers.fix.text cget -text]
+    set shown [.bar.fix.text cget -text]
     set text [hud::written]
     if {$text ne "" && $shown eq [hud::Table $text]} { return $text }
     string map {\n " " "  " " "} $shown
 }
-if {$boat ne "boat"} { check "with no boat, a button connects a position" {[fix] eq "Connect a position"} }
+if {$boat ne "boat"} { check "with no boat, a button connects a GPS" {[fix] eq "Connect a GPS"} }
 if {$boat eq "boat"} {
     check "the position of the boat" {[fix] eq [lookout::format position -76.4767 38.9763]}
     check "the numbers of the boat come" {[string is double [.bar.numbers.speed.value cget -text]] && [string is double [.bar.numbers.depth.value cget -text]] && [string match *° [.bar.numbers.course.value cget -text]]}

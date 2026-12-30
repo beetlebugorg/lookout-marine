@@ -4,13 +4,14 @@
 #   hud::numbers FRAME        makes them in FRAME, as .speed .depth ...
 #   hud::shows MOST           the ids to show, at most MOST when nobody chose
 #   hud::chosen ?IDS?         what a person chose, or "" for the choice of the app
+#   hud::fixes                0 when a person took the position out of the bar
 #   hud::title ID             the name of a number
 #
 # The buttons for the zoom are one of them, with the id `zoom`. A person who takes
 # them out has none.
 #
 # With no choice the bar has what the boat sends, in the order of `order`, as many as
-# it has room for. A choice is shown whole, in more lines when it needs them.
+# it has room for, and no number before the first one comes. A choice is shown whole, in more lines when it needs them.
 #
 # A number that the boat sent some time ago has a clock with its age, thin
 # digits, and a line below it, so nobody takes it for a new one. After `gone`
@@ -36,17 +37,19 @@ namespace eval hud {
         warmth {"Water temp." environment.water.temperature 1 warmth °C}
     }
     # Where a short name says too little: for a screen reader, and in the choice
-    variable long {speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" water "Speed through the water" warmth "Temperature of the water"}
+    variable long {fix "Position" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" water "Speed through the water" warmth "Water temperature"}
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
     variable order {speed depth wind apparent course heading water warmth zoom}
-    # These three are there also when the boat does not send them.
-    variable always {speed depth course}
     # 1 when the choice of the app has the buttons for the zoom (app/screen.tcl)
     variable zooms 0
 }
 
 proc hud::title {id} { variable long; dict get $long $id }
+
+# The position is no number, and it is in the bar until a person takes it out: the choice
+# has the word `nofix` then. "No position" shows all the same (app/screen.tcl).
+proc hud::fixes {} { expr {"nofix" ni [split [::lookout::setup bar] ,]} }
 
 proc hud::chosen {args} {
     variable order
@@ -59,7 +62,6 @@ proc hud::chosen {args} {
 
 proc hud::shows {most} {
     variable order
-    variable always
     variable states
     set mine [chosen]
     if {$mine ne ""} { return $mine }
@@ -67,12 +69,11 @@ proc hud::shows {most} {
     set sent [lmap id $order { if {[dict getdef $states $id none] eq "none"} continue; set id }]
     # One wind is enough for a choice of the app.
     if {"wind" in $sent} { set sent [lmap id $sent { if {$id eq "apparent"} continue; set id }] }
-    set most [expr {max(1, $most)}]
-    set all $sent
-    foreach id $always { if {[llength $all] < max(3, $most) && $id ni $all} { lappend all $id } }
-    set all [lmap id $order { if {$id ni $all} continue; set id }]
-    concat [lrange $all 0 $most-1] [expr {$zooms ? "zoom" : ""}]
+    concat [lrange $sent 0 [expr {max(1, $most) - 1}]] [expr {$zooms ? "zoom" : ""}]
 }
+
+# 1 while the bar has no number, and so more room for the position
+proc hud::bare {} { variable cells; expr {[lsearch -exact -not $cells zoom] < 0} }
 
 proc hud::numbers {w} {
     variable numbers $w
@@ -226,6 +227,8 @@ proc hud::Fit {f} {
     if {[eval $tight]} { Set $f.age -image "" }
     if {[eval $tight]} { set gap 4 }
     if {[eval $tight] && $id eq "course"} { Set $f.name -text Crs }
+    # Such as "Speed 59 min" on the smallest phones
+    foreach less {2 0} { if {[eval $tight]} { set gap $less } }
     if {[dict get [place info $f.age] -x] != $gap} { place configure $f.age -x $gap }
 }
 

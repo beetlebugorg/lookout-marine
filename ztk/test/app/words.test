@@ -69,7 +69,7 @@ proc under {} {
     drive::Settle
     set out {}
     foreach w [shown] {
-        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w] || ([string match .bar.* $w] && [tuck::away])} continue
+        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w]} continue
         if {[winfo rooty $w] + [winfo height $w] > [winfo rooty .] + [winfo height .] + 1 || [winfo rooty $w] < [winfo rooty .] - 1} { lappend out "$w leaves the window" }
     }
     if {[winfo exists .page.view.rows]} { foreach row [winfo children .page.view.rows] {
@@ -81,16 +81,35 @@ proc under {} {
     } }
     return $out
 }
+test app.words-12 {the title of a page out of the menu is whole beside its sign, at each size of text} -body {
+    set out {}
+    foreach scale {1.0 1.15 1.5 2.0 2.35 3.12} { foreach size {320x568 390x844} { foreach id {ships charts boat settings} {
+        screen_on phone
+        textsize $scale
+        wm geometry . $size
+        drive::Settle
+        menu::Card
+        drive::Settle
+        .menucard.$id invoke
+        drive::Settle
+        if {[winfo manager .page.top.sign] eq ""} { lappend out "$id has no sign" }
+        foreach f [lsearch -all -inline [cut] .page.*] { lappend out "$scale $size $id: $f" }
+        page::close
+        drive::Settle
+    } } }
+    join $out \n
+} -cleanup { textsize 1.0 } -result {}
+
 test app.words-9 {with the largest text no part lies on another one, and none is below the window} -setup { textsize 3.12 } -body { unseen [walk $::states under {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
-test app.words-10 {with the largest text a page has the room of the bar, and with a normal one it has not} -body {
-    lmap scale {1.0 3.12} {
+test app.words-10 {a page has the room of the bar on a phone, and on a larger window only with the largest text there} -body {
+    lmap {scale size} {1.0 390x844 3.12 390x844 1.0 820x1180} {
         textsize $scale
         screen_on phone
-        wm geometry . 390x844
+        wm geometry . $size
         at Settings
         expr {[winfo rooty .page] + [winfo height .page] > [winfo rooty .bar] + 40}
     }
-} -cleanup { textsize 1.0 } -result {0 1}
+} -cleanup { textsize 1.0 } -result {1 1 0}
 
 # A person can change the size in the system while the app is open. After the largest
 # text and back, each part is where it was.
@@ -123,7 +142,7 @@ proc moved {} {
 # "Copied" is there for a moment only. A report with its data lays itself out again, as
 # at each change, and then it can show more than before.
 proc still {faults} { join [lsearch -all -inline -regexp -not [split $faults \n] { copied: |, a report with its data: }] \n }
-test app.words-11 {after the largest text and back each part has its place and its size} -setup { set ::tuck::wait 600000 } -body { still [walk $::states moved {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
+test app.words-11 {after the largest text and back each part has its place and its size} -body { still [walk $::states moved {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
 
 # The line at the top has the name of a danger, and no word of it may go away. The
 # largest size here is one of those for people who see little.
@@ -180,9 +199,6 @@ proc ok_at {} { set w .alert.r1.ok; list [winfo rootx $w] [winfo rooty $w] }
 proc ok_middle {} { set w .alert.r1.ok; list [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}] }
 # An alarm over a chart in the smallest window, with a short name under the cross
 proc alarm_on {scale} {
-    # With the line of the position away there is more room, and the next alarm begins at
-    # another place. This test can last longer than the line waits.
-    set ::tuck::wait 600000
     textsize $scale
     screen_on phone objects [list [thing "Light 1"]] follow off
     wm geometry . 320x568

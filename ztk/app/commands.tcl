@@ -77,8 +77,8 @@ proc commands::label {id} {
 
 # ---- The commands
 
-commands::define zoom-in "Zoom in" Plus {::lookout::chart zoom 1} chart
-commands::define zoom-out "Zoom out" Minus {::lookout::chart zoom -1} chart
+commands::define zoom-in "Zoom in" Plus {hud::Zoom 1} chart
+commands::define zoom-out "Zoom out" Minus {hud::Zoom -1} chart
 commands::define fit "Show all charts" 0 {::lookout::chart fit} chart
 commands::define north "North up" Up hud::north chart
 commands::define goto "Go to a place…" F goto::place
@@ -90,7 +90,7 @@ commands::define other "Everything on the chart" D commands::Other chart
 commands::define picture "Next picture under the chart" I hud::NextPicture chart
 commands::define alone "Only the picture" Shift+H hud::Alone picture
 commands::define pictures "Add a picture…" Shift+I chart::choose
-commands::define forget "Forget all pictures…" "" charts::ForgetPictures pictures
+commands::define forget "Remove all pictures…" "" charts::ForgetPictures pictures
 commands::define folder "Add a folder with charts…" O chart::folder
 commands::define file "Add a file…" Shift+O chart::choose
 commands::define charts Charts "" {page::open Charts}

@@ -171,8 +171,8 @@ jobs:
         working-directory: ztk
         run: |
           export ZTK_HEADLESS=1
-          "$RUNNER_TEMP/ztk/bin/ztk" test test/app/screen.test & a=$!
-          "$RUNNER_TEMP/ztk/bin/ztk" test $(ls test/app/*.test | grep -v screen.test) & b=$!
+          "$RUNNER_TEMP/ztk/bin/ztk" test --allow thread,file,channels,package test/app/screen.test & a=$!
+          "$RUNNER_TEMP/ztk/bin/ztk" test --allow thread,file,channels,package $(ls test/app/*.test | grep -v screen.test) & b=$!
           wait $a && wait $b
 
       - name: Compare the plugin interface with the last release

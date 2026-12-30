@@ -23,6 +23,16 @@ pub fn build(b: *std.Build) void {
     // The interpreter of ztk itself: a second copy would have other types.
     const ztcl = ztk.import_table.get("ztcl").?;
 
+    // The first screen and the page About say which release and build this is. Git
+    // answers in each build: Zig keeps what this file finds out. A source with no
+    // git says only the version.
+    const version = b.option([]const u8, "version", "The version of a release, such as 1.0.0");
+    var code: u8 = 0;
+    const text = if (b.runAllowFail(&.{ "git", "log", "-1", "--format=%h" }, &code, .ignore)) |_| text: {
+        const git = b.addSystemCommand(&.{ "git", "log", "-1", if (version) |v| b.fmt("--format={s} (%cs, %h)", .{v}) else "--format=Build of %cs, %h" });
+        git.has_side_effects = true;
+        break :text git.captureStdOut(.{});
+    } else |_| b.addWriteFiles().add("build.txt", version orelse "");
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/chart.zig"),
         .target = target,
@@ -30,6 +40,7 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
         .imports = &.{.{ .name = "ztcl", .module = ztcl }},
     }) });
+    tests.root_module.addAnonymousImport("build.txt", .{ .root_source_file = text });
     b.step("test", "Test the commands with a stand-in for the core").dependOn(&b.addRunArtifact(tests).step);
 
     const mod = b.createModule(.{
@@ -41,21 +52,14 @@ pub fn build(b: *std.Build) void {
         .link_libcpp = target.result.os.tag != .ios,
         .imports = &.{ .{ .name = "ztk", .module = ztk }, .{ .name = "ztcl", .module = ztcl } },
     });
-    // The first screen and the page About say which release and build this is. Git
-    // answers in each build: Zig keeps what this file finds out. A source with no
-    // git says only the version.
-    const version = b.option([]const u8, "version", "The version of a release, such as 1.0.0");
-    var code: u8 = 0;
-    const text = if (b.runAllowFail(&.{ "git", "log", "-1", "--format=%h" }, &code, .ignore)) |_| text: {
-        const git = b.addSystemCommand(&.{ "git", "log", "-1", if (version) |v| b.fmt("--format={s} (%cs, %h)", .{v}) else "--format=Build of %cs, %h" });
-        git.has_side_effects = true;
-        break :text git.captureStdOut(.{});
-    } else |_| b.addWriteFiles().add("build.txt", version orelse "");
     mod.addAnonymousImport("build.txt", .{ .root_source_file = text });
     // How the core and ztk share a texture, with the test program that measures it.
     const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = ztk }} });
     mod.addImport("shared", shared);
-    const lib = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a") orelse coreFolder(b, target.result.os.tag);
+    const given = b.option(std.Build.LazyPath, "core", "The folder of liblookout_marine.a and libtile57.a");
+    const lib = given orelse coreFolder(b, target.result.os.tag);
+    // A script that names the folder has just built the core itself.
+    const fits: ?*std.Build.Step = if (given == null and code == 0) coreFits(b) else null;
     if (target.result.abi.isAndroid()) return android(b, ztk_dep, text, lib);
     const os = target.result.os.tag;
     // The notes on each system are in chart/build.zig, which has the same lines.
@@ -91,6 +95,7 @@ pub fn build(b: *std.Build) void {
     // has no threads on ARM and no inline assembly of ztcl for Windows.
     const llvm: ?bool = if (optimize == .debug and os == .linux and target.result.cpu.arch == .x86_64) false else null;
     const exe = b.addExecutable(.{ .name = "lookout", .root_module = mod, .use_llvm = llvm, .use_lld = llvm });
+    if (fits) |step| exe.step.dependOn(step);
     // A Raspberry Pi gets its Vulkan from its own system. The one to link here
     // can ask for a newer libc than the target has.
     if (os == .linux and !target.query.isNative()) exe.linker_allow_shlib_undefined = true;
@@ -245,6 +250,19 @@ fn coreFolder(b: *std.Build, os: std.Target.Os.Tag) std.Build.LazyPath {
     };
     b.dependOnDirectoryContents(b.path("../zig-out/lib"));
     return b.path("../zig-out/lib");
+}
+
+/// Fails when the core above was built from other sources than the ones that lie there now,
+/// and names the line that repairs it. The same line of Git is in ../build.zig.
+fn coreFits(b: *std.Build) *std.Build.Step {
+    const trees = b.addSystemCommand(&.{ "git", "rev-parse", "HEAD:src", "HEAD:include", "HEAD:build.zig", "HEAD:build.zig.zon" });
+    trees.has_side_effects = true;
+    const tool = b.addExecutable(.{ .name = "fits", .root_module = b.createModule(.{ .root_source_file = b.path("tools/fits.zig"), .target = b.graph.host, .optimize = .debug }) });
+    const run = b.addRunArtifact(tool);
+    run.addArg(b.root.joinString(b.allocator, "../zig-out/lib/core.txt") catch @panic("OOM"));
+    run.addFileArg(trees.captureStdOut(.{}));
+    run.has_side_effects = true;
+    return &run.step;
 }
 
 /// `zig build package`, or null when the plugins that go into it are not built. The

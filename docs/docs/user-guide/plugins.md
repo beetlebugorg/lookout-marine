@@ -65,7 +65,7 @@ These hold for each plugin.
 
 ## Taking a permission back
 
-Open the settings, press **Plugins**, and then the plugin. Under **What it may do**
+Open the settings, press **Plugins**, and then the plugin. Under **Permissions**
 each permission has a switch.
 
 A switch works at once. What the plugin drew, or gave to the chart, goes away. Its
@@ -79,7 +79,7 @@ boat, no ships, and no alarm for them.
 
 Install the new file in the same way. Lookout shows what is new under **New: it
 wants to**. A permission that you switched off stays off, and the page lists it under
-**You switched off, and it stays off**. When the file is older
+**Stays off**. When the file is older
 than the version that you have, the page shows a note.
 
 Lookout never updates a plugin by itself, and a plugin cannot update itself.

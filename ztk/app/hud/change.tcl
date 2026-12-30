@@ -7,7 +7,8 @@
 # A drag brings a number into the bar, out of it, or to another place in it. A press
 # with no drag does it too: one in the tray goes to the end of the bar, and one in the
 # bar goes out. So a person with a key, or with a hand that shakes, can do all of it.
-# Each change is kept at once. The position is always there.
+# Each change is kept at once. The position has one place, so it is only in the bar or out
+# of it.
 
 namespace eval change {
     variable open 0
@@ -19,28 +20,33 @@ namespace eval change {
 
 proc change::on {} { variable open; expr {$open && [winfo exists .tray]} }
 
+# All that a person can choose, and the part of the bar for one of them
+proc change::All {} { concat fix $::hud::order }
+proc change::Part {id} { expr {$id eq "fix" ? ".bar.fix" : ".bar.numbers.$id"} }
+
 proc change::show {} {
     variable open 1
+    menu::close
     page::close
     if {[pick::shown]} pick::close
     goto::close
     destroy .tray
     frame .tray
     foreach class {card tray} { ztk::class .tray add $class }
-    label .tray.title -justify left -anchor w -text "Drag them into the bar, out of it, or to another place in it"
+    label .tray.title -justify left -anchor w -text "Drag to add, remove, or move"
     ztk::class .tray.title add word
     frame .tray.all
     ztk::class .tray.all add clear
     button .tray.auto -text Automatic -command {change::Keep {}}
-    ztk::accessible .tray.auto -name "Let the app choose the numbers"
+    ztk::accessible .tray.auto -name "Lookout chooses what to show"
     button .tray.done -text Done -command change::done
     ztk::class .tray.auto add press chip
     ztk::class .tray.done add main chip
-    foreach id $::hud::order {
+    foreach id [All] {
         button .tray.all.$id -text [hud::title $id] -command [list change::Add $id]
         ztk::class .tray.all.$id add press chip
         bindtags .tray.all.$id [linsert [bindtags .tray.all.$id] 0 ChangeDrag]
-        set f .bar.numbers.$id
+        set f [Part $id]
         foreach w [list $f {*}[winfo children $f]] { bindtags $w [linsert [bindtags $w] 0 ChangeDrag] }
         ztk::accessible $f -role button -name "Take [hud::title $id] out of the bar"
         $f configure -takefocus 1
@@ -56,8 +62,8 @@ proc change::done {} {
     variable open 0
     Drop
     destroy .tray
-    foreach id $::hud::order {
-        set f .bar.numbers.$id
+    foreach id [All] {
+        set f [Part $id]
         foreach w [list $f {*}[winfo children $f]] { bindtags $w [lsearch -all -inline -exact -not [bindtags $w] ChangeDrag] }
         app::class $f remove loose
         ztk::accessible $f -role "" -name ""
@@ -69,13 +75,19 @@ proc change::done {} {
 
 # What the bar shows now, and what a person made of it
 proc change::Now {} { return $::hud::cells }
-proc change::Keep {ids} { hud::chosen $ids; after idle change::Fill }
+proc change::Keep {ids {fix ""}} {
+    if {$fix eq ""} { set fix [expr {$ids eq "" || [hud::fixes]}] }
+    hud::chosen [concat $ids [expr {$fix ? "" : "nofix"}]]
+    after idle change::Fill
+}
 proc change::Add {id {at end}} {
+    if {$id eq "fix"} { Keep [hud::chosen] 1; return }
     set ids [lsearch -all -inline -exact -not [Now] $id]
     Keep [linsert $ids $at $id]
 }
 # One number stays: an empty bar would be the choice of the app again.
 proc change::Take {id} {
+    if {$id eq "fix"} { Keep [hud::chosen] 0; return }
     set ids [lsearch -all -inline -exact -not [Now] $id]
     if {[lsearch -exact -not $ids zoom] >= 0} { Keep $ids }
 }
@@ -87,13 +99,13 @@ proc change::Fill {} {
     set row 0
     set column 0
     set lines {}
-    foreach id $::hud::order {
+    foreach id [All] {
         set b .tray.all.$id
-        if {$id in [Now]} { place forget $b; app::class .bar.numbers.$id add loose; continue }
-        app::class .bar.numbers.$id remove loose
+        if {$id eq "fix" ? [hud::fixes] : $id in [Now]} { place forget $b; app::class [Part $id] add loose; continue }
+        app::class [Part $id] remove loose
         # The short name, where large text has no room for the long one
         $b configure -text [hud::title $id]
-        if {[winfo reqwidth $b] > $width} { $b configure -text [lindex [dict getdef $::hud::data $id Zoom] 0] }
+        if {[winfo reqwidth $b] > $width} { $b configure -text [lindex [dict getdef $::hud::data $id [expr {$id eq "fix" ? "Position" : "Zoom"}]] 0] }
         set w [winfo reqwidth $b]
         if {$x && $x + $w > $width} { set x 0; incr row }
         place $b -x $x -y [expr {$row * 54 + 3}]
@@ -114,14 +126,18 @@ proc change::Place {x0 x1 above} {
     grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx 13 -pady 10
     grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {2 10}}]
     grid .tray.done -row [expr {$one ? 0 : 2}] -column 2 -sticky e -padx {8 9} -pady [expr {$one ? 8 : {2 10}}]
-    foreach w {.zoom .follow .scale .picture .credit} { screen::Gone $w }
+    foreach w {.picture .credit} { screen::Gone $w }
     raise .tray
     if {[winfo exists .alert]} { raise .alert }
 }
 
 # ---- The drag
 
-proc change::Id {w} { regexp {^\.(?:tray\.all|bar\.numbers)\.([a-z]+)} $w -> id; return $id }
+proc change::Id {w} {
+    if {[string match .bar.fix* $w]} { return fix }
+    regexp {^\.(?:tray\.all|bar\.numbers)\.([a-z]+)} $w -> id
+    return $id
+}
 
 bind ChangeDrag <ButtonPress-1> { change::Press %W %X %Y; break }
 bind ChangeDrag <B1-Motion> { change::Move %X %Y; break }
@@ -153,12 +169,13 @@ proc change::Move {x y} {
         pack .drag.name -padx 16 -pady 12
         frame .gap
         ztk::class .gap add gap
-        if {$id in [Now]} { app::class .bar.numbers.$id add away }
+        if {$id in [concat fix [Now]]} { app::class [Part $id] add away }
     }
     place .drag -x [expr {$x - [winfo rootx .]}] -y [expr {$y - [winfo rooty .] - 12}] -anchor s
     raise .drag
     set slot [Slot $x $y]
-    if {$slot < 0} { place forget .gap; return }
+    # An empty bar has no number to stand beside.
+    if {$slot < 0 || $id eq "fix" || [Now] eq ""} { place forget .gap; return }
     # The line shows where the number goes.
     set ids [Now]
     set last [expr {$slot >= [llength $ids]}]
@@ -189,7 +206,7 @@ proc change::Drop {} {
     variable held {}
     variable moves 0
     destroy .drag .gap
-    foreach id $::hud::order { app::class .bar.numbers.$id remove away }
+    foreach id [All] { app::class [Part $id] remove away }
 }
 
 proc change::Release {w x y} {
@@ -202,7 +219,7 @@ proc change::Release {w x y} {
     set to $slot
     Drop
     if {!$moved} { Tap $w; return }
-    if {$to < 0} { if {$id in [Now]} { Take $id }; return }
+    if {$to < 0} { if {$id in [concat fix [Now]]} { Take $id }; return }
     set from [lsearch -exact [Now] $id]
     if {$from >= 0 && $from < $to} { incr to -1 }
     if {$from != $to} { Add $id $to }

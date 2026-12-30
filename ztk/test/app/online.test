@@ -56,7 +56,7 @@ test online.select-2 {the settings that do nothing now say so} -body {
             screen_on computer {*}$more
             page::open Settings
             drive::click $page
-            lappend out [drive::sees "An online chart shows now. It looks as its maker drew it, so this page does not change it."]
+            lappend out [drive::sees "These settings do not change online charts."]
         }
     }
     set out
@@ -91,7 +91,7 @@ test online.add-3 {a file of this device} -body {
     gallery computer
     drive::click "Add an online chart" -role button
     drive::click "From a file"
-    list [core::calls {online add *}] [chosen "my chart.json"] [drive::sees "From a file of this device"]
+    list [core::calls {online add *}] [chosen "my chart.json"] [drive::sees "From a file"]
 } -result {{{online add {/maps/my chart.json}}} Chosen 1}
 
 test online.add-4 {a state from before the link is no answer to it} -body {
@@ -114,8 +114,8 @@ test online.add-4 {a state from before the link is no answer to it} -body {
 test online.manage-1 {read it again, and remove it} -body {
     gallery phone {*}$::harbor
     drive::click "Harbor map: more"
-    set out [list [drive::sees "Not for navigation. The chart looks as its maker drew it. Depths and marks can be missing, old, or wrong, and Lookout does not change them."]]
-    drive::click "Read it again"
+    set out [list [drive::sees "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."]]
+    drive::click "Reload"
     lappend out [core::calls {online refresh *}]
     drive::click Remove
     lappend out [core::calls {online remove *}] [page::at] [chosen "Lookout chart"] [drive::sees "Harbor map"]
@@ -131,15 +131,15 @@ test online.manage-2 {a chart that everybody has cannot go, and a press shows it
 
 test online.gallery-3 {each control has a name and room for a finger} -body {
     gallery phone {*}$::harbor
-    set out [list [drive::unnamed] [drive::small]]
+    set out [list [drive::unnamed] [small]]
     drive::click "Harbor map: more"
-    lappend out [drive::unnamed] [drive::small]
+    lappend out [drive::unnamed] [small]
     drive::click Back
     drive::click "Add an online chart" -role button
-    lappend out [drive::unnamed] [drive::small]
+    lappend out [drive::unnamed] [small]
 } -result {{} {} {} {} {} {}}
 
-test hud.credit-1 {the credit is on the chart while it shows, also with a page or a report open} -body {
+test hud.credit-1 {the credit is on the chart while it shows, also with a report open, and with a page that leaves some of the chart in sight} -body {
     set out {}
     foreach device {phone computer} {
         screen_on $device {*}$::harbor
@@ -147,8 +147,9 @@ test hud.credit-1 {the credit is on the chart while it shows, also with a page o
         lappend out [.credit cget -text] [word .credit]
         page::open Charts
         drive::Settle
-        lappend out [word .credit]
+        lappend out [expr {$device eq "phone" ? [winfo manager .credit] : [word .credit]}]
         page::close
+        drive::Settle
         pick::Show {{class LIGHTS name "Thomas Point" rows {}}} -76.4663 38.9702
         drive::Settle
         lappend out [word .credit]
@@ -177,7 +178,7 @@ test hud.credit-2 {parts that do not come are missing on the chart, so the app s
     core::tell Online
     lappend out [.credit cget -text]
 } -result {{Parts of this chart are missing: no answer from its service.
-© The mappers} {} {© The mappers} {Parts of this chart are missing. Lookout tries again.} {} {}}
+© The mappers} {} {© The mappers} {Parts of this chart are missing. Trying again…} {} {}}
 
 test setup.online-1 {the first screen leads to the online charts} -body {
     screen_on phone
@@ -186,6 +187,29 @@ test setup.online-1 {the first screen leads to the online charts} -body {
     drive::click "Choose an online chart"
     list [winfo exists .start] [page::at] [chosen "Lookout chart"]
 } -result {0 Shown Chosen}
+
+# The tests have no folder, so no thread counts the room.
+test online.kept-1 {the page "Charts" shows the room of the online charts, and leads to a button that empties it} -body {
+    screen_on phone
+    set ::kept::room 0
+    page::open Charts
+    drive::Settle
+    set out [drive::sees "Online charts"]
+    kept::Room 42000000
+    drive::Settle
+    lappend out [drive::sees "42 MB kept on this device"]
+    drive::click "Online charts" -role button
+    lappend out [page::at] [drive::sees "At most 500 MB. The oldest parts go first."] [drive::sees "42 MB"]
+    set tell [info body ::kept::Tell]
+    proc ::kept::Tell {args} { set ::sent $args }
+    drive::click "Remove them"
+    proc ::kept::Tell {args} $tell
+    kept::Room 0
+    drive::Settle
+    lappend out $::sent [drive::sees Nothing] [drive::sees "Remove them"]
+    set ::kept::room ""
+    set out
+} -result {0 1 Kept 1 1 empty 1 0}
 
 test online.network-1 {a file is read only when the core says so, and nothing else than http goes out} -body {
     screen_on computer

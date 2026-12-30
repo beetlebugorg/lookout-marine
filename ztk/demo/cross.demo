@@ -16,6 +16,6 @@ tap 38.97839 -76.46690
 wait 1.6
 tap "Close the report"
 wait 0.2
-# On a phone the position slides away, and the chart has its room.
-swipe "Position of the *" 60
+# And back to the boat, with one press in the bar
+back 2
 wait 1.6

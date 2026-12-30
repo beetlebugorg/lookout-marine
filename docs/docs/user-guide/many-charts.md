@@ -45,7 +45,7 @@ needs no connection for these charts.
 
 ## Using the chart while the rest gets ready
 
-Press **Get them**, read the three rules of NOAA, and press **I agree**. Lookout
+Press **Download**, read the three rules of NOAA, and press **I agree**. Lookout
 then makes its own chart from each file. The wide charts come first.
 
 ![The Chesapeake Bay, with orange boxes over the charts that are not ready yet](../img/charts-coming.webp)
@@ -79,9 +79,9 @@ light or a wreck. Lookout fetches both in the same way.
 ![The page Charts from NOAA with the button Get 3 new editions](../img/new-editions.webp)
 
 1. Open **Charts**, and press **NOAA** in the list.
-2. Choose **Each day** or **Each start** under **Look for new editions**. It is on
+2. Choose **Each day** or **Each start** under **Check for updates**. It is on
    **Each day** when you install Lookout.
-3. When the line at the top of the chart shows **NOAA has new editions**, press it.
+3. When the status line, at the foot of the bar, shows **NOAA has new editions**, press it.
 4. Press the blue button, such as **Get 3 new editions**.
 
 Lookout fetches only the charts that changed, so three charts take some seconds. You
@@ -103,12 +103,12 @@ Lookout has five messages about a chart that you must not trust.
 | Message | What it means | What to do |
 |---|---|---|
 | **NOAA has new editions** | NOAA changed the chart after you got it. A new wreck or a moved buoy can be missing | Press the line, and then the blue button, such as **Get 3 new editions** |
-| **NOAA has withdrawn charts** | NOAA does not list the chart any more. It gets no updates | Press the line. When NOAA has a chart in its place, press **Get them** at the foot of the page. Leave the water switched on: a press on it switches it off |
-| **Old charts can miss a danger** | A newer file is in your folder, or an older Lookout made the chart | Press the line, press the name of the folder, and then the blue button, such as **Get 2 files ready**. With no such button, the source files are gone: get these charts again |
-| **1 chart lacks an update**, on the page **Charts** | The file of an update is damaged or missing. The line at the top shows **Old charts can miss a danger** | Press the name of the folder to see which chart it is. Get its files again and add them. For charts from NOAA, press **Get all of them again** on that page |
+| **NOAA has withdrawn charts** | NOAA does not list the chart any more. It gets no updates. When your charts come from our server, Lookout does not draw it any more | Press the line. When NOAA has a chart in its place, press **Download** at the foot of the page. Leave the water switched on: a press on it switches it off |
+| **Old charts may be missing a danger** | A newer file is in your folder, or an older Lookout made the chart | Press the line, press the name of the folder, and then the blue button, such as **Get 2 files ready**. With no such button, the source files are gone: get these charts again |
+| **1 chart is missing an update**, on the page **Charts** | The file of an update is damaged or missing. The status line shows **Old charts may be missing a danger** | Press the name of the folder to see which chart it is. Get its files again and add them. For charts from NOAA, press **Download all again** on that page |
 | **2 files not ready**, on the page **Charts** | Lookout made no chart from these files yet | Press the name of the folder, and then **Get 2 files ready** |
 
-A chart that is old still draws. An old chart with a warning is better than an empty
+A chart that is old still draws, but one of our server that NOAA has withdrawn does not. An old chart with a warning is better than an empty
 sea, but it is not a chart to steer by.
 
 ## Adding charts from other offices
@@ -118,7 +118,7 @@ ends in `.000`, with its updates as `.001`, `.002`, and so on. Add the whole fol
 that the updates come too.
 
 For a new update, copy its file beside the `.000` file of the same name. At the next
-start, Lookout shows **Old charts can miss a danger**. Get the file ready, and the update
+start, Lookout shows **Old charts may be missing a danger**. Get the file ready, and the update
 is in the chart.
 
 :::warning Lookout does not look for updates of these charts

@@ -75,8 +75,9 @@ test boat.numbers-4 {a sensor that has no value now shows none, and the other nu
     set out
 } -result {11.7 090° {– –} {– –} {– –} 5.1 11.7 090° {– –} {– –} {– –} 5.1}
 
-proc fix {} { string map {\n " "} [[fix_seen] cget -text] }
-proc fix_seen {} { return .bar.numbers.fix.text }
+# On a phone the loss of the position stands at the top of the bar.
+proc fix {} { if {[gone] ne ""} { return [gone] }; string map {\n " "} [[fix_seen] cget -text] }
+proc fix_seen {} { return .bar.fix.text }
 proc cut {w} { expr {[winfo width $w] < [winfo reqwidth $w] || [winfo height $w] < [winfo reqheight $w]} }
 
 test hud.position-2 {it is the boat, and not the middle of the chart} -body {
@@ -100,16 +101,17 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     hud::Fix
     lappend out [fix] [wrong]
     # The button of the boat stays, and says why the chart does not go there.
-    drive::click "The place of the boat is not known"
+    drive::click "Boat position unknown"
     lappend out [.note.text cget -text] [core::calls {chart follow ?}]
     # The line is a text, and the button for it is one of the buttons above it.
     drive::choose Menu "Boat data"
     lappend out [page::at]
-    page::back
+    page::close
+    drive::Settle
     set ::core::fix {state live lon -76.4596 lat 38.9671}
     core::tell Boat
     lappend out [fix] [lindex [ztk::announce] end] [drive::sees "Back to boat"]
-} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38° 58.212' N 76° 27.978' W} {The position is back} 1}
+} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38° 58.212' N   76° 27.978' W} {The position is back} 1}
 
 test hud.no-gps-late {a window that stood still for a time counts from the last position, as the speed does} -body {
     screen_on phone
@@ -149,7 +151,7 @@ proc covered {} {
 # Waits until no edge moves any more
 proc grown_out {} { drive::Settle; for {set n 0} {$n < 200 && [dict size $::motion::grows]} {incr n} { wait 12 } }
 
-test window.rest-4 {at rest the compass stays, and "Back to boat" shows when the chart is away from the boat} -body {
+test window.rest-4 {at rest the compass stays, and "Back to boat" is there also when the chart follows the boat} -body {
     screen_on phone follow on
     at_rest
     set out [lmap w {.compass .follow} { winfo ismapped $w }]
@@ -160,7 +162,7 @@ test window.rest-4 {at rest the compass stays, and "Back to boat" shows when the
     lappend out {*}[lmap w {.compass .follow} { winfo ismapped $w }] [wrong]
     drive::click "Back to boat"
     lappend out [core::calls {chart follow ?}]
-} -result {1 0 1 1 {} {{chart follow 1}}}
+} -result {1 1 1 1 {} {{chart follow 1}}}
 
 test window.building-5 {charts that get ready show their share, also while the picture is built} -body {
     set ::hud::workwaits {20 100}
@@ -486,9 +488,9 @@ test hud.scale-bar-1 {the bar has the length that its text says} -body {
     foreach n {1000 7300 25000 180000 4000000} {
         set ::core::scale $n
         core::tell View
-        lassign [.scale.distance cget -text] number unit
+        lassign [hud::said distance] number unit
         set meters [expr {$number * ($unit eq "km" ? 1000 : 1)}]
-        set length [winfo width .scale.bar]
+        set length [expr {[lindex [.scale coords [lindex [.scale find all] 0]] 4] - 2}]
         if {abs($length * $n * 0.0002645 / $meters - 1) > 0.01 || $length > 131} { lappend wrong $n $length $meters }
     }
     set wrong
@@ -496,22 +498,57 @@ test hud.scale-bar-1 {the bar has the length that its text says} -body {
 
 test hud.overscale-1 {the warning is there only when the chart is too large} -body {
     screen_on phone
-    set out [winfo ismapped .scale.over]
+    set out [list [strip]]
     set ::core::overscale 1.8
     core::tell View
-    lappend out [.scale.over cget -text]
+    lappend out [strip]
+    drive::Wait [expr {$hud::patience + 100}]
+    lappend out [strip]
     set ::core::overscale 1.0
     core::tell View
-    lappend out [winfo ismapped .scale.over]
-} -result {0 {Zoomed in ×1.8 past the survey} 0}
+    lappend out [strip]
+} -result {{} {} {Zoomed in ×1.8 past the survey} {}}
 
-test hud.overscale-2 {fingers that rest near the limit do not make the warning blink} -body {
+test hud.overscale-4 {a chart that is too large for a moment only gives no warning} -body {
+    screen_on phone
+    set ::core::overscale 1.3
+    core::tell View
+    drive::Wait [expr {$hud::patience / 2}]
+    set ::core::overscale 1.0
+    core::tell View
+    drive::Wait [expr {$hud::patience + 100}]
+    strip
+} -result {}
+
+test hud.overscale-3 {the warning comes also while the boat moves the chart} -body {
+    screen_on phone
+    set ::core::overscale 1.8
+    for {set i 0} {$i < 8} {incr i} { core::tell View; drive::Wait [expr {$hud::patience / 5}] }
+    strip
+} -result {Zoomed in ×1.8 past the survey}
+
+test hud.overscale-2 {with a more detailed chart closer in, the warning says what to do} -body {
+    screen_on phone
+    set out {}
+    foreach {over finer} {1.8 0 1.8 14.35 1.0 14.35 1.8 14.35 1.8 0} {
+        set ::core::overscale $over
+        set ::core::finer $finer
+        core::tell View
+        set first [strip]
+        drive::Wait [expr {$hud::patience + 100}]
+        lappend out [list $first [strip]]
+    }
+    set out
+} -result {{{} {Zoomed in ×1.8 past the survey}} {{Zoom in for a more detailed chart} {Zoom in for a more detailed chart}} {{} {}} {{} {Zoom in for a more detailed chart}} {{Zoomed in ×1.8 past the survey} {Zoomed in ×1.8 past the survey}}}
+
+test hud.overscale-4 {fingers that rest near the limit do not make the warning blink} -body {
     screen_on phone
     set out {}
     foreach n {1.04 1.06 1.04 1.06 1.01 1.05 1.0 1.04} {
         set ::core::overscale $n
         core::tell View
-        lappend out [winfo ismapped .scale.over]
+        drive::Wait [expr {$hud::patience + 100}]
+        lappend out [expr {[strip] ne ""}]
     }
     set out
 } -result {0 1 1 1 1 1 0 0}
@@ -684,7 +721,7 @@ test overlay.pin-4 {a person who reads further down stays there, and a closed ca
     drive::click "Close the report"
     set n [llength [core::calls {pick *}]]
     wait 1300
-    lappend out [expr {[llength [core::calls {pick *}]] - $n}] [lmap id [after info] { if {[lindex [after info $id] 0] eq "tuck::Now"} continue; set id }]
+    lappend out [expr {[llength [core::calls {pick *}]] - $n}] [after info]
 } -result {1 1 0 {}}
 
 test pick.open-3 {text of a vessel is never a script} -body {
@@ -744,7 +781,7 @@ test pick.copy-3 {it takes the chart, its source, and its data too, also when th
     report 200 300
     drive::click Copy
     lrange [split [clipboard get] \n] 3 end
-} -result [list "The chart has no more to say about it." "US5MD1MC \u00b7 Paper chart 12283" {} "DEPARE US5MD1MC" "OBJNAM: Buoy 5" RTPBCN "  SIGPER: 4"]
+} -result [list "No more details." "US5MD1MC \u00b7 Paper chart 12283" {} "DEPARE US5MD1MC" "OBJNAM: Buoy 5" RTPBCN "  SIGPER: 4"]
 
 test pick.copy-4 {the report of a vessel has no chart, so it ends with its last row} -body {
     screen_on phone symbol [vessel "Thunder Bay"]
@@ -776,7 +813,7 @@ test pick.line-3 {with a report open, the distance from the cross to the boat is
     crossover [list $water]
     cardpress
     set seen {}
-    set say { lappend seen [list [lindex $::hud::where 1] [regexp {from the boat} [dict get [ztk::accessible .bar.numbers.fix.text] -name]]] }
+    set say { lappend seen [list [lindex $::hud::where 1] [regexp {from the boat} [dict get [ztk::accessible .bar.fix.text] -name]]] }
     eval $say
     set ::core::fix {state lost}
     core::tell Boat; drive::Settle
@@ -811,7 +848,7 @@ test pick.line-name {a report has the name of its thing, also while the app has 
     foreach size {390x844 1280x800} {
         crossover [list $light $beacon $water]
         wm geometry . $size
-        hud::status old "Old charts can miss a danger"
+        hud::status old "Old charts may be missing a danger"
         drive::Settle
         set line [.what.name cget -text]
         cardpress
@@ -981,17 +1018,29 @@ test page.parts-1 {24 charts beside 7,060 others have a part that a person can s
     list [expr {[lindex $wide 0] >= 4}] [expr {abs([tcl::mathop::+ {*}$wide] - [winfo width $bars]) <= 3}] [winfo ismapped $bars.p1] [dict get [ztk::accessible $bars] -name]
 } -result {1 1 0 {Overview 24, Harbor 7060}}
 
-test page.close-1 {a press beside an open page closes it and moves nothing, and the next press moves the chart} -body {
+# A page of a small window has all of it, so there is no place beside it.
+test page.close-0 {a press at the top of a page of a phone does not come to the chart} -body {
     screen_on phone objects [list $::buoy]
     page::open "Boat data"
     drive::Settle
+    tap 200 20
+    set out [list [winfo exists .page] [llength [core::calls {chart go *}]]]
+    page::close
+    drive::Settle
+    tap 200 100
+    lappend out [winfo exists .page] [llength [core::calls {chart go *}]]
+} -result {1 0 0 1}
+
+test page.close-1 {beside a page of a wide window the chart moves, and the page stays} -body {
+    screen_on computer objects [list $::buoy]
+    page::open "Boat data"
+    drive::Settle
     set out [winfo exists .page]
-    # The chart shows above the page, and in no other place of a phone.
     tap 200 20
     lappend out [winfo exists .page] [llength [core::calls {chart go *}]]
     tap 200 100
     lappend out [llength [core::calls {chart go *}]]
-} -result {1 0 0 1}
+} -result {1 1 1 2}
 
 test pick.keys-1 {Escape closes the report} -body {
     screen_on computer objects [list $::buoy]
@@ -1048,7 +1097,7 @@ test pick.hold-3 {the next touch, a move of the chart, and Escape close the card
     screen_on phone follow off objects [list $light]
     at_rest
     set out {}
-    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click "Change the scale"; goto::close}} {
+    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click Menu; menu::close}} {
         rest_at 180 400
         lappend out [hold::shown]
         eval $how
@@ -1086,7 +1135,7 @@ test menu.open-3 {the entries for a place, and for a marker} -body {
     lappend out [drive::sees "Lighted Buoy 5"]
     menu_at 300 200
     lappend out [lrange [choices] 1 2]
-} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
+} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts} {More for the chart}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
 
 test menu.open-4 {a press beside the menu closes it, and does nothing else} -body {
     screen_on computer objects [list $::buoy]
@@ -1216,7 +1265,7 @@ test pick.source-1 {the fold has each attribute, and it is closed at the start} 
     report 200 300
     set out [list [string match *OBJNAM* [.report.rows get 1.0 end]]]
     .report.rows see end
-    drive::click "Data of the chart"
+    drive::click "Chart data"
     lappend out [lrange [split [.report.rows get 1.0 end-1c] \n] end-2 end]
     # The text glides to its place first, and the button with it.
     wait 600
@@ -1224,7 +1273,7 @@ test pick.source-1 {the fold has each attribute, and it is closed at the start} 
     lappend out [string match *OBJNAM* [.report.rows get 1.0 end]]
     # The second object has no data, so it has no fold.
     drive::click "Next: 2 of 2"
-    lappend out [drive::sees "Data of the chart"]
+    lappend out [drive::sees "Chart data"]
 } -result [list 0 [list {OBJNAM  Buoy [exit]} RTPBCN "\u2003SIGPER  4"] 0 0]
 
 test pick.keys-2 {the arrows go through the objects} -body {
@@ -1281,9 +1330,9 @@ test chart.goto-3 {a minus in a field does not zoom the chart} -body {
     lappend out [llength [core::calls {chart zoom *}]]
 } -result {0 1}
 
-test chart.scale-entry-1 {a press on the scale asks for another one} -body {
+test chart.scale-entry-1 {the command asks for another scale} -body {
     screen_on phone scale 50000.0
-    drive::click "Change the scale"
+    goto::scale
     drive::fill Scale "1:25k"
     set out [list [.goto.sub cget -text]]
     drive::click Show
@@ -1292,7 +1341,7 @@ test chart.scale-entry-1 {a press on the scale asks for another one} -body {
 
 test chart.scale-entry-2 {a wrong scale says so, and the five known ones are one press} -body {
     screen_on computer scale 24000.0
-    drive::click "Change the scale"
+    goto::scale
     drive::fill Scale abc
     drive::click Show
     set out [list [.goto.sub cget -text] [core::calls {chart zoom *}]]
@@ -1328,7 +1377,7 @@ test hud.night-1 {the panels and the chart go to night, and back} -body {
 
 test window.building-1 {the screen says that a chart opens, and why one did not} -body {
     screen_on phone state opening
-    set out [.what.name cget -text]
+    set out [strip]
     set ::core::state {failed "The file is cut off."}
     core::tell Chart
     lappend out [.note.text cget -text]
@@ -1423,33 +1472,30 @@ test alarm.banner-5 {other words come into the banner in place: OK stays, and a 
     set out
 } -result {{1.9 m } 1 0 {1.8 m } 1 0 {1.4 m } 1 0}
 
-# Jeremy saw the words "Old charts can miss a danger" go down with each alarm
+# Jeremy saw the words "Old charts may be missing a danger" go down with each alarm
 # (2026-12-25). They stand in the middle of the row of the buttons, and an alarm
 # comes below that row in each window.
-test alarm.banner-place {the words of the app stand in the middle of the top row, and no alarm moves them} -body {
+test alarm.banner-place {the words of the app stand in the bar, and no alarm moves them} -body {
     set out {}
     foreach size {700x900 390x844} {
         screen_on computer
         wm geometry . $size
-        hud::status old "Old charts can miss a danger"
+        hud::status old "Old charts may be missing a danger"
         drive::Settle
-        lassign [box .what] x y x1 y1
-        set was [box .what]
-        # In the middle, or whole and as near to it as the compass lets them be
-        lappend out [expr {abs(($x + $x1) / 2.0 - [winfo width .] / 2.0) <= 1 || $x1 == [lindex [box .compass] 0] - 8}]
+        set was [box .bar.words]
         set seen {}
         foreach alerts [list [list [danger 1 alarm]] [list [danger 1 alarm] [danger 2 alarm]] [list [danger 1 alarm] [danger 2 alarm] [danger 3 warning]]] {
             set ::core::alerts $alerts
             core::tell Alerts
             drive::Settle
             lassign [box .alert] ax ay ax1 ay1
-            lappend seen [expr {[box .what] eq $was}] [expr {$ay >= $y1}] [expr {abs(($ax + $ax1) / 2.0 - [winfo width .] / 2.0) <= 1}]
+            lappend seen [expr {[box .bar.words] eq $was}] [expr {$ay1 <= [lindex $was 1]}] [expr {abs(($ax + $ax1) / 2.0 - [winfo width .] / 2.0) <= 1}]
         }
         lappend out [lsort -unique $seen]
         # The banner goes to the foot, and the words stay.
         set ::core::danger [list vessel [list [expr {[winfo width .] / 2}] 100]]
         wait 3300
-        lappend out $::alarm::side [expr {[box .what] eq $was}]
+        lappend out $::alarm::side [expr {[box .bar.words] eq $was}]
         set ::core::danger {}
         set ::core::alerts {}
         core::tell Alerts
@@ -1457,24 +1503,22 @@ test alarm.banner-place {the words of the app stand in the middle of the top row
         drive::Settle
     }
     set out
-} -result {1 1 foot 1 1 1 foot 1}
+} -result {1 foot 1 1 foot 1}
 
 # At 360 points the words were cut at "Old charts can miss a dang" (the walk of
 # 2026-12-25): the middle has less room at its right than at its left there.
-test alarm.banner-whole {the words of the app are whole in the smallest phone, and still in the middle where they fit} -body {
+test alarm.banner-whole {the words of the app are whole in the bar of the smallest phone} -body {
     set out {}
-    foreach size {360x640 390x844 700x480} {
+    foreach size {320x568 360x640 390x844 700x480} {
         screen_on computer
         wm geometry . $size
-        hud::status old "Old charts can miss a danger"
+        hud::status old "Old charts may be missing a danger"
         drive::Settle
-        lassign [box .what] x y x1 y1
-        set need [expr {[font measure {Inter -16 bold} "Old charts can miss a danger"] + 28}]
-        lappend out [expr {$x1 - $x >= $need}] [expr {$x1 <= [lindex [box .compass] 0]}] [expr {abs(($x + $x1) / 2.0 - [winfo width .] / 2.0) <= 1}] [wrong]
+        lappend out [strip] [expr {[winfo width .bar.words] >= [winfo reqwidth .bar.words]}] [wrong]
         hud::status old ""
     }
-    set out
-} -result {1 1 0 {} 1 1 1 {} 1 1 1 {}}
+    lsort -unique $out
+} -result {{} 1 {Old charts may be missing a danger}}
 
 test alarm.banner-2 {at most two, the first one the most urgent, and a count of the others} -body {
     screen_on computer alerts [list [danger 1 alarm] [danger 2 warning] [danger 3 warning] [danger 4 warning]]
@@ -1533,6 +1577,29 @@ test alarm.place-2 {the banner does not go away from under a finger} -body {
     wait 4300
     lappend out [lindex [stands] 0]
 } -result {top foot}
+
+test alarm.page-1 {an alarm over an open page leaves the arrow, the title, and the cross of it free, and OK too} -body {
+    set bad {}
+    foreach {device size} {phone 390x844 phone 320x568 phone 667x375 computer 800x480 computer 844x390 computer 1280x800} {
+        foreach page {Settings Waters} {
+            screen_on $device
+            wm geometry . $size
+            drive::Settle
+            page::open Charts
+            page::go $page
+            drive::Settle
+            set ::core::alerts [list [danger 1 alarm]]
+            core::tell Alerts
+            drive::Settle
+            update
+            foreach w {.page.top.back .page.top.title .page.top.close .alert.r1.ok} {
+                set at [winfo containing [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}]]
+                if {$at ne $w} { lappend bad "$size $page $w is under $at" }
+            }
+        }
+    }
+    join $bad \n
+} -result {}
 
 test alarm.place-3 {a second alarm does not move the OK of the first one, and "no sound" is the last line} -body {
     set out {}
@@ -1992,11 +2059,11 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set ::core::progress $::work
     core::tell Library
     # A chart is there already, so only the line at the bar shows the work.
-    lappend out [winfo ismapped .what] [dict get $::hud::busywith ready]
+    lappend out [expr {[strip] ne ""}] [dict get $::hud::busywith ready]
     dict set ::core::progress state done
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
     core::tell Library
-    lappend out [winfo ismapped .what] [lindex [core::calls {chart open *}] end]
+    lappend out [expr {[strip] ne ""}] [lindex [core::calls {chart open *}] end]
     # The new charts come into view, then all of them open there.
     core::tell Chart
     # The first view goes closer before that.
@@ -2006,7 +2073,7 @@ test library.prepare-1 {a cell gets ready with its progress, and opens} -body {
     set ::core::view {-76.5 38.9 12 0}
     core::tell View Chart
     lappend out [lindex [core::calls {chart open *}] end] [lindex [core::calls {chart go *}] end]
-} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12 -rotation 0 -ease 0}}
+} -cleanup { set ::chart::loose {} } -result {{{library prepare /c/US5MD1MC.000}} {{chart open /c/one.pmtiles}} 0 0.2857142857142857 0 {chart open {/d/a.pmtiles /d/b.pmtiles}} {chart open {/c/one.pmtiles /d/a.pmtiles /d/b.pmtiles}} {chart go -76.5 38.9 -zoom 12.0 -rotation 0 -ease 0}}
 
 test window.open-error-1 {a file that is no chart says why} -body {
     screen_on phone progress $::work
@@ -2032,6 +2099,64 @@ test chart.open-view-3 {the charts of this device open at the start, when the co
     lappend out [core::calls {chart open *}] [.start.look cget -text] [.start.early cget -text]
 } -result {1 {{chart open {}} {chart open /d/a.pmtiles}} {Show my charts} {Not for navigation}}
 
+# Where the first page put the states in the window: LEFT TOP RIGHT BOTTOM
+proc states_at {} {
+    lassign [lindex [core::calls {chart go *}] end] - - lon lat - zoom
+    set world [expr {256 * 2 ** $zoom}]
+    lassign $::start::states west south east north
+    set x [expr {[winfo width .chart] / 2.0 - $lon / 360.0 * $world}]
+    set y [expr {[winfo height .chart] / 2.0 - [noaa::Up $lat] * $world}]
+    list [expr {$x + $west / 360.0 * $world}] [expr {$y + [noaa::Up $north] * $world}] [expr {$x + $east / 360.0 * $world}] [expr {$y + [noaa::Up $south] * $world}]
+}
+test start.view-1 {the first page shows the whole states, in the part of the window that its card leaves free} -body {
+    set out {}
+    foreach {width height} {390 844 1024 768 1280 800} {
+        screen_on phone
+        wm geometry . ${width}x$height
+        start::show
+        drive::Settle
+        lassign [states_at] left top right bottom
+        set card [winfo rooty .start]
+        lappend out [expr {$left >= 0 && $top >= 0 && $right <= $width && ($bottom <= $card || $right <= [winfo rootx .start])}]
+        # The first page after it leaves them in sight too, beside itself.
+        page::open Terms
+        drive::Settle
+        if {$width > 880} { lappend out [expr {$right <= [winfo rootx .page]}] }
+        page::close
+    }
+    set out
+} -result {1 1 1 1 1}
+
+test start.view-2 {a device with charts or a place of the last time keeps its view, and so does a person who moved the map} -body {
+    set out {}
+    foreach with {{remembered 1} {sets {{on 1 read 1 outdated 0}}}} {
+        screen_on phone {*}$with
+        start::show
+        drive::Settle
+        lappend out [llength [core::calls {chart go *}]]
+    }
+    screen_on phone
+    start::show
+    drive::Settle
+    lappend out [llength [core::calls {chart go *}]]
+    set ::core::view {10 50 6 0}
+    wm geometry . 1024x768
+    drive::Settle
+    lappend out [llength [core::calls {chart go *}]]
+    # Also after a step and back, and when only a turn of the map is theirs.
+    drive::click "Get free charts from NOAA"
+    drive::click Back
+    lappend out [winfo exists .start] [llength [core::calls {chart go *}]]
+    screen_on phone
+    start::show
+    drive::Settle
+    lset ::core::view 3 45
+    set ::core::calls {}
+    wm geometry . 1024x768
+    drive::Settle
+    lappend out [llength [core::calls {chart go *}]]
+} -result {0 0 1 1 1 1 0}
+
 test start.kept-1 {a settings file that would not read is named on the first page, and nothing is said else} -cleanup { unset -nocomplain ::core::damaged } -body {
     set out {}
     foreach path {"" /home/me/lookout/settings.json.broken-1766630000000-0 /home/me/lookout/settings.json} {
@@ -2042,7 +2167,7 @@ test start.kept-1 {a settings file that would not read is named on the first pag
         update
         if {![winfo exists .start.kept]} { lappend out none; continue }
         # Inside the card, also with a long name.
-        lappend out [winfo ismapped .start.kept] [string match "*[file tail $path]" [.start.kept cget -text]] [string match "*cannot save*" [.start.kept cget -text]] \
+        lappend out [winfo ismapped .start.kept] [string match "*[file tail $path]" [.start.kept cget -text]] [string match "*can't read or save*" [.start.kept cget -text]] \
             [expr {[winfo reqwidth .start.kept] <= [winfo width .start]}]
     }
     set out
@@ -2066,29 +2191,29 @@ test start.charts-1 {with charts on this device, the way to them is the first an
         }
     }
     join $out \n
-} -result {{noaa 1} {open 0} {online 0} {look 0}
-open
+} -result {{noaa 1} {online 0} {open 0} {look 0}
+online
 Set up later
-{noaa 1} {open 0} {online 0} {look 0}
-open
+{noaa 1} {online 0} {open 0} {look 0}
+online
 Set up later
-{look 1} {noaa 0} {open 0} {online 0}
+{look 1} {noaa 0} {online 0} {open 0}
 noaa
 Show my charts
-{look 1} {noaa 0} {open 0} {online 0}
+{look 1} {noaa 0} {online 0} {open 0}
 noaa
 Show my charts
-{look 1} {noaa 0} {open 0} {online 0}
+{look 1} {noaa 0} {online 0} {open 0}
 noaa
 Show my charts
-{look 1} {noaa 0} {open 0} {online 0}
+{look 1} {noaa 0} {online 0} {open 0}
 noaa
 Set up later
-{noaa 1} {open 0} {online 0} {look 0}
-open
+{noaa 1} {online 0} {open 0} {look 0}
+online
 Set up later
-{noaa 1} {open 0} {online 0} {look 0}
-open
+{noaa 1} {online 0} {open 0} {look 0}
+online
 Set up later}
 
 test chart.open-view-1 {the app starts at the last place, and a chart that a person opens comes into view} -body {
@@ -2288,7 +2413,7 @@ test library.damaged-1 {a damaged chart that was left out is said at the end of 
     drive::Settle
     set told {}
     foreach w [winfo children .page.view.rows] { if {[winfo exists $w.text]} { lappend told [$w.text cget -text] } }
-    lappend out [expr {"The other charts opened. Get the damaged file again, and add it once more." in $told}]
+    lappend out [expr {"Get the damaged file again and add it. The other charts are fine." in $told}]
     lappend out [charts::Damaged 3]
 } -cleanup { set ::chart::loose $::loose; set ::ready::asked {}; page::close } -result {{1 chart is damaged and was left out. Get the file again.} 0 {1 chart, 1 kB. 1 chart is damaged and was left out} 1 {3 charts are damaged and were left out}}
 
@@ -2412,7 +2537,7 @@ test boat.connections-1 {one press connects Signal K on this computer} -body {
     drive::choose Menu "Boat data"
     drive::click "Signal K on this device"
     set out [list [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]]
-    lappend out [drive::sees "Not connected. The app tries again by itself."]
+    lappend out [drive::sees "Not connected. Trying again…"]
     set ::core::answer connected
     plugin::Ask
     update
@@ -2570,14 +2695,14 @@ test boat.discovery-5 {a system with no search shows the page as before, and an 
     page::open "Boat data"
     update
     lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
-    lappend out [drive::sees "This device finds no instruments by itself. Add each one with its address."] [drive::sees "Add connection"]
+    lappend out [drive::sees "Add each instrument by its address."] [drive::sees "Add connection"]
     lan::says browse _signalk-ws._tcp {error {the Avahi daemon is not running}}
     page::refresh
     set times 0
     set all .page
     while {$all ne ""} {
         set all [lassign $all w]
-        if {[winfo class $w] in {Label Message} && [string match "This device finds no*" [$w cget -text]]} { incr times }
+        if {[winfo class $w] in {Label Message} && [string match "Add each instrument*" [$w cget -text]]} { incr times }
         lappend all {*}[winfo children $w]
     }
     lappend out $times
@@ -2587,16 +2712,16 @@ test boat.discovery-6 {when one search fails and another one finds a server, the
     screen_on phone
     drive::choose Menu "Boat data"
     lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
-    set out [list [drive::sees "This device finds no instruments by itself. Add each one with its address."]]
+    set out [list [drive::sees "Add each instrument by its address."]]
     lan::server _signalk-ws._tcp Aurora aurora.local. 3000
     lappend out [drive::sees Aurora] \
-        [drive::sees "This device finds no instruments by itself. Add each one with its address."] \
-        [drive::sees "This device cannot look for every kind of instrument. Add a missing one with its address."]
+        [drive::sees "Add each instrument by its address."] \
+        [drive::sees "Not in the list? Add it by its address."]
 } -result {1 1 0 1}
 
 test settings.plugin-rows-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
-    foreach {page name} {Ships "Course vector" Alarms "Collision alarm" Display "Upwind angle"} {
+    foreach {page name} {Ships "Course line" Alarms "Collision alarm" Display "Upwind angle"} {
         screen_on computer
         page::open Settings
         drive::click $page
@@ -2622,14 +2747,14 @@ test plugin.list-1 {a plugin that stopped says why} -body {
     screen_on computer plugins [list {*}$stopped {id org.example.tides name Tides version 2.1 origin installed live 1 state running detail {} items {} rights {} settings {}}]
     page::open Plugins
     set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
-    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of the app. It used too much time."] [drive::sees "Version 2.1. You installed it."]
+    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of Lookout. It used too much time."] [drive::sees "Version 2.1. You installed it."]
 } -result {On Stopped 1 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
     lmap {state detail} {connected "42 msg/s" connected "0 deltas/s" connected "own ship not named" reconnecting "" unreachable "" no_address ""} {
         plugin::State [dict create items [list [dict create id a state $state detail $detail]]] {id a} 1
     }
-} -result {Connected {Connected. Nothing comes yet.} {Connected. Own ship not named.} {Not connected. The app tries again by itself.} {No answer. Is the address right, and is it switched on?} {No address yet. Put one in, and the app connects.}}
+} -result {Connected {Connected. No data yet.} {Connected. Own ship not named.} {Not connected. Trying again…} {No answer. Check the address, and that it is turned on.} {Enter an address to connect.}}
 
 set ::tides {id org.example.tides name "Tides" version 1.0 rights {"Draw on the chart." "Fetch data from: tides.example.org."}}
 
@@ -2688,7 +2813,7 @@ test plugin.install-2 {an update says what is new, and an older version says so}
     screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} off {"Draw on the chart."} drops {} older 1}}]
     plugin::Offer /d/Tides.lkplug
     update
-    list [drive::sees "Plugin org.example.tides. Version 1.0, in place of version 2.0."] [drive::sees "This version is older than the one that you have."] [drive::sees "Raise alarms."] [drive::sees "You switched off, and it stays off"] [drive::sees "It has already"] [llength [drive::Name [drive::find Update -role button]]]
+    list [drive::sees "Plugin org.example.tides. Version 1.0, in place of version 2.0."] [drive::sees "You have a newer version."] [drive::sees "Raise alarms."] [drive::sees "Stays off"] [drive::sees "It has already"] [llength [drive::Name [drive::find Update -role button]]]
 } -result {1 1 1 1 1 1}
 
 test plugin.install-3 {a damaged file says why, and opens nothing} -body {
@@ -2720,10 +2845,10 @@ proc says {id state detail} {
     lindex [hud::Status] 0
 }
 
-test plugin.notice-1 {what a plugin has for the mariner stands in the line at the top, and ends with its next state} -body {
+test plugin.notice-1 {what a plugin has for the mariner stands in the line of the bar, and ends with its next state} -body {
     screen_on phone
     set out [list [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]]
-    lappend out [says org.beetlebug.ais notice "No ships heard for 3 min"] [.what.name cget -text]
+    lappend out [says org.beetlebug.ais notice "No ships heard for 3 min"] [strip]
     lappend out [says org.beetlebug.ais degraded "3 targets, no own position: no CPA"]
     lappend out [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]
 } -result {{} {No ships heard for 3 min} {No ships heard for 3 min} {} {}}
@@ -2777,7 +2902,7 @@ test plugin.gone-1 {Save, Remove, and a switch do no harm when the plugin went w
 
 test plugin.notice-2 {a plugin of the app that warns comes before what always stands there, one of somebody else after it, and a press opens the plugins} -body {
     screen_on phone
-    hud::status old "Old charts can miss a danger"
+    hud::status old "Old charts may be missing a danger"
     set out [list [says org.beetlebug.ais notice "No ships heard for 4 min"]]
     {*}[lindex [hud::Status] 1]
     update
@@ -2790,7 +2915,7 @@ test plugin.notice-2 {a plugin of the app that warns comes before what always st
     lappend out [lindex [hud::Status] 0]
     hud::status old ""
     lappend out [lindex [hud::Status] 0]
-} -result {{No ships heard for 4 min} Plugins {Old charts can miss a danger} {Plugin Ships (AIS): No ships heard for 4 min}}
+} -result {{No ships heard for 4 min} Plugins {Old charts may be missing a danger} {Plugin Ships (AIS): No ships heard for 4 min}}
 
 test plugin.notice-3 {a plugin that is off says nothing, long words end, and the page of the plugin has them} -body {
     screen_on phone
@@ -2804,7 +2929,7 @@ test plugin.notice-3 {a plugin that is off says nothing, long words end, and the
     page::open Plugins
     update
     drive::click "Ships (AIS)" -role button
-    lappend out [drive::sees On] [drive::sees "Part of the app. No ships heard for 3 min."]
+    lappend out [drive::sees On] [drive::sees "Part of Lookout. No ships heard for 3 min."]
 } -result {{} 60 {} 1 1}
 
 test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
@@ -2812,7 +2937,7 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
     page::open Plugins
     update
     drive::click "Own ship" -role button
-    list [drive::sees Waiting] [drive::sees "Part of the app. Waiting for position."]
+    list [drive::sees Waiting] [drive::sees "Part of Lookout. Waiting for position."]
 } -result {1 1}
 
 # The boat is at -76.4596 38.9671.
@@ -2928,7 +3053,7 @@ test ais.target-list-5 {the page waits a moment for the first ships, and does no
     sea {}
     table::open
     drive::Settle
-    set out [llength [lsearch -all [drive::names] "Nothing to show yet.*"]]
+    set out [llength [lsearch -all [drive::names] "No ships yet.*"]]
     sea $::ships
     after 200 {set ::go 1}; vwait ::go
     drive::Settle
@@ -2942,7 +3067,7 @@ test ais.target-list-5 {the page waits a moment for the first ships, and does no
     set ::table::patience 0
     after 200 {set ::go 1}; vwait ::go
     drive::Settle
-    lappend out [llength [lsearch -all [drive::names] "Nothing to show yet.*"]]
+    lappend out [llength [lsearch -all [drive::names] "No ships yet.*"]]
 } -cleanup { set ::table::patience 1500 } -result {0 1 1}
 
 test ais.target-list-4 {with no plugin that looks, the page has the ships, and says that nobody looks for a collision} -body {
@@ -3137,8 +3262,8 @@ test library.switch-1 {the switch of a set changes the chart, and the place stay
     set ::core::sets [lreplace $::two 1 1 [dict replace [lindex $::two 1] on 1]]
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
     core::tell Library
-    list [core::calls {library switch *}] [core::calls {chart open *}] $chart::fitting $chart::place
-} -result {{{library switch {/d/The Bay.zip} 1}} {{chart open {/d/a.pmtiles /d/b.pmtiles}}} 0 {-76.4767 38.9763 14 0}}
+    list [core::calls {library switch *}] [core::calls {chart open *}] $chart::fitting [core::calls {chart go *}]
+} -result {{{library switch {/d/The Bay.zip} 1}} {{chart open {/d/a.pmtiles /d/b.pmtiles}}} 0 {}}
 
 test library.remove-1 {a set has a page of its own, and Remove asks first} -setup {
     rename ::tk_messageBox ::real_box
@@ -3151,7 +3276,7 @@ test library.remove-1 {a set has a page of its own, and Remove asks first} -setu
         drive::choose Menu Charts
         drive::click "The Bay: more"
         lappend out [.page.top.title cget -text]
-        drive::click "Remove from the list"
+        drive::click "Remove"
         lappend out [core::calls {library remove *}] [page::at]
     }
     lappend out $::asked
@@ -3162,13 +3287,13 @@ test library.stop-2 {the page shows the work, and Stop ends it} -body {
     drive::choose Menu Charts
     set ::core::progress {state working path "/d/The Bay.zip" done 1 total 4 chart x reason {} left 170}
     core::tell Library
-    set out [list [expr {"Getting ready: The Bay.zip, 1 of 4, about 3 minutes left" in [text_of]}] [winfo ismapped .what]]
+    set out [list [expr {"Getting ready: The Bay.zip, 1 of 4, about 3 minutes left" in [text_of]}] [expr {[strip] ne ""}]]
     drive::click Stop
     lappend out [core::calls {library stop}]
     set ::core::progress {state failed path "/d/The Bay.zip" done 1 total 4 chart x reason "the disk is full"}
     core::tell Library
     lappend out [expr {"The Bay.zip did not open" in [text_of]}] [expr {"The disk is full." in [text_of]}] [winfo exists .note]
-} -result {1 0 {{library stop}} 1 1 0}
+} -result {1 1 {{library stop}} 1 1 0}
 
 test settings.about-1 {the version and the chart engine are words alone: a ring is the sign of a thing that is off} -body {
     screen_on computer
@@ -3199,7 +3324,7 @@ test settings.open-1 {on a computer the settings have their list beside the page
     lappend out [.page.top.title cget -text]
     drive::click Close
     lappend out [winfo exists .page]
-} -result {1 0 Settings 1 0 About Settings 0}
+} -result {1 1 Settings 1 0 About Settings 0}
 
 # Opens a page of the settings and gives what the core has for NAME after SCRIPT.
 proc setting {name script} { uplevel 1 $script; drive::Settle; lookout::mariner get $name }
@@ -3217,22 +3342,22 @@ test settings.category-1 {the amount on the chart, and Base says what is missing
     screen_on computer
     page::open Display
     set out [setting category { drive::click Base }]
-    lappend out [expr {"Base is not enough to find your way. Many marks and dangers are not on it." in [text_of]}]
+    lappend out [expr {"Not enough to navigate. Many marks and dangers are hidden." in [text_of]}]
     lappend out [setting category { drive::click All }]
 } -result {base 1 other}
 
 test settings.far-1 {a switch shows the small things from far away too} -body {
     screen_on computer
     page::open Display
-    set at [list drive::click "Small things from far away" -role "check box"]
+    set at [list drive::click "Small details when zoomed out" -role "check box"]
     list [setting far-out $at] [setting far-out $at]
 } -result {1 0}
 
 test settings.symbols-1 {the three switches of the symbols} -body {
     screen_on computer
     page::open Display
-    list [setting simple-symbols { drive::click "Simple symbols" -role "check box" }] [setting sectors { drive::click "Full lines of the lights" -role "check box" }] \
-        [setting boundaries { drive::click "Symbols on boundaries" -role "check box" }]
+    list [setting simple-symbols { drive::click "Simple symbols" -role "check box" }] [setting sectors { drive::click "Long light sectors" -role "check box" }] \
+        [setting boundaries { drive::click "Symbols along boundaries" -role "check box" }]
 } -result {1 1 plain}
 
 test settings.sizes-1 {the size stops at the one of S-52 and at twice} -body {
@@ -3243,9 +3368,9 @@ test settings.sizes-1 {the size stops at the one of S-52 and at twice} -body {
     flex scroll .page.view 0 200
     drive::Settle
     set out {}
-    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: less" }]] }
+    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "Symbols and text: less" }]] }
     lookout::mariner set size 1.98
-    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "All symbols and text: more" }]] }
+    foreach n {1 2} { lappend out [format %.2f [setting size { drive::click "Symbols and text: more" }]] }
     set out
 } -result {1.00 1.00 2.00 2.00}
 
@@ -3274,6 +3399,10 @@ test settings.depth-unit-1 {feet change the numbers and not the meters, and plus
 test settings.shades-1 {with two colors the two lines that the chart does not use are gone} -body {
     screen_on phone
     page::open Depths
+    # The page ends above the bar, and a person scrolls to the row.
+    drive::Settle
+    flex scroll .page.view 0 1000
+    drive::Settle
     drive::click Two
     list [settings::get shades] [expr {"Shallow water" in [text_of]}] [expr {"Deep water" in [text_of]}] [expr {"Safety line" in [text_of]}]
 } -result {2 0 0 1}
@@ -3335,7 +3464,7 @@ test setup.warning-1 {the first page says that this is a prototype and no certif
         lappend out {*}[hidden_on_start]
     }
     lappend out [.start.early cget -text] [.start.warning cget -text]
-} -cleanup { set ::start::version "" } -result {{Not for navigation} {Lookout is a prototype, and no certified navigation system. Always have official charts aboard.}}
+} -cleanup { set ::start::version "" } -result {{Not for navigation} {Lookout is a prototype, not a certified navigation system. Always carry official charts.}}
 
 # The rows of the open page that have a word at their right
 proc rows_of {} {
@@ -3367,7 +3496,7 @@ test setup.depths-2 {a text that is no draft changes nothing, and says why} -bod
         lappend out [lindex [::lookout::mariner boat] 0] [lindex [split [$w.text cget -text] ,] 0]
     }
     lsort -unique -stride 2 -index 1 $out
-} -result {1.8 {30 m is the most} 2.4 {From the waterline to the lowest point of the keel} 1.8 {Type a number}}
+} -result {1.8 {30 m is the most} 2.4 {From the waterline to the bottom of the keel} 1.8 {Type a number}}
 
 test setup.depths-3 {the chart gets a typed draft at Enter, at the way out of the field, and with the page, and not before} -body {
     set out {}
@@ -3388,7 +3517,13 @@ test setup.depths-7 {with no draft there is no boat: the field is empty, the pag
     screen_on phone
     page::open Boat
     drive::Settle
-    set out [list [[depths::Field] get] [rows_of] [drive::sees "Use these depths"] [drive::sees "With no number the safety line stays at 5 m."]]
+    set out [list [[depths::Field] get] [rows_of] [drive::sees "Use these depths"]]
+    # The page ends above the bar, and a person scrolls to the line.
+    flex scroll .page.view 0 1000
+    drive::Settle
+    lappend out [drive::sees "With no number the safety line stays at 5 m."]
+    flex scroll .page.view 0 0
+    drive::Settle
     drive::click "1 m"
     drive::click Feet
     drive::click Meters
@@ -3499,7 +3634,7 @@ test settings.soundings-1 {the depth numbers follow the amount, or are always or
     page::open Depths
     update
     flex scroll .page.view 0 1000
-    list [setting soundings { drive::click Always }] [setting soundings { drive::click Never }] [setting soundings { drive::click "With All" }]
+    list [setting soundings { drive::click Always }] [setting soundings { drive::click Never }] [setting soundings { drive::click "In All" }]
 } -result {on off category}
 
 test settings.fallback-font-1 {a language that the font of the chart cannot write gets a font of the system} -setup {
@@ -3552,7 +3687,7 @@ test settings.quality-1 {the five switches of the warnings} -body {
     page::open Advanced
     lmap {text name} {
         "Zoomed in too far" overscale "Dangers in shallow water" isolated-dangers "Quality of the survey" data-quality
-        "Signs for more information" callouts "Edges of the data" meta-bounds
+        "Information signs" callouts "Edges of the data" meta-bounds
     } { setting $name { drive::click $text -role "check box" } }
 } -result {0 1 1 1 1}
 
@@ -3642,6 +3777,272 @@ test library.prepare-2 {a chart that is ready already comes into view, and not a
     core::calls {chart open *}
 } -result {{chart open /c/US5MD1MC.pmtiles}}
 
+test library.near-1 {the charts around the place open first, also over the 180th meridian} -body {
+    screen_on phone
+    set charts {/a /b /c /d /e}
+    set boxes {{-76.6 38.8 -76.4 39.0} {} {-71.0 42.0 -70.8 42.2} {179.9 -17.0 180.1 -16.8} {-90 20 -60 50}}
+    list [chart::Near {-76.5 38.9 13 0} $charts $boxes] [chart::Near {-179.95 -16.9 13 0} $charts $boxes] [chart::Near {179.95 -16.9 13 0} $charts $boxes] [chart::Near {-76.5 38.9 13 0} /c {{-71.0 42.0 -70.8 42.2}}] [chart::Near {-76.5 38.9 13 0} $charts {}]
+} -result {{{/a /b /e} {/c /d}} {{/b /d} {/a /c /e}} {{/b /d} {/a /c /e}} {/c {}} {{/a /b /c /d /e} {}}}
+
+test library.near-5 {just outside of the charts those next to the place open first, and far away all do} -body {
+    screen_on phone
+    set charts {/a /b}
+    set boxes {{-76.5 38.8 -76.4 39.0} {-123 47 -122 48}}
+    set step [chart::Reach {-76.5 38.9 13 0}]
+    lmap away {0.9 1.1 3.9 15.9 17} { chart::Near [list [expr {-76.5 - $away * $step}] 38.9 13 0] $charts $boxes }
+} -result {{/a /b} {/a /b} {/a /b} {/a /b} {{/a /b} {}}}
+
+test library.near-2 {with the place of the last time the near charts open, and the others behind them} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    set out {}
+    trace add execution ::lookout::chart enter {apply {{c op} { if {[lindex $c 1] eq "open"} { lappend ::out $c } }}}
+    set ::out {}
+    chart::Reload
+    set ::out
+} -result {{::lookout::chart open /near.000 -behind /far.000}}
+
+test library.near-3 {a start opens the charts at the last place first, and only when the place is known} -body {
+    set out {}
+    foreach was {1 0} {
+        screen_on phone remembered $was sets {{on 1 read 1 outdated 0}} charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+        set ::opened {}
+        trace add execution ::lookout::chart enter {apply {{c op} { if {[lindex $c 1] eq "open"} { lappend ::opened [lrange $c 2 end] } }}}
+        set ::core::state opening
+        ready::open
+        core::tell Library Library
+        lappend out {*}$::opened
+        set ::opened {}
+        set ::core::state open
+        core::tell Chart
+        drive::Settle
+        lappend out -> {*}$::opened
+    }
+    set out
+} -result {{{}} -> {/near.000 -behind /far.000} {{}} {{/near.000 /far.000}} ->}
+
+test library.near-4 {water away from the last place says that its charts still open, until they are there} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    set home $::core::view
+    chart::Reload
+    set out {}
+    foreach {waiting view} [list 7232 $home 7232 {-71 42 14 0} 7232 $home 7232 [lreplace $home 2 2 9] 7232 {-71 42 14 0} 0 {-71 42 14 0}] {
+        set ::core::view $view
+        set was $::core::waiting
+        set ::core::waiting $waiting
+        core::tell [expr {$was == $waiting ? "View" : "Chart"}]
+        drive::Settle
+        lappend out [chart::Step] [aim::Water {}]
+    }
+    set out
+} -result {{} {No chart here} {Opening the charts here…} {The chart here still opens} {} {No chart here} {Opening the charts here…} {The chart here still opens} {Opening the charts here…} {The chart here still opens} {} {No chart here}}
+
+test library.near-6 {the charts of a new place come before the others, and each of them is asked for once} -body {
+    set charts {}
+    set boxes {}
+    foreach {name lon} {home -76.5 york -74 york2 -74.01 boston -71 maine -68} {
+        lappend charts /$name
+        dict set boxes /$name [list [expr {$lon - 0.1}] 38.8 [expr {$lon + 0.1}] 39.1]
+    }
+    screen_on phone charts $charts boxes $boxes
+    chart::Reload
+    set ::core::waiting 4
+    core::tell Chart
+    set out [list [core::calls {chart open *}]]
+    # The third step has fewer that wait, but the others came first.
+    foreach {lon waiting coming} {-74 4 1 -74 4 1 -74 2 1 -74 2 0 -71 2 1 -71 1 0 -74 1 0 -76.5 1 0 -68 1 1 -68 0 1 -68 0 0} {
+        set ::core::waiting $waiting
+        set ::core::coming $coming
+        set ::core::view [list $lon 38.95 14 0]
+        core::tell Chart
+        core::tell View
+        if {$chart::soon ne ""} { vwait ::chart::soon }
+        set asked [core::calls {chart sooner *}]
+        lappend out [llength $asked] [lindex $asked end 2] [chart::Waits]
+    }
+    set out
+} -result {{{chart open /home -behind {/york /york2 /boston /maine}}} 1 {/york /york2} 1 1 {/york /york2} 1 1 {/york /york2} 1 1 {/york /york2} 0 2 /boston 1 2 /boston 0 2 /boston 0 2 /boston 0 3 /maine 1 3 /maine 1 3 /maine 0}
+
+test library.stays-1 {a person who moves the chart while the charts open stays there} -body {
+    screen_on phone charts /near.000 boxes {/near.000 {-76.6 38.8 -76.4 39.1}}
+    chart::Reload
+    set ::core::view {-74 40.7 13 0}
+    core::tell View
+    core::tell Chart
+    set out [core::calls {chart go *}]
+    chart::Reload {-71 42 12 0}
+    core::tell Chart
+    lappend out {*}[core::calls {chart go *}]
+} -result {{chart go -71 42 -zoom 12 -rotation 0 -ease 0}}
+
+test library.near-10 {the charts around the boat come before the others, when the view is somewhere else} -body {
+    set charts {}
+    set boxes {}
+    foreach {name west} {a -76.6 b -71.1 c -60.1} { lappend charts /$name; dict set boxes /$name [list $west 38.8 [expr {$west + 0.2}] 39.1] }
+    screen_on phone charts $charts boxes $boxes
+    dict set ::core::fix state none
+    chart::Reload
+    set ::core::waiting 2
+    set out {}
+    # No position, then one far from the view. The next words of the boat ask for nothing.
+    foreach fix {{state none lon 0 lat 0} {state live lon -60 lat 38.95} {state live lon -60.001 lat 38.95} {state live lon -71 lat 38.95}} {
+        set ::core::fix $fix
+        core::tell Boat
+        drive::Settle
+        lappend out [lmap c [core::calls {chart sooner *}] { lindex $c 2 }]
+        # Those of the boat are there.
+        core::tell Chart
+        drive::Settle
+    }
+    set out
+} -result {{} /c /c {/c /b}}
+
+test library.near-9 {a place whose charts are there stays known when a person asked for another one} -body {
+    foreach {name west} {a -76.6 b -71.1 c -60.1} { lappend charts /$name; dict set boxes /$name [list $west 38.8 [expr {$west + 0.2}] 39.1] }
+    screen_on phone charts $charts boxes $boxes
+    chart::Reload
+    set out {}
+    # At the first place, at another one, back again, and then the charts of the other
+    # one come while the last ones still open.
+    foreach {lon waiting coming} {-76.5 2 0 -71 2 1 -76.5 2 1 -76.5 1 0 -71 1 0 -60 1 1 -71 1 1} {
+        foreach what {waiting coming} { set ::core::$what [set $what] }
+        set ::core::view [list $lon 38.95 14 0]
+        core::tell Chart
+        core::tell View
+        if {$chart::soon ne ""} { vwait ::chart::soon }
+        lappend out [chart::Waits]
+    }
+    set out
+} -result {0 1 0 0 0 1 0}
+
+test pick.early-1 {a report from before the charts of its place were there asks once more, and what a person reads stays} -body {
+    foreach {name class} {wreck WRECKS buoy BOYLAT cable CBLSUB} { set $name [dict create title "A $name" subtitle "" class $class rows [list [dict create label Status value here]]] }
+    set out {}
+    foreach step {first second cable gone} {
+        screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+        chart::Reload
+        set ::core::waiting 1
+        set ::core::view {-71 42 14 0}
+        set ::core::at {-71 42}
+        set ::core::objects [list $buoy $cable]
+        core::tell Chart
+        report 200 300
+        if {$step ne "first"} { pick::Next }
+        # Nothing new comes while the charts still open.
+        core::tell Chart
+        drive::Settle
+        set had [llength [core::calls {pick at *}]]
+        set ::core::objects [dict get [dict create first [list $wreck $buoy $cable] second [list $wreck $buoy $cable] cable [list $buoy $cable] gone [list $wreck]] $step]
+        set ::core::waiting 0
+        core::tell Chart
+        core::tell Chart
+        drive::Settle
+        lappend out [list $had [llength [core::calls {pick at *}]] [.report.title cget -text] [.report.next cget -text]]
+    }
+    set out
+} -result {{1 2 {A wreck} {Next: 2 of 3}} {1 2 {A cable} {Next: 1 of 3}} {1 2 {A cable} {Next: 1 of 2}} {1 2 {A wreck} {Next: 1 of 1}}}
+
+test app.names-1 {no file of the app gives a command of another file a second meaning} -body {
+    set app [file join [file dirname [file normalize [info script]]] .. .. app]
+    set twice {}
+    unset -nocomplain from
+    foreach f [lsort [glob $app/*.tcl $app/*/*.tcl]] {
+        set f_ [open $f]
+        # A name with :: before it takes the place of another one on purpose.
+        foreach {- name} [regexp -all -inline -line {^proc ([a-z]+::\w+) } [read $f_]] {
+            if {[info exists from($name)]} { lappend twice "$name: $from($name) [file tail $f]" }
+            set from($name) [file tail $f]
+        }
+        close $f_
+    }
+    list [expr {[array size from] > 500}] $twice
+} -result {1 {}}
+
+test chart.hand-1 {a drag in the whole app says that a hand moves the chart, also while charts open} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-76.6 38.8 -76.4 39.1} /far.000 {-71.0 42.0 -70.8 42.2}}
+    chart::Reload
+    set ::core::waiting 1
+    core::tell Chart
+    set ::hands {}
+    bind .chart <<ChartMoved>> {+lappend ::hands %d}
+    event generate .chart <Button-1> -x 200 -y 300
+    foreach x {210 230 260} { event generate .chart <B1-Motion> -x $x -y 300 }
+    event generate .chart <ButtonRelease-1> -x 260 -y 300
+    core::tell View
+    set ::hands
+} -result mouse
+
+test library.near-7 {each corner of a view that is turned or wider counts} -body {
+    screen_on phone charts {/near.000 /far.000} boxes {/near.000 {-0.1 -0.1 0.1 0.1} /far.000 {5 5 5.1 5.1}}
+    set ::core::view {0 0 14 0}
+    chart::Reload
+    set ::core::waiting 1
+    # The corner of the window, in degrees
+    set corner [expr {hypot([winfo width .], [winfo height .]) / 2 * 360 / (256 * 2 ** 14)}]
+    set out {}
+    foreach {lon zoom} [list 0 14 [expr {$corner * 0.49}] 14 [expr {$corner * 0.51}] 14 0 13.5 0 13.3] {
+        set ::core::view [list $lon 0 $zoom 30]
+        lappend out [chart::Waits]
+    }
+    set out
+} -result {0 0 1 0 1}
+
+test library.bad-1 {a chart file that fails while it is drawn has its name and its reason, one time} -body {
+    screen_on phone sets [list [dict create path /d/bay name NOAA on 1 read 1 charts 9 pictures 0 unprepared 0 refused 0 outdated 0 size 1000 noaa 0 bands {Harbor 9}]]
+    set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart}}
+    core::tell Chart
+    drive::Settle
+    set out [list [.note.text cget -text]]
+    # A bad message stays until a person closes it.
+    .note.close invoke
+    motion::end .note
+    core::tell Chart
+    drive::Settle
+    lappend out [winfo exists .note]
+    set ::core::refused {/d/bay/US5AA.000 {the file changed} /d/bayou/US5CC.000 {it is no chart} /d/bay/US5BB.000 {it is damaged}}
+    core::tell Chart
+    drive::Settle
+    lappend out [.note.text cget -text]
+    page::open Charts; page::go Set /d/bay
+    drive::Settle
+    lappend out {*}[lmap t {US5AA.000 "The file changed" US5BB.000 "It is damaged" US5CC.000} { drive::sees $t }]
+    set ::core::refused {}
+    core::tell Chart
+    drive::Settle
+    lappend out [drive::sees US5AA.000]
+} -result {{US5AA.000 and US5CC.000 are not on the chart. "Charts" has the reasons.} 0 {US5BB.000 is not on the chart: it is damaged.} 1 1 1 1 0 0}
+
+test library.bad-2 {a damaged file is named also when another one is whole again at the same time} -body {
+    screen_on phone
+    set out {}
+    foreach f {US5AA US5BB} {
+        set ::core::refused [list /d/bay/$f.000 {it is damaged}]
+        core::tell Chart
+        drive::Settle
+        lappend out [.note.text cget -text]
+    }
+    set out
+} -result {{US5AA.000 is not on the chart: it is damaged.} {US5BB.000 is not on the chart: it is damaged.}}
+
+test library.lacks-2 {a chart that draws from its own file and lacks an update has the same words as a prepared one} -body {
+    set row {path /d/Bay name Bay on 1 read 1 charts 3 pictures 0 unprepared 0 refused 0 outdated 0 incomplete {} noaa 0 size 2400000 bands {}}
+    screen_on phone sets [list $row] charts /d/Bay/US3CU1EF.000
+    set out {}
+    foreach f {/d/Bay/US3CU1EF.000 /d/Bay/a/US5AA.000 {}} {
+        set ::core::lacking $f
+        core::tell Chart
+        drive::Settle
+        page::open Charts; page::go Set /d/Bay
+        drive::Settle
+        lappend out [lindex [hud::Status] 0] [charts::About $row] [expr {[string match "*[file rootname [file tail $f]] lacks an update. Its file is damaged or missing,*" [join [text_of]]]}]
+        page::close
+    }
+    # Another set does not lack it. A ZIP has its charts in the folder of the app.
+    set ::core::lacking {/d/Bayou/US5CC.000 /app/Bay/US5DD/US5DD.000}
+    core::tell Chart
+    drive::Settle
+    lappend out [charts::About $row] [chart::LackingOf {path /d/Bay.zip made /app/Bay}]
+} -result {{Old charts may be missing a danger} {3 charts, 2 MB. 1 chart is missing an update} 1 {Old charts may be missing a danger} {3 charts, 2 MB. 1 chart is missing an update} 1 {} {3 charts, 2 MB} 0 {3 charts, 2 MB} US5DD}
+
 test library.old-3 {new editions from NOAA that are not ready yet say nothing while the work runs} -body {
     set out {}
     set row {path /n name NOAA on 1 read 1 charts 3 pictures 0 unprepared 3 refused 0 outdated 3 noaa 1 size 5 bands {}}
@@ -3654,7 +4055,7 @@ test library.old-3 {new editions from NOAA that are not ready yet say nothing wh
         lappend out [lindex [hud::Status] 0]
     }
     set out
-} -result {{} {Old charts can miss a danger} {Old charts can miss a danger}}
+} -result {{} {Old charts may be missing a danger} {Old charts may be missing a danger}}
 
 # A chart with a refused update looked like one that is up to date (S-64 2.2.4)
 test library.lacks-1 {a chart that lacks an update is named on the page, on the line at the top, and not when its set is off} -body {
@@ -3671,9 +4072,9 @@ test library.lacks-1 {a chart that lacks an update is named on the page, on the 
         lappend out [lindex [hud::Status] 0]
     }
     set out
-} -result {{Old charts can miss a danger} {3 charts, 2 MB. 1 chart lacks an update} 1 {} {}}
+} -result {{Old charts may be missing a danger} {3 charts, 2 MB. 1 chart is missing an update} 1 {} {}}
 
-test library.count-1 {beside a page of a wide window a person sees the count, and a page of a phone covers it} -body {
+test library.count-1 {beside a page of a wide window a person sees the count, and on a phone after the page} -body {
     set out {}
     foreach {form size} {computer 1280x800 computer 1024x600 phone 390x844} {
         screen_on $form
@@ -3683,11 +4084,13 @@ test library.count-1 {beside a page of a wide window a person sees the count, an
         drive::Settle
         lappend out [strip] [drive::sees "Preparing charts, 120 of 490"] [wrong]
         page::close
+        drive::Settle
+        if {$form eq "phone"} { lappend out [drive::sees "Preparing charts, 120 of 490"] }
         hud::status ready ""
         drive::Settle
     }
     set out
-} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {} 0 {}}
+} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 0 {} 1}
 
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}
@@ -3702,14 +4105,14 @@ test library.old-1 {a chart of an older Lookout says so at the top and on its pa
         lappend out [charts::About [charts::Find /d/Bay]]
     }
     join $out \n
-} -result {Old charts can miss a danger
-3 charts, 2 MB. 1 file not ready. 2 charts can miss a danger
-Old charts can miss a danger
-3 charts, 2 MB. 2 charts can miss a danger
+} -result {Old charts may be missing a danger
+3 charts, 2 MB. 1 file not ready. 2 charts may be missing a danger
+Old charts may be missing a danger
+3 charts, 2 MB. 2 charts may be missing a danger
 
-3 charts, 2 MB. 2 charts can miss a danger}
+3 charts, 2 MB. 2 charts may be missing a danger}
 
-test library.old-2 {a file of an older Lookout that is only open, and on no list, says that it can miss a danger} -body {
+test library.old-2 {a file of an older Lookout that is only open, and on no list, says that it may be missing a danger} -body {
     screen_on phone
     set out {}
     foreach {old f} {/d/a.pmtiles /d/a.pmtiles {} /d/b.pmtiles} {
@@ -3723,13 +4126,13 @@ test library.old-2 {a file of an older Lookout that is only open, and on no list
         proc under {w} { if {[winfo class $w] in {Label Message}} { lappend ::texts [$w cget -text] }; foreach c [winfo children $w] { under $c } }
         set ::texts {}
         under .page
-        lappend out [llength [lsearch -all $::texts "*not on your list. It can miss a danger"]]
+        lappend out [llength [lsearch -all $::texts "*not in your list. It may be missing a danger"]]
         set ::chart::loose {}
         set ::chart::old {}
         page::close
     }
     set out
-} -result {{Old charts can miss a danger} 1 1 {} 0 0}
+} -result {{Old charts may be missing a danger} 1 1 {} 0 0}
 
 test library.prepare-3 {the charts of before that the app reads during the work are not new} -body {
     screen_on phone
@@ -3767,7 +4170,7 @@ test library.drop-1 {a drop on the window goes the way of the dialog} -body {
     event generate . <<Drop:DND_Files>> -data [list /d/US5.000 "/d/My charts"]
     update
     lappend out [core::calls {library prepare *}] [page::at] [winfo exists .note]
-} -result {{Let go to add this to your charts.} {{library prepare /d/US5.000} {library prepare {/d/My charts}}} Charts 0}
+} -result {{Drop to add to your charts} {{library prepare /d/US5.000} {library prepare {/d/My charts}}} Charts 0}
 
 test library.list-6 {two sets of one office have the name of their file too} -body {
     screen_on phone sets [list [dict replace [lindex $two 0] name NOAA] [dict replace [lindex $two 1] name NOAA]]
@@ -3838,52 +4241,35 @@ test window.loader-1 {the start says each step, and the symbols only when they a
     set set {{id a name Bay kind folder path /d/Bay on 1 read 0 outdated 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}}
     screen_on phone state {opening symbols} sets $set
     ready::open
-    set out [list [.what.name cget -text]]
-    foreach state {opening open} { set ::core::state $state; core::tell Chart; lappend out [.what.name cget -text] }
+    set out [list [strip]]
+    foreach state {opening open} { set ::core::state $state; core::tell Chart; lappend out [strip] }
     set ::core::sets [list [dict replace [lindex $set 0] read 1]]
     set ::core::state opening
     core::tell Library
-    lappend out [.what.name cget -text]
+    lappend out [strip]
     set ::core::state open
     core::tell Chart
-    lappend out [winfo exists .note]; wait 500; lappend out [winfo ismapped .what]
-} -result {{Preparing the symbols…} {Finding your charts…} {Finding your charts…} {Opening the chart…} 0 0}
+    lappend out [winfo exists .note]; lappend out [strip]
+} -result {{Preparing the symbols…} {Finding your charts…} {Finding your charts…} {Opening the chart…} 0 {}}
 
-test window.loader-2 {the line at the top says the work on the first charts, a press opens "Charts", and the cross goes before it} -body {
+test window.loader-2 {the line in the bar says the work on the first charts, also beside the name under the cross, and a press opens "Charts"} -body {
     screen_on phone follow off objects [list $water]
     wm geometry . 360x640
     at_rest
     drive::Settle
-    set out [winfo ismapped .what]
+    set out [list [strip]]
     set ::core::progress {state working path /d/Bay.zip done 120 total 939 chart x reason {} left 170}
     core::tell Library
     drive::Settle
-    lappend out [.what.name cget -text] [winfo ismapped .what.go] [wrong]
-    set was [box .what]
+    lappend out [strip] [winfo ismapped .what] [wrong]
     event generate .chart <<ChartMoved>> -data touch
     drive::Settle
     walk 300
-    lappend out [.what.name cget -text] [expr {[lindex [box .what] 1] == [lindex $was 1]}]
-    event generate .chart <<ChartHover>> -data mouse
+    lappend out [.what.name cget -text] [strip] [wrong]
+    .bar.words invoke
     drive::Settle
-    lappend out [.what.name cget -text]
-    .what.name invoke
-    drive::Settle
-    lappend out [page::at] [winfo ismapped .what]
-} -result {0 {Preparing charts, 120 of 939} 0 {} {Depth 1.8 to 3.6 m} 1 {Preparing charts, 120 of 939} Charts 0}
-test hud.what-1 {a long name gets a second and a third line, and a longer one keeps its number} -body {
-    lmap {room name about} {
-        400 "Eastport Harbor Entrance Light 5" "Fl G 4s"
-        300 "Eastport Harbor Entrance Light 5" "Fl G 4s 4.5m 4M"
-        216 "Eastport Harbor Entrance Light 5" "Fl G 4s"
-        216 "Annapolis Harbor Channel Lighted Buoy 14" ""
-        216 "The very long name of a light at the end of a very long pier Light 5" ""
-        216 "The very long name of a light at the end of a very long pier in the harbor of Annapolis Light 5" ""
-        216 "Dangerous submerged wreck in channel" ""
-        216 Wreck ""
-        170 "Harbor Entrance Light 5" ""
-    } { set text [hud::Fitted $room $name $about]; list $text [expr {[tcl::mathfunc::max {*}[lmap l [split $text \n] { font measure {Inter -16 bold} $l }]] <= $room}] }
-} -result [list {{Eastport Harbor Entrance Light 5 · Fl G 4s} 1} {{Eastport Harbor Entrance Light 5} 1} "{Eastport Harbor Entrance\nLight 5} 1" "{Annapolis Harbor Channel\nLighted Buoy 14} 1" "{The very long name of a\nlight at the end of a very\nlong pier Light 5} 1" "{The very long name of a\nlight at the end of a very\nlong pier in the… Light 5} 1" "{Dangerous submerged\nwreck in channel} 1" {Wreck 1} "{Harbor Entrance\nLight 5} 1"]
+    lappend out [page::at]
+} -result {{} {Preparing charts, 120 of 939} 0 {} {Depth 1.8 to 3.6 m} {Preparing charts, 120 of 939} {} Charts}
 
 # The width, the height, and the corner of the line, less those at the start
 proc grown {} { lmap a [box .what] b $::start { expr {$a - $b} } }

@@ -79,26 +79,11 @@ proc hud::Needle {} {
     if {[dict get [ztk::accessible $compass] -name] ne $name} { ztk::accessible $compass -name $name }
 }
 
-proc hud::zoom {w} {
-    frame $w
-    ztk::class $w add round
-    foreach {id icon name steps} {in plus "Zoom in" 1 out minus "Zoom out" -1} {
-        button $w.$id -image icon-$icon -width 36 -height 44 -command [list ::lookout::chart zoom $steps]
-        ztk::class $w.$id add half
-        ztk::accessible $w.$id -name $name
-    }
-    frame $w.line -height 1
-    ztk::class $w.line add rule
-    pack $w.in -padx 1 -pady {1 0}
-    pack $w.line -fill x -padx 12
-    pack $w.out -padx 1 -pady {0 1}
-}
-
 proc hud::zoomcell {w} {
     frame $w
     ztk::class $w add clear
     foreach {id icon name steps} {out minus "Zoom out" -1 in plus "Zoom in" 1} {
-        button $w.$id -image icon-$icon -width 36 -height 44 -command [list ::lookout::chart zoom $steps]
+        button $w.$id -image icon-$icon -width 36 -height 44 -command [list hud::Zoom $steps]
         foreach class {half cell} { ztk::class $w.$id add $class }
         ztk::accessible $w.$id -name $name
         pack $w.$id -side left -expand 1
@@ -146,7 +131,7 @@ proc hud::Follow {} {
     if {$new eq "none"} { ztk::accessible $follow -name "No position of the boat" }
     if {$lost} {
         $follow configure -command { screen::note [hud::lost]; after 4000 { if {[winfo exists .note] && [string match "No position*" [.note.text cget -text]]} { screen::note "" } } }
-        ztk::accessible $follow -name "The place of the boat is not known"
+        ztk::accessible $follow -name "Boat position unknown"
     }
     if {$same} return
     {*}$formed

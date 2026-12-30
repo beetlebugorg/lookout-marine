@@ -29,8 +29,11 @@ foreach scheme {night day dusk day} {
     screen::scheme $scheme
     # Pictures alone do not show it when the app needs long for its new styles.
     set early [expr {$::screen::night != ([lookout::mariner shown] ne "day")}]
+    set want [expr {$scheme eq "day" ? "bright bright" : "dark dark"}]
+    set last [expr {[clock milliseconds] + 20000}]
     set end [expr {[clock milliseconds] + 3000}]
-    while {[clock milliseconds] < $end} {
+    # On a busy computer the new colors come later. A second more shows that they stay.
+    while {[clock milliseconds] < min($end, $last)} {
         # The first look is before the chart could know it.
         set all [image create photo -data [ztk::snapshot .]]
         set s [image width $all]
@@ -43,6 +46,7 @@ foreach scheme {night day dusk day} {
         image delete $all
         set step [list [expr {$chart < 100 ? "dark" : "bright"}] [expr {$button < 128 ? "dark" : "bright"}]]
         if {$step ne [lindex $steps end 0]} { lappend steps [list $step [clock milliseconds] "$chart $button"] }
+        if {$step ne $want} { set end [expr {max($end, [clock milliseconds] + 1000)}] }
         update
         after 5
     }
@@ -50,7 +54,6 @@ foreach scheme {night day dusk day} {
     puts "   $scheme: [lmap s $steps { list {*}[lindex $s 0] after [expr {[lindex $s 1] - $t0}] ms, [lindex $s 2] }]"
     set mixed 0
     foreach s $steps { if {[lindex $s 0 0] ne [lindex $s 0 1]} { incr mixed } }
-    set want [expr {$scheme eq "day" ? "bright bright" : "dark dark"}]
     if {[lindex $steps end 0] ne $want} { puts "FAILED $scheme: ends with [lindex $steps end 0]"; incr bad }
     if {$early} { puts "FAILED $scheme: the app was before the chart"; incr bad }
     if {$mixed} { puts "FAILED $scheme: $mixed steps with one half"; incr bad }

@@ -19,7 +19,10 @@ All verbs of this page are questions.
 
 On a tap, ask for a symbol first. Ask for the objects when the answer is empty.
 
+An object is in the answer only when the chart shows it at the scale of the view. This depth contour begins at 1:21,999, so the example goes there first.
+
 ```tcl
+% lookout::chart go -76.47 38.97 -scale 20000
 % lookout::pick at -76.47 38.97 -command answer
 ok {{title {Depth Contour} ... class DEPCNT cell US5MD1MC ... rows {{label {Depth contour} value {5.4 m} depth 0 file {}}} ...
 % lookout::pick symbol 400 300 -command answer

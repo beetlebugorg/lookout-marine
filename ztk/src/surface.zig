@@ -49,10 +49,11 @@ pub const Screen = struct {
     ring: ?shared.Ring = null,
     /// The size that `ring` was made for, in pixels.
     ring_size: [2]u32 = .{ 0, 0 },
-    trips: u32 = 0,
 
     lock: std.Io.Mutex = .init,
     // Under `lock`:
+    /// How many long ways the core went. Only the chart thread changes it.
+    trips: u32 = 0,
     next: ?Frame = null,
     /// A long way that the widget has not begun
     leaps: ?way.Way = null,
@@ -61,8 +62,8 @@ pub const Screen = struct {
     /// Memory for the pixels of the next frames.
     spare: [2][]u8 = .{ &.{}, &.{} },
 
-    pub fn surface(s: *Screen, arrive: *const fn () void, motion: *const fn () ?way.Motion) chart.Surface {
-        return .{ .ctx = s, .open = open, .draw = draw, .close = close, .leap = leap, .arrive = arrive, .motion = motion };
+    pub fn surface(s: *Screen, arrive: *const fn () void, motion: *const fn () ?way.Motion, at: *const fn () ?u32) chart.Surface {
+        return .{ .ctx = s, .open = open, .draw = draw, .close = close, .leap = leap, .arrive = arrive, .motion = motion, .trip = at };
     }
 
     /// After the chart thread and the widget.
@@ -95,6 +96,13 @@ pub const Screen = struct {
         defer s.next = null;
         defer s.leaps = null;
         return .{ .leap = s.leaps, .frame = s.next };
+    }
+
+    /// The number of the last long way of the core
+    pub fn trip(s: *Screen) u32 {
+        s.lock.lockUncancelable(s.io);
+        defer s.lock.unlock(s.io);
+        return s.trips;
     }
 
     /// Drops a long way that the widget has not begun.

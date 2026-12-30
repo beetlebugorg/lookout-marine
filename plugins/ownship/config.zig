@@ -26,8 +26,8 @@ pub const Vector = struct {
     /// the same one asked about own ship, and two different ranges for it in
     /// one settings window would be a puzzle rather than a choice.
     vector_min: lk.Num = .{
-        .label = "Course vector",
-        .desc = "How far ahead of the boat its course line reaches, at the speed it is making now.",
+        .label = "Course line",
+        .desc = "How far ahead it reaches at the speed of now.",
         .unit = "min",
         .min = 1,
         .max = 24,

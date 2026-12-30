@@ -90,7 +90,7 @@ test chart.zoom-1 {the button zooms in} -setup { screen_on phone } -body {
 ```
 
 ```sh
-~/ztk/bin/ztk test test/app/screen.test
+~/ztk/bin/ztk test --allow thread,file,channels,package test/app/screen.test
 ```
 
 The core is a stand-in in these tests. `core::calls` gives what the screen asked of it.

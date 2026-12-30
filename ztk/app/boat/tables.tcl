@@ -149,7 +149,7 @@ proc table::Page {} {
         page::to Plugins "" "" {page::go Plugins}
     }
     if {$rows eq ""} {
-        page::say "Nothing to show yet. The ships come from the AIS of your boat, see \"Boat data\"."
+        page::say "No ships yet. They come from the AIS of your boat. Connect it in \"Boat data\"."
         page::to "Boat data" "" [plugin::Linked] {page::go "Boat data"}
         return
     }

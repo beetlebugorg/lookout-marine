@@ -26,8 +26,10 @@ while read -r path hash; do
   deb=$libs/deb/$(basename "$path")
   [ -f "$deb" ] || curl -sSf -o "$deb" "http://ports.ubuntu.com/ubuntu-ports/$path"
   [ "$(sum "$deb")" = "$hash" ] || { echo "$deb has another hash than $hash" >&2; exit 1; }
-  # The tar of macOS reads a .deb. That of Linux does not, and dpkg-deb does.
+  # The tar of macOS reads a .deb. That of Linux does not, and dpkg-deb and
+  # bsdtar do.
   if command -v dpkg-deb > /dev/null; then dpkg-deb -x "$deb" "$libs"
+  elif command -v bsdtar > /dev/null; then bsdtar -xOf "$deb" 'data.tar*' | bsdtar -xf - -C "$libs"
   else tar -xOf "$deb" 'data.tar*' | tar -xf - -C "$libs"; fi
 done << 'END'
 pool/main/libp/libpng1.6/libpng-dev_1.6.43-5build1_arm64.deb 7dc3a86050310ef00d7d631ee8072f92c6a9f8c1f523fbb0e71ea39dec7c5bac
@@ -46,7 +48,8 @@ for f in "$libs"/usr/lib/aarch64-linux-gnu/*.a "$libs"/usr/lib/aarch64-linux-gnu
 done
 
 pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72-aes-sha2'
-"$zig" build lib $pi -Doptimize=fast --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+. "$top/scripts/chart-store.sh"
+"$zig" build lib $pi -Doptimize=fast $store --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 # The plugins are wasm, so they are the same on each system.
 "$zig" build plugins -Doptimize=fast
 # The app with its plugins, and the small program that measures the chart.

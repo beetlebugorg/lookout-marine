@@ -4,8 +4,10 @@
 
 It writes its port to DIR/port and each request to DIR/log. /style.json is a map
 style with PNG tiles, /red.json another one with the same names in it, and
-/n0.json and so on have a name of their own. The tiles
+/n0.json and so on have a name of their own. /six.json has six sources, and
+/many.json has more than a map can hold. The tiles
 of /broken.json do not come, and /gap.json has one hole in each 16 tiles. /spy.json is one that names files of this device.
+/signs.json has a red sign, a green name, a blue circle, and a black border on each tile.
 /satellite/tiles.json is a TileJSON, and /satellite/moved.json an address that
 moved to it. They have a folder of their own, because the core takes a style.json
 beside a TileJSON. With the file DIR/slow, a tile takes 5 seconds."""
@@ -25,12 +27,61 @@ def png(z, x, y, red):
     """Squares of two colors, so that a person sees each tile."""
     dark = (x + y) % 2
     line = bytes((220 if red else 40, 120 + 60 * dark, 200 - 80 * dark)) * 256
-    raw = b"".join(b"\0" + line for _ in range(256))
+    return image(256, 256, line * 256)
+
+
+def image(width, height, rgb):
+    raw = b"".join(b"\0" + rgb[y * width * 3:(y + 1) * width * 3] for y in range(height))
 
     def part(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
 
-    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw)) + part(b"IEND", b"")
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw)) + part(b"IEND", b"")
+
+
+def varint(n):
+    out = b""
+    while n > 127:
+        out += bytes([n & 127 | 128])
+        n >>= 7
+    return out + bytes([n])
+
+
+def field(number, body):
+    """A part of a vector tile: a number, or bytes with their length."""
+    if isinstance(body, int):
+        return varint(number << 3) + varint(body)
+    return varint(number << 3 | 2) + varint(len(body)) + body
+
+
+def layer(name, kind, commands):
+    """A layer of a vector tile with one feature. KIND 1 is a point and 2 a line."""
+    feature = field(3, kind) + field(4, b"".join(varint(n) for n in commands))
+    return field(3, field(15, 2) + field(1, name.encode()) + field(2, feature) + field(5, 4096))
+
+
+def signs_tile():
+    """The places are in 4096 parts of a tile, each as its distance from the one before, times two."""
+    return (layer("buoy", 1, [9, 1024 * 2, 1024 * 2]) + layer("pile", 1, [9, 3072 * 2, 1024 * 2])
+            + layer("border", 2, [9, 512 * 2, 3072 * 2, 10, 3072 * 2, 0]))
+
+
+def signs_style(base):
+    def sign(name, kind, where, **more):
+        return {"id": name, "type": kind, "source": "v", "source-layer": where, **more}
+    place = lambda x: ["literal", ["left", [x, 0], "right", [-x, 0]]]
+    return {
+        "version": 8, "name": "Signs", "sprite": base + "/sheet",
+        "sources": {"v": {"type": "vector", "tiles": [base + "/signs/{z}/{x}/{y}"], "maxzoom": 14}},
+        "layers": [
+            {"id": "sea", "type": "background", "paint": {"background-color": "#ffffff"}},
+            sign("border", "line", "border", paint={"line-pattern": "black", "line-width": 8}),
+            sign("pile", "circle", "pile", paint={"circle-radius": 10, "circle-color": "#0000ff"}),
+            sign("buoy", "symbol", "buoy", layout={"icon-image": ["image", "red"], "icon-overlap": "always"}),
+            sign("name", "symbol", "buoy", paint={"text-color": "#00ff00"}, layout={
+                "text-field": ["format", "HH", {}], "text-size": 48,
+                "text-variable-anchor-offset": ["interpolate", ["linear"], ["zoom"], 5, place(0.5), 20, place(0.6)]}),
+        ]}
 
 
 class Service(http.server.BaseHTTPRequestHandler):
@@ -53,6 +104,28 @@ class Service(http.server.BaseHTTPRequestHandler):
         z, x, y = self.path[5:-4].split("/")
         return int(x) % 4 == 0 and int(y) % 4 == 0
 
+    def keep(self):
+        """/keep/RULE/N.png with the rule of the service for it: `fresh` for an hour, `check` each
+        time, `never` to keep it, or `plain` with no word. `empty` is a place with nothing (204),
+        and `gone` one that is not there (404), both with no word. The file DIR/new gives another edition,
+        and DIR/dead no file."""
+        has = lambda name: os.path.exists(os.path.join(here, name))
+        if has("slow"):
+            time.sleep(5)
+        if has("dead"):
+            return self.answer(503, b"")
+        rule = self.path.split("/")[2]
+        if rule in ("empty", "gone"):
+            return self.answer(204 if rule == "empty" else 404, b"")
+        mark = '"2"' if has("new") else '"1"'
+        more = {"fresh": {"Cache-Control": "public, max-age=3600", "ETag": mark}, "check": {"Cache-Control": "no-cache", "ETag": mark},
+                "never": {"Cache-Control": "no-store"}, "plain": {}}[rule]
+        if self.headers.get("If-None-Match") == mark:
+            with open(os.path.join(here, "log"), "a") as f:
+                f.write("0 same\n")
+            return self.answer(304, b"", **more)
+        self.answer(200, (mark + self.path).encode() * 100, "image/png", **more)
+
     def do_GET(self):
         with open(os.path.join(here, "log"), "a") as f:
             f.write(f"{self.client_address[1]} {self.path}\n")
@@ -65,6 +138,15 @@ class Service(http.server.BaseHTTPRequestHandler):
             source["tiles"] = [base + "/red/{z}/{x}/{y}.png"]
             style = {"version": 8, "name": "Red map", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
             self.answer(200, json.dumps(style).encode())
+        elif self.path == "/signs.json":
+            self.answer(200, json.dumps(signs_style(base)).encode())
+        elif self.path.startswith("/signs/"):
+            self.answer(200, signs_tile(), "application/x-protobuf")
+        elif self.path.startswith("/sheet") and self.path.endswith(".json"):
+            self.answer(200, json.dumps({"red": {"x": 0, "y": 0, "width": 16, "height": 16, "pixelRatio": 1}, "black": {"x": 16, "y": 0, "width": 16, "height": 16, "pixelRatio": 1}}).encode())
+        elif self.path.startswith("/sheet"):
+            line = b"\xff\0\0" * 16 + b"\0\0\0" * 16
+            self.answer(200, image(32, 16, line * 16), "image/png")
         elif self.path == "/broken.json":
             source["tiles"] = [base + "/broken/{z}/{x}/{y}.png"]
             style = {"version": 8, "name": "Broken", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
@@ -81,6 +163,10 @@ class Service(http.server.BaseHTTPRequestHandler):
             name = self.path[1:-5]
             style = {"version": 8, "name": name, "sources": {name: source}, "layers": [{"id": "a", "type": "raster", "source": name}]}
             self.answer(200, json.dumps(style).encode())
+        elif self.path in ("/six.json", "/many.json"):
+            names = [f"s{i}" for i in range(6 if self.path == "/six.json" else 130)]
+            style = {"version": 8, "name": "Sources", "sources": {n: source for n in names}, "layers": [{"id": n, "type": "raster", "source": n} for n in names]}
+            self.answer(200, json.dumps(style).encode())
         elif self.path == "/spy.json":
             source["tiles"] = ["file://" + here + "/secret/{z}/{x}/{y}.png"]
             style = {"version": 8, "name": "Spy", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
@@ -89,6 +175,8 @@ class Service(http.server.BaseHTTPRequestHandler):
             self.answer(200, json.dumps({"tilejson": "2.2.0", "name": "Satellite", **{k: v for k, v in source.items() if k not in ("type", "tileSize")}}).encode())
         elif self.path == "/satellite/moved.json":
             self.answer(302, b"", Location="/satellite/tiles.json")
+        elif self.path.startswith("/keep/"):
+            self.keep()
         elif self.path.startswith(("/t/", "/red/", "/gap/")):
             if os.path.exists(os.path.join(here, "slow")):
                 time.sleep(5)

@@ -6,7 +6,7 @@
   "rights": ["read-boat", "draw"],
   "work": true,
   "settings": [
-    {"key": "upwind_deg", "label": "Upwind angle", "help": "How close to the true wind the boat holds on the beat. Half the angle you tack through.", "page": "display", "group": "Laylines", "kind": "number", "unit": "deg", "min": 25, "max": 60, "default": 45},
-    {"key": "downwind_deg", "label": "Downwind angle", "help": "How deep the boat runs, measured off the true wind the same way. At 180 the two lines lie on top of each other.", "page": "display", "group": "Laylines", "kind": "number", "unit": "deg", "min": 120, "max": 180, "default": 170}
+    {"key": "upwind_deg", "label": "Upwind angle", "help": "How close to the true wind you can sail. Half of your tacking angle.", "page": "display", "group": "Laylines", "kind": "number", "unit": "deg", "min": 25, "max": 60, "default": 45},
+    {"key": "downwind_deg", "label": "Downwind angle", "help": "How far off the true wind you run. At 180 the two lines are one.", "page": "display", "group": "Laylines", "kind": "number", "unit": "deg", "min": 120, "max": 180, "default": 170}
   ]
 }

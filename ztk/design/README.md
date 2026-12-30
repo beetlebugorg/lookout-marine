@@ -47,7 +47,7 @@ The pictures above are the design, drawn before the app. These two scripts take 
 - `QUIET=100 ZTK_SCALE=2 test/core/boat.sh zig-out/bin/lookout design/shots.tcl CHART.pmtiles FOLDER` writes six pictures for the website, the README, and the guide: `lookout-laptop-day.png`, and the same for `panel` (the 7-inch screen of a Raspberry Pi) and `phone`, each by day and by night. All show the Severn River off Annapolis at 1:20,000. It takes 20 seconds.
 - `MOVE=1 QUIET=100 test/core/boat.sh zig-out/bin/lookout design/parts.tcl CHART.pmtiles FOLDER` writes the window with a number at each part: an SVG for the website, the same as a PNG for the book, and the list of the parts.
 
-`CHART.pmtiles` is the cell US5MD1MC, made by the tile57 of the pin. A chart that an older tile57 made shows the sign "Old charts can miss a danger" in each picture.
+`CHART.pmtiles` is the cell US5MD1MC, made by the tile57 of the pin. A chart that an older tile57 made shows the sign "Old charts may be missing a danger" in each picture.
 
 ## Not checked
 

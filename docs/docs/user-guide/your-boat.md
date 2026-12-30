@@ -23,8 +23,8 @@ Two lines run out of it.
 - **The course line** has a small circle on its end. It shows your way over the
   ground, from the GPS. It reaches as far as you travel in six minutes: at one knot it
   is as long as the heading line, and longer when you go faster. To change the six
-  minutes, open **Ships** in the settings, and set **Course vector** under **Own ship**.
-  **Course vectors** is for the other ships.
+  minutes, open **Ships** in the settings, and set **Course line** under **Own ship**.
+  **Course lines** is for the other ships.
 
 In still water the two lines lie on top of each other. In a tide they do not, and
 the angle between them is your drift.
@@ -64,9 +64,8 @@ The track is not saved. It begins empty each time the app starts.
 Press **Back to boat**, and the chart follows your boat. The boat then stays in the
 lower part of the screen, so you see more of the water ahead.
 
-The button has the outline of a boat. In a wide window it stands in the bar, beside the
-position. While the chart follows, it is quiet, and a press ends it. In a small window the
-button stands above the bar, and it goes while the chart follows.
+The button has the outline of a boat, and it stands at the left end of the bar. While the
+chart follows, it is quiet, and a press ends it.
 
 Drag the chart, and it stops following. Zoom, and it goes on.
 

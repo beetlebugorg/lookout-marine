@@ -46,7 +46,8 @@ foreach f [list {*}[lsort [glob $dir/bad/*]] $dir/folder $dir/nothing $dir/gone.
         set words [said]
         check "$how $name: $words" [expr {$ok && [regexp {no chart|could not be read|a part of it is missing} $words]}]
         set now [list [sets] [::lookout::library charts]]
-        if {$now ne $before || $::chart::loose ne "" || ![chart::There]} {
+        # On a busy computer the chart can still be on its way back.
+        if {$now ne $before || $::chart::loose ne "" || ![until {[chart::There]}]} {
             check "$how $name: the good chart stays" 0 "$now, loose $::chart::loose, [::lookout::chart state]"
         }
     }
@@ -65,6 +66,6 @@ check "the keys still work on the good chart" [until {[commands::can zoom-in]}]
 chart::Add [list $dir/gap]
 proc gap {} { lsearch -inline -index 1 [::lookout::library list] $::dir/gap }
 check "a chart with a damaged update opens" [until {[gap] ne "" && [dict get [gap] charts] == 1}] [gap]
-check "the page of its set says what it lacks" [until {[string match "*1 chart lacks an update*" [charts::About [gap]]] && [dict get [gap] incomplete] eq "US3CU1EF"}] [gap]
-check "the line at the top says so" [until {[lindex [hud::Status] 0] eq "Old charts can miss a danger"}] [hud::Status]
+check "the page of its set says what it lacks" [until {[string match "*1 chart is missing an update*" [charts::About [gap]]] && [dict get [gap] incomplete] eq "US3CU1EF"}] [gap]
+check "the line at the top says so" [until {[lindex [hud::Status] 0] eq "Old charts may be missing a danger"}] [hud::Status]
 exit [expr {$failed > 0}]

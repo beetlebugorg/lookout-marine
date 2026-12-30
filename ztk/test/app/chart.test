@@ -19,12 +19,14 @@ proc screen {{device phone}} {
     core::clear
     set ::now 100000
     set ::follow off
+    set ::trip 3
     set ::place {-76.46633 38.97017}
     set ::ask {}
     set ::events {}
     core::does chart {verb args} {
         switch $verb {
             follow { return $::follow }
+            trip { return $::trip }
             place { set ::ask [lindex $args end] }
         }
     }
@@ -56,7 +58,7 @@ proc wait {ms} {
 # The calls of the chart that change it, with numbers of two decimals.
 proc moves {{pattern *}} {
     lmap c [core::calls] {
-        if {[lindex $c 0] ne "chart" || [lindex $c 1] in {follow place} || ![string match $pattern [lindex $c 1]]} continue
+        if {[lindex $c 0] ne "chart" || [lindex $c 1] in {follow place trip} || ![string match $pattern [lindex $c 1]]} continue
         lmap word [lrange $c 1 end] { short $word }
     }
 }
@@ -118,6 +120,50 @@ test chart.fling-2 {a finger that rests before the lift gives no speed} -setup s
     touch up 0 160 100
     moves fling
 } -result {}
+test chart.fling-2b {a short rest before the lift is enough, and a slow end is none} -setup screen -body {
+    touch down 0 100 100 move 0 130 100 move 0 160 100
+    incr ::now 45
+    touch up 0 160 100
+    set rest [moves fling]
+    touch down 0 100 100 move 0 130 100 move 0 160 100
+    incr ::now 20
+    touch up 0 160 100
+    list $rest [moves fling]
+} -result {{} {{fling 750 0}}}
+test chart.fling-2d {a slow device gives the places further apart, and a throw stays one} -setup {screen computer} -body {
+    set out {}
+    foreach {gap rest} {35 45 35 60 10 45} {
+        chart::Press .chart 100 100 0
+        set t 1000
+        foreach x {130 160 190} { chart::Mouse Move .chart $x 100 [incr t $gap] }
+        set had [llength [moves fling]]
+        chart::Mouse Up .chart 190 100 [incr t $rest]
+        lappend out [expr {[llength [moves fling]] - $had}]
+    }
+    return $out
+} -result {1 0 0}
+test chart.fling-2c {the times of the mouse count and not when the app gets them} -setup {screen computer} -body {
+    # The app gets all of these at once, as after a long draw. The first hand stood
+    # still for 150 ms, and the second one let go while it moved.
+    chart::Press .chart 100 100 0
+    foreach {x t} {130 2010 160 2020 190 2030} { chart::Mouse Move .chart $x 100 $t }
+    chart::Mouse Up .chart 190 100 2180
+    set rest [moves fling]
+    chart::Press .chart 100 100 0
+    foreach {x t} {130 3010 160 3020 190 3030} { chart::Mouse Move .chart $x 100 $t }
+    chart::Mouse Up .chart 190 100 3040
+    list $rest [moves fling]
+} -result {{} {{fling 2000 0}}}
+test chart.fling-2e {a finger that rolls while it lifts throws nothing, and a short throw or one back to the start stays one} -setup screen -body {
+    # 14 pixels in 20 ms are fast, and still a tap that rolled
+    touch down 0 100 100 move 0 104 100 move 0 111 101 up 0 114 101
+    set roll [moves fling]
+    touch down 0 100 100 move 0 112 100 move 0 124 100 move 0 136 100 up 0 136 100
+    set short [llength [moves fling]]
+    incr ::now 5000
+    touch down 0 100 100 move 0 200 100 move 0 300 100 move 0 200 100 move 0 110 100 up 0 110 100
+    list $roll $short [lindex [moves fling] end]
+} -match glob -result {{} 1 {fling -* 0}}
 test chart.fling-3 {a finger stops the glide, and that touch is no tap} -setup screen -body {
     touch down 0 100 100 move 0 130 100 move 0 160 100 up 0 160 100
     set ::events {}
@@ -219,6 +265,54 @@ test menu.open-1 {a long press, and the chart stays when the finger moves after 
     wait 350
     list [moves] $::events
 } -result {{} {ChartMenu 120 130 touch}}
+test chart.away-1 {on a long way to another place a finger, a click, and a long press take nothing: the screen still shows the old place} -setup screen -body {
+    set ::trip away
+    touch down 0 120 130 up 0 120 130
+    # The picture of the new place comes before the tap would.
+    set ::trip 4
+    wait 350
+    set ::trip away
+    event generate .chart <Button-1> -x 200 -y 200
+    event generate .chart <ButtonRelease-1> -x 200 -y 200
+    wait 350
+    touch down 0 120 130
+    wait 600
+    touch up 0 120 130
+    event generate .chart <Button-3> -x 90 -y 80
+    drive::Settle
+    set none $::events
+    set ::trip 4
+    touch down 0 120 130 up 0 120 130
+    wait 350
+    list $none $::events
+} -result {{} {ChartTap 120 130 touch}}
+test chart.away-2 {the chart goes to another place between the finger and the tap: nothing} -setup screen -body {
+    touch down 0 120 130 up 0 120 130
+    set ::trip 4
+    wait 350
+    touch down 0 120 130
+    set ::trip 5
+    wait 600
+    touch up 0 120 130
+    list [moves] $::events
+} -result {{} {}}
+test chart.away-4 {after a tap the chart leaves, and a second finger comes down elsewhere: nothing for the first} -setup screen -body {
+    touch down 0 120 130 up 0 120 130
+    set ::trip away
+    touch down 0 300 300 up 0 300 300
+    wait 350
+    set away $::events
+    # With no way the first tap is done when the second finger comes.
+    set ::trip 4
+    touch down 0 120 130 up 0 120 130 down 0 300 300
+    list $away $::events
+} -result {{} {ChartTap 120 130 touch}}
+test chart.away-3 {a finger still ends a long way, and moves the chart} -setup screen -body {
+    set ::trip away
+    set ::chart::glides 1
+    touch down 0 200 200 move 0 240 200 move 0 260 200
+    list [lindex [moves] 0] [panned]
+} -cleanup { set ::chart::glides 0 } -result {{fling 0 0} {60 0}}
 test menu.open-2 {the right button} -setup {screen computer} -body {
     ztk::inject . motion 90 80
     ztk::inject . press 3 90 80

@@ -146,6 +146,17 @@ pub fn motion() ?way.Motion {
     return data(shown orelse return null).motion;
 }
 
+/// The number of the long way whose view is on the screen. Null while a way is on, and
+/// after it until a picture of the new view is there: the core has the new view already,
+/// so a point of the screen is another place for it.
+pub fn trip() ?u32 {
+    const last = screen.trip();
+    // With no widget there is no picture that can be late.
+    const d = data(shown orelse return last);
+    if (d.motion != null or d.trip != last) return null;
+    return d.trip;
+}
+
 fn onBeat(ctx: ?*anyopaque) void {
     const w: *Widget = @ptrCast(@alignCast(ctx.?));
     const d = data(w);

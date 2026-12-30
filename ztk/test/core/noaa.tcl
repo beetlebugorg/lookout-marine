@@ -136,6 +136,54 @@ if {$start eq "cut"} {
     lookout::noaa looks 0
     check "the switch turns it off" {[until {![S looks] && [S look] eq "off"}]}
     turn new 0
+} elseif {$start in {stop fails}} {
+    noaa::open
+    until {[S catalog]}
+    choose d5
+    noaa::Get
+    noaa::Agree
+    until {[S work] eq "done"}
+    page::close
+    # The app goes to its new charts by itself, so the test goes to its place after that:
+    # `chart::place` is the place that the app still has to go to.
+    until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9} && [lindex [lookout::chart state] 0] eq "open" && $::chart::place eq ""}
+    proc there {} { expr {[lmap v [lrange [lookout::chart view] 0 2] { format %.2f $v }] eq {-81.45 23.95 12.00}} }
+    for {set i 0} {$i < 10 && ![there]} {incr i} {
+        lookout::chart go -81.45 23.95 -zoom 12
+        until {[there]} 3000
+        until 0 2000
+    }
+    check "the map is at the place" {[there]}
+    proc Depth {status value args} { set ::depth [list $status [lmap x $value { dict getdef $x title "" }]] }
+    # The names of what lies in the middle of the screen
+    proc depth {} {
+        set ::depth ""
+        lookout::pick at {*}[lrange [lookout::chart view] 0 1] -command Depth
+        until {$::depth ne ""} 5000
+        return [lindex $::depth 1]
+    }
+    proc whole {} { until {![lookout::chart building] && [lookout::chart waiting] == 0}; until 0 1500; ztk::snapshot .chart }
+    check "the chart is on the screen" {[until {"914.4 m\u20131828.8 m" in [depth]}]}
+    set before [whole]
+
+    # Both have a new edition. That of US3CU1EF comes, the other one does not.
+    turn new 1
+    turn shoal 1
+    turn slow 1
+    noaa::open
+    lookout::noaa refresh
+    until {[S outdated] == 2}
+    forget
+    noaa::Update
+    check "one new edition came, the other one did not" {[until {[S work] eq "running" && [S done] == 1}] && [S total] == 2}
+    if {$start eq "stop"} { lookout::noaa stop } else { turn slow 0 }
+    # A run with one lost file ends as done, and it counts the file.
+    check "$start: the work ends as it must" {[until {[S work] ni {running none} && ![S preparing]} 60000] && [list [S work] [S done] [S failed]] eq [dict get {stop {stopped 1 0} fails {done 1 1}} $start]}
+    page::close
+    #: test noaa.updates-4 {after a stop the map has the new editions that came}
+    check "$start: a tap gives the new depths" {[until {"001.4 m\u20130003.8 m" in [depth]} 15000]}
+    check "$start: the picture is another one" {[whole] ne $before}
+    turn slow 0
 } elseif {$start eq "first"} {
     # The loader
     proc loads {path} {

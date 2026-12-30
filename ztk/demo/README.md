@@ -8,6 +8,8 @@ zig-out/bin/lookout demo/play.tcl demo/annapolis.demo -again    # again and agai
 zig-out/bin/lookout demo/play.tcl demo/annapolis.demo -finger   # or -mouse, whatever the window is
 ```
 
+The demo begins when its chart is there: before the first step it waits until the chart has something in the middle of the first `start`, for up to three minutes. When none comes, it stops with a line that names the place, and with `-again` it waits anew.
+
 A path of a chart (`.pmtiles`) at the end opens this chart too. A touch, a click, or a key stops the demo, and the app goes on from there, with the settings that the person had before.
 
 **The boat of a demo is not real.** So no file of the app itself can start it, "Demo" stands at the top for as long as a demo plays, and the boat ends with it. Do not play a demo on a boat that is under way.

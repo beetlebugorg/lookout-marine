@@ -72,6 +72,7 @@ proc goto::Make {what title field shut} {
     variable text ""
     variable wrong 0
     # One panel at a time
+    menu::close
     page::close
     destroy .goto
     set w .goto
@@ -157,9 +158,9 @@ proc goto::Go {} {
     close
 }
 
-# The place in the middle and the turn of the chart stay.
+# The turn of the chart stays, and the place under the cross, or in the middle.
 proc goto::To {n} {
     set now [::lookout::chart scale]
-    if {$now > 0} { ::lookout::chart zoom [expr {log($now / double($n)) / log(2)}] }
+    if {$now > 0} { hud::Zoom [expr {log($now / double($n)) / log(2)}] }
     close
 }

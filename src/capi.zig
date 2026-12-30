@@ -198,6 +198,15 @@ export fn lookout_set_cache_dir(path: [*:0]const u8) void {
     lk.setCacheRoot(std.mem.span(path));
 }
 
+export fn lookout_online_cache_dir(out: [*]u8, cap: usize) usize {
+    const dir = lk.onlineCacheDir(gpa) orelse return 0;
+    defer gpa.free(dir);
+    if (dir.len >= cap) return 0;
+    @memcpy(out[0..dir.len], dir);
+    out[dir.len] = 0;
+    return dir.len;
+}
+
 // ---- view ------------------------------------------------------------------
 export fn lookout_fit_chart(h: ?*lookout, out: *lookout_view) void {
     const l = locked(h);
@@ -615,6 +624,13 @@ export fn lookout_overscale(h: ?*lookout) f64 {
     return l.overscale();
 }
 
+/// The zoom from which on a more detailed chart of this view shows, or 0 (lookout.h).
+export fn lookout_finer_zoom(h: ?*lookout) f64 {
+    const l = locked(h);
+    defer l.apiUnlock();
+    return l.finerZoom();
+}
+
 // ---- follow mode -----------------------------------------------------------
 /// Hold own ship at a fixed point on screen — the horizontal centre, three
 /// quarters down the view — and move the chart under it as the fix updates.
@@ -638,6 +654,13 @@ export fn lookout_follow_active(h: ?*lookout) c_int {
     const l = locked(h);
     defer l.apiUnlock();
     return @backingInt(l.followState());
+}
+
+/// Something covers the foot of the view. See lookout.h.
+export fn lookout_follow_foot(h: ?*lookout, points: f32) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.setFoot(points);
 }
 
 /// Course up: turn the chart so own ship's heading points up the screen, and
