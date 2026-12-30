@@ -55,6 +55,40 @@ test choose.cell-4 {its name stands on the line of the other names, and the whol
     }
 } -result {{1 1} {1 1} {1 1}}
 
+test choose.over-1 {the cell has a sign where a scan covers the view, and one press shows the scan} -body {
+    set out {}
+    foreach scan {{} {NOAA_RNC_1 0}} { bar 1280x800 layers [scans {*}$scan]; lappend out [winfo ismapped .bar.numbers.chart.over] }
+    drive::click "Show NOAA RNC 1"
+    core::tell Raster
+    drive::Settle
+    lappend out [dict get [choose::Now] name] $::core::alone
+} -result {0 1 {NOAA RNC 1} 1}
+
+test choose.over-2 {while the scan shows, the button lays the own chart on it and takes it away} -body {
+    bar 1280x800 layers [scans NOAA_RNC_1 1]
+    set out {}
+    foreach n {1 2} {
+        drive::click "Your charts on top" -in .bar
+        core::tell Raster
+        lappend out $::core::alone [expr {"chosen" in [ztk::class .bar.numbers.chart.over]}]
+    }
+    lappend out [choose::shown]
+} -result {1 0 0 1 0}
+
+test choose.over-3 {the name and the button do not lie on each other, on a phone too} -body {
+    lmap size {320x568 390x844 1280x800} {
+        bar $size layers [scans NOAA_RNC_1 0]
+        hud::chosen {speed depth chart}
+        drive::Settle
+        set w .bar.numbers.chart
+        list [expr {[winfo width $w.over] >= 44 && [winfo height $w.over] >= 44}] [expr {[winfo rootx $w.value] + [font measure [$w.value cget -font] [$w.value cget -text]] <= [winfo rootx $w.over] + 4}]
+    }
+} -result {{1 1} {1 1} {1 1}}
+
+test choose.over-4 {"Only the picture" is there only while a picture shows} -body {
+    lmap scan {{} {NOAA_RNC_1 0} {NOAA_RNC_1 1}} { bar 1280x800 layers [scans {*}$scan]; commands::can alone }
+} -result {0 0 1}
+
 test choose.card-1 {a press on the cell opens the card on the bar with the favorites, and another press closes it} -body {
     set out {}
     foreach size {1280x800 1024x600} {

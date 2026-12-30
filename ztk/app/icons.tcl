@@ -47,6 +47,8 @@ image create icon icon-more -data "M5 12a.5.5 0 1 0 .01 0M12 12a.5.5 0 1 0 .01 0
 # The signs of a state: a full dot, and a ring
 image create icon icon-dot -data "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6" -size 16 -stroke 6 -viewbox {0 0 24 24}
 image create icon icon-ring -data "M12 5a7 7 0 1 0 0 14a7 7 0 0 0 0-14" -size 16 -stroke 3 -viewbox {0 0 24 24}
+image create icon icon-layers -data "M12 4l8.500 4.500l-8.500 4.500l-8.500-4.500z M3.500 13.500l8.500 4.500l8.500-4.500" -size 24 -stroke 2 -viewbox {0 0 24 24}
+image create icon icon-checked -data "M5 12.500l4.500 4.500l9.500-10" -size 20 -stroke 3 -viewbox {0 0 24 24}
 image create icon icon-check -data "M6 12.500l4 4l8-9" -size 16 -stroke 3 -viewbox {0 0 24 24}
 # A star, and a full one: an icon has only lines, so smaller stars fill it.
 apply {{} {
