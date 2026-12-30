@@ -59,6 +59,15 @@ is "a JPEG of 1500 wide" "$(identify -format '%m %w' "$t/inner.jpg")" "JPEG 1500
 mkdir "$t/svgbad"; echo '<svg xmlns="http://www.w3.org/2000/svg"><text>1</text></svg>' > "$t/svgbad/a.svg"
 is "an SVG with no PNG inside: pack stops" "$(pics pack "$t/svgbad" "$t/o5" bad && echo made || grep -c 'needs one PNG inside' "$t/out")" 1
 
+# The picture of a shared link: share.png of 1800 x 900 with noise, as guide.sh makes it.
+mkdir "$t/sharein" "$t/sharex"
+convert -size 1800x900 plasma:fractal -seed 5 "$t/sharein/share.png"
+pics pack "$t/sharein" "$t/shareout" share1
+is "share.png becomes share.jpg alone" "$(tar -tf "$t/shareout/pictures-share1.tar" | tr '\n' ' ')" "share.jpg "
+tar -xf "$t/shareout/pictures-share1.tar" -C "$t/sharex"
+is "a JPEG of 1280 x 640, as GitHub wants it" "$(identify -format '%m %wx%h' "$t/sharex/share.jpg")" "JPEG 1280x640"
+is "with at most 200 KB" "$(find "$t/sharex" -type f -size +200k | wc -l | tr -d ' ')" 0
+
 # ---- fetch ----
 export PICTURES_LIST=$t/release/pictures.tsv
 pics fetch

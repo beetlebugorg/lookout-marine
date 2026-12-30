@@ -106,7 +106,7 @@ noaa_() {
 }
 
 # The smallest change that keeps a picture at most 200 KB: the size of the
-# pictures of Faye (1500 wide), then a lower quality until it fits.
+# pictures (1500 wide, or 1870 high), then a lower quality until it fits.
 convert_() {
   # Names of its own: a function of sh shares the names of its caller.
   cv_png=$1 cv_dir=$2
@@ -114,10 +114,18 @@ convert_() {
   command -v "$im" > /dev/null || die "no ImageMagick: install it (apt install imagemagick)"
   cv_name=$(basename "$cv_png" .png)
   for q in 90 85 80 75 70 65 60 55 50; do
-    "$im" "$cv_png" -resize '1500x1500>' -strip -quality "$q" "$cv_dir/$cv_name.webp"
+    "$im" "$cv_png" -resize '1500x1870>' -strip -quality "$q" "$cv_dir/$cv_name.webp"
     [ "$(size "$cv_dir/$cv_name.webp")" -gt "$most" ] || break
   done
   "$im" "$cv_png" -resize '1500x1500>' -strip -background white -flatten -define jpeg:extent=195kb "$cv_dir/$cv_name.jpg"
+}
+
+# share_ PNG DIR: share.jpg, the picture of a shared link, in the size that
+# GitHub wants, 1280 x 640. A JPEG only, as each app reads it.
+share_() {
+  im=magick; command -v magick > /dev/null || im=convert
+  command -v "$im" > /dev/null || die "no ImageMagick: install it (apt install imagemagick)"
+  "$im" "$1" -resize '1280x640!' -strip -background white -flatten -define jpeg:extent=195kb "$2/share.jpg"
 }
 
 # svg_ SVG DIR: the SVG into DIR, with a JPEG in place of the one PNG inside.
@@ -146,6 +154,7 @@ pack() {
   for f in "$in"/*; do
     [ -f "$f" ] || continue
     case $f in
+      */share.png) share_ "$f" "$t/set";;
       *.png) convert_ "$f" "$t/set";;
       *.svg) svg_ "$f" "$t/set";;
       *.webp|*.jpg) cp "$f" "$t/set/";;
