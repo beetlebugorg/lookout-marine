@@ -89,6 +89,7 @@ pub const Online = struct {
             .{ "problem", try Chart.text(a, s.err) },
             .{ "busy", .{ .int = s.busy } },
             .{ "missing", .{ .int = s.missing } },
+            .{ "lacks", try Chart.text(a, s.lacks) },
             .{ "added", .{ .int = x.added } },
             .{ "links", .{ .dict = links } },
         }) }});

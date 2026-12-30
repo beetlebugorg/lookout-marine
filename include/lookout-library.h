@@ -873,6 +873,9 @@ typedef struct {
     /* 1 while a tile in the view did not come: no connection, or a
      * fault of its service. Parts of the chart are missing then. Say so. */
     int missing;
+    /* The services of those tiles, with a space between, such as
+     * "https://a.example https://b.example". Empty when none is missing. */
+    const char *lacks;
 } lookout_link_state;
 
 /* NULL only when the read cannot be allocated. Poll after

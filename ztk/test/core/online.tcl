@@ -7,9 +7,9 @@ set f [open $dir/port]
 set server http://127.0.0.1:[read $f]
 close $f
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
-# The page "Shown now" loads a picture of each chart that Lookout offers. Here this server
-# gets those requests too, and never the true one.
-set net::instead [list https://tiles.openwaters.io $server]
+# A press on a chart that Lookout offers asks its service. Here this server gets those
+# requests, and never the true one.
+set net::instead [list https://tiles.openwaters.io/seamap/ $server/ https://tiles.openwaters.io $server]
 # The clock with no screen jumps from timer to timer, so 30 seconds are over
 # before a file is here.
 set net::quiet 1000000000
@@ -78,6 +78,50 @@ if {$start eq "first"} {
     turn slow 0
 
     source [file join [file dirname [info script]] kept.tcl]
+
+    # Lookout has its own pictures of the two charts that it offers, so nobody hears of a
+    # person who only looks at the pages. The log has what came to this server in their place.
+    set offered [dict keys $online::known]
+    # The places that show the pictures, and what each one asked for
+    proc look {} {
+        set out {}
+        forget
+        page::open Charts
+        page::go Shown
+        until 0 2000
+        if {[page::at] ne "Shown" || [asked] ne ""} { lappend out Shown [asked] }
+        foreach url $::offered {
+            forget
+            page::go Online $url
+            until 0 2000
+            if {[page::at] ne "Online" || [asked] ne ""} { lappend out $url [asked] }
+            page::back
+        }
+        page::close
+        # A star is no choice of a chart either.
+        set ids [lmap c [choose::all] { if {[dict getdef $c url ""] ni $::offered} continue; dict get $c id }]
+        foreach id $ids { choose::star $id 1 }
+        forget
+        choose::show
+        until 0 2000
+        if {![choose::shown] || [asked] ne ""} { lappend out card [asked] }
+        goto::close
+        foreach id $ids { choose::star $id 0 }
+        if {$out ne ""} { puts "   asked: $out" }
+        return $out
+    }
+    check "nobody is asked before a person chooses an offered chart" {[look] eq ""}
+    forget
+    online::Select [lindex $offered 0]
+    check "a press on one asks its service, and it shows" {[until {[S active] eq [lindex $offered 0]}] && [asked] ne ""}
+    lookout::online select
+    until {[S active] eq "" && $net::wants eq ""}
+    # A new place, so no picture is here already
+    lookout::chart go 20 40 -zoom 9
+    check "nor when a person chose one and went back" {[dict exists [S links] [lindex $offered 0]] && [look] eq ""}
+    lookout::online remove [lindex $offered 0]
+    until {[S links] eq ""}
+    forget
 
     # A chart
     page::open Charts
@@ -156,9 +200,21 @@ if {$start eq "first"} {
     online::Select $server/gap.json
     check "one tile that does not come: the app says so" {[until {[string match "Parts of this chart are missing*" [.credit cget -text]]}]}
     check "and it says so for as long as the hole is there" {![until {![string match "Parts of this chart are missing*" [.credit cget -text]]} 2000]}
+    # Two services: one wants a rest, and the chart of the other one has a hole.
+    set other [string map {127.0.0.1 localhost} $server]
+    online::Select $server/rest.json
+    check "a service that wants a rest: the app says so" {[until {[string match "*its service is busy*" [.credit cget -text]]}]}
+    online::Select $other/gap.json
+    check "the chart of another service: the app says no word of the rest" {[until {[S active] eq "$other/gap.json" && [string match "*no answer from its service*" [.credit cget -text]]}] && [kept::Rests $server/x]}
+    until 0 1000
+    forget
+    dict set kept::resting [net::Host $server] 1
+    kept::Back [net::Host $server]
+    check "the rest is over: the other service is not asked again" {![until {[asked] ne ""} 2000]}
     online::Select $server/style.json
     until {[S active] eq "$server/style.json"}
-    lookout::online remove $server/gap.json
+    foreach link [list $server/gap.json $server/rest.json $other/gap.json] { lookout::online remove $link }
+    set kept::resting {}
 
     # A map has room for some sources only, and a chart that goes gives its place back.
     set seen {}

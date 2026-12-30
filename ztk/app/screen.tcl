@@ -1226,4 +1226,5 @@ proc screen::Scheme {} {
     ztk::class . [expr {$night ? "add" : "remove"}] night
     # The menus and the dialogs of the system follow.
     ztk::style scheme [expr {$night ? "dark" : "light"}]
+    online::Dim
 }

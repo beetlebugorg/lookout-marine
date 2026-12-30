@@ -15,6 +15,13 @@ namespace eval online {
         https://tiles.openwaters.io/seamap/style.json "Open Waters Seamap"
         https://tiles.openwaters.io/seascape/style.json "Open Waters Seascape"
     }
+    # Their pictures: a made-up harbor, always the same. So the app asks no service before a
+    # person chooses its chart.
+    variable home [file dirname [file normalize [info script]]]
+    variable drawn {
+        https://tiles.openwaters.io/seamap/style.json seamap
+        https://tiles.openwaters.io/seascape/style.json seascape
+    }
     # What a person chose, until the core has read it
     variable wanted ""
     variable begun 0
@@ -66,7 +73,7 @@ proc online::Path {url} {
 
 proc online::State {} {
     set s [::lookout::online state]
-    expr {$s eq "" ? {active "" credit "" problem "" busy 0 missing 0 added 0 links {}} : $s}
+    expr {$s eq "" ? {active "" credit "" problem "" busy 0 missing 0 lacks "" added 0 links {}} : $s}
 }
 proc online::shown {} { expr {[dict get [State] active] ne ""} }
 
@@ -115,11 +122,34 @@ proc online::Picture {url kind {on .page}} {
     if {$place eq ""} { set place [lrange [::lookout::chart view] 0 1] }
     set key [list $url $kind]
     if {![dict exists $pictures $key]} {
-        dict set pictures $key [list "" ask]
-        Ask $key
+        variable drawn
+        if {[dict exists $drawn $url]} { dict set pictures $key [list [Drawn $url $kind] ready] } else {
+            dict set pictures $key [list "" ask]
+            Ask $key
+        }
     }
     lassign [dict get $pictures $key] image state
     expr {$image eq "" && $kind in {list tile} && $state eq "none" ? "icon-charts" : $image}
+}
+
+# The drawn picture of a chart of the app: its island for a row, and all of it for the page.
+# With INTO that image gets it.
+proc online::Drawn {url kind {into ""}} {
+    variable drawn
+    variable home
+    set all [image create photo -format png -file [file join $home "[dict get $drawn $url][expr {$::screen::night ? "-night" : ""}].png"]]
+    lassign [dict get {list {144 108 398 96} tile {192 144 374 78} large {880 440 0 0}} $kind] w h x y
+    if {$into eq ""} { set into [image create photo -density 2] }
+    $into copy $all -from $x $y [expr {$x + $w}] [expr {$y + $h}]
+    image delete $all
+    return $into
+}
+
+# The colors changed. A bright picture would blind a person at night.
+proc online::Dim {} {
+    variable drawn
+    variable pictures
+    dict for {key p} $pictures { if {[dict exists $drawn [lindex $key 0]]} { Drawn {*}$key [lindex $p 0] } }
 }
 
 proc online::Ask {key} {
@@ -243,6 +273,7 @@ proc online::Name {url} { expr {[dict exists [All] $url] ? [dict get [All] $url]
 
 proc online::One {url} {
     variable known
+    variable drawn
     set s [State]
     set active [expr {[dict get $s active] eq $url}]
     set image [Picture $url large]
@@ -252,7 +283,10 @@ proc online::One {url} {
         ztk::class $w.room add clear
         label $w.picture -anchor center
         ztk::class $w.picture add thumb
-        ztk::accessible $w.picture -role image -name "Picture of the chart"
+        set example [dict exists $drawn $url]
+        ztk::accessible $w.picture -role image -name [expr {$example ? "Example picture of a chart" : "Picture of the chart"}]
+        # Its word "Example" stands at the lower right.
+        if {$example} { $w.picture configure -anchor se }
         place $w.picture -in $w.room -x 0 -y 0 -relwidth 1 -relheight 1
         bind $w.room <Configure> [list apply {{l width} { $l configure -wraplength [expr {max(40, $width - 16)}] }} $w.picture %w]
         grid $w.room -sticky ew -padx 20 -pady {8 6}
@@ -262,6 +296,7 @@ proc online::One {url} {
     set none [expr {$image eq "" ? [lindex [dict get $::online::pictures [list $url large]] 1] : ""}]
     page::Set $w.picture [dict get {"" "" ask "" busy "" pending "Making a preview…" none "No preview here"} $none]
     if {$active} { page::state "Shown now" "" "" good } else { page::buttons [list [list "Show this chart" [list online::Select $url] main]] }
+    if {[dict exists $drawn $url]} { page::say "The picture is a made-up harbor.[expr {$active ? "" : " The true chart loads when you choose it."}]" }
     Problem $s
     page::say "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."
     page::state "Source" $url "" none

@@ -323,14 +323,14 @@ proc kept::Back {host} {
     set left [expr {[dict getdef $resting $host 0] - [clock milliseconds]}]
     if {$left > 0} { after $left [list kept::Back $host]; return }
     if {![dict exists $resting $host]} return
+    # Another chart can show now, from a service that had no rest.
     set s [online::State]
-    if {[dict get $s missing] && [dict get $s active] ne ""} { ::lookout::online refresh [dict get $s active] }
+    if {$host in [split [dict get $s lacks]] && [dict get $s active] ne ""} { ::lookout::online refresh [dict get $s active] }
 }
 
-# Is there a service that wants no request now?
+# Does the chart of now lack a part because its service wants no request?
 proc kept::pause {} {
-    variable resting
-    foreach until [dict values $resting] { if {[clock milliseconds] < $until} { return 1 } }
+    foreach host [split [dict get [online::State] lacks]] { if {[Rests $host]} { return 1 } }
     return 0
 }
 

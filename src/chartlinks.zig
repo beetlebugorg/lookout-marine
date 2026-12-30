@@ -138,6 +138,13 @@ const TileSource = struct {
     /// The largest zoom that was asked for. A view past it draws these tiles
     /// larger, so a hole of this zoom shows at each deeper one.
     deepest: i32 = 0,
+
+    /// The template of the tile in column X and row Y. The same tile has always
+    /// the same one, so it stays cached at its host.
+    fn templateFor(s: *const TileSource, x: i32, y: i32) ?[]const u8 {
+        if (s.templates.items.len == 0) return null;
+        return s.templates.items[@intCast(@mod(@as(i64, x) + @as(i64, y), @as(i64, @intCast(s.templates.items.len))))];
+    }
 };
 
 /// The place of one tile. `source` is the index of its TileSource.
@@ -298,6 +305,8 @@ pub const State = extern struct {
     busy: c_int,
     /// 1 while the tiles of the active link do not come.
     missing: c_int,
+    /// The services of those tiles, such as "https://a.example https://b.example".
+    lacks: [*:0]const u8,
 };
 
 /// The link list, held until the shell frees it.
@@ -350,6 +359,8 @@ pub const Links = struct {
     holes: std.ArrayList(TileKey) = .empty,
     /// One of the holes is on the screen (`look`), and the UI says so.
     missing: bool = false,
+    /// The services of the holes on the screen, with a space between. Owned.
+    lacks: []u8 = &.{},
 
     epoch: u64 = 0,
     rs: ?*Resolve = null,
@@ -396,6 +407,7 @@ pub const Links = struct {
         self.freeStr(&self.attribution);
         self.freeStr(&self.err);
         self.clearSources();
+        self.freeStr(&self.lacks);
         self.sources.deinit(self.alloc);
         self.holes.deinit(self.alloc);
         for (self.tile_queue.items) |q| self.alloc.free(q.url);
@@ -1428,12 +1440,45 @@ pub const Links = struct {
     /// the chart looks like open water, so the UI says while one is in view.
     /// `own` is true for a hole in the chart of Lookout, which has no link.
     pub fn look(self: *Links, box: Box, zoom: f64, own: bool) void {
-        const now = own or for (self.holes.items) |h| {
-            if (h.source < self.sources.items.len and h.shows(self.sources.items[h.source].deepest, box, zoom)) break true;
-        } else false;
+        var now = own;
+        // A chart has few services, so more than there is room for do not matter.
+        var room: [1024]u8 = undefined;
+        var n: usize = 0;
+        for (self.holes.items) |h| {
+            if (h.source >= self.sources.items.len) continue;
+            const s = &self.sources.items[h.source];
+            if (!h.shows(s.deepest, box, zoom)) continue;
+            now = true;
+            const from = service(s.templateFor(h.x, h.y) orelse continue);
+            if (from.len == 0 or n + from.len + 1 > room.len) continue;
+            var names = std.mem.splitScalar(u8, room[0..n], ' ');
+            while (names.next()) |one| {
+                if (std.mem.eql(u8, one, from)) break;
+            } else {
+                if (n > 0) {
+                    room[n] = ' ';
+                    n += 1;
+                }
+                @memcpy(room[n..][0..from.len], from);
+                n += from.len;
+            }
+        }
+        if (!std.mem.eql(u8, self.lacks, room[0..n])) {
+            const copy = self.alloc.dupe(u8, room[0..n]) catch return;
+            self.freeStr(&self.lacks);
+            self.lacks = copy;
+            self.changed = true;
+        }
         if (now == self.missing) return;
         self.missing = now;
         self.changed = true;
+    }
+
+    /// The part of URL that names its service: "https://a.example:80" of
+    /// "https://a.example:80/1.png". Empty for one with no service.
+    fn service(url: []const u8) []const u8 {
+        const at = (std.mem.indexOf(u8, url, "://") orelse return "") + 3;
+        return url[0 .. std.mem.indexOfAnyPos(u8, url, at, "/?# ") orelse url.len];
     }
 
     pub fn askTile(self: *Links, source: []const u8, provider_req: u64, z: i32, x: i32, y: i32) void {
@@ -1478,17 +1523,14 @@ pub const Links = struct {
         }
     }
 
-    /// Fill a source's url template for one tile. The subdomain pick is
-    /// deterministic, so the same tile keeps hitting the same host and stays
-    /// cached there. TMS counts y from the south.
+    /// Fill a source's url template for one tile. TMS counts y from the south.
     pub fn tileUrl(self: *Links, source: []const u8, z: i32, x: i32, y: i32) ?[]u8 {
         if (z < 0 or z > 30 or x < 0 or y < 0) return null;
         for (self.sources.items) |s| {
             if (!std.mem.eql(u8, s.name, source)) continue;
-            if (s.templates.items.len == 0) return null;
-            const pick: usize = @intCast(@mod(@as(i64, x) + @as(i64, y), @as(i64, @intCast(s.templates.items.len))));
+            const template = s.templateFor(x, y) orelse return null;
             const ty: i64 = if (s.tms) (@as(i64, 1) << @intCast(z)) - 1 - y else y;
-            return fillTemplate(self.alloc, s.templates.items[pick], z, x, ty) catch null;
+            return fillTemplate(self.alloc, template, z, x, ty) catch null;
         }
         return null;
     }
@@ -1501,6 +1543,7 @@ pub const Links = struct {
         self.holes.clearRetainingCapacity();
         if (self.missing) self.changed = true;
         self.missing = false;
+        self.freeStr(&self.lacks);
         for (self.sources.items) |*s| {
             for (s.templates.items) |t| self.alloc.free(t);
             s.templates.deinit(self.alloc);
@@ -1583,6 +1626,7 @@ pub const Links = struct {
             .err = try owned.str(a, self.err),
             .busy = @intFromBool(self.rs != null),
             .missing = @intFromBool(self.missing),
+            .lacks = try owned.str(a, self.lacks),
         });
         return out;
     }
@@ -2685,6 +2729,7 @@ test "chartlinks: a tile is fetched through the same door and answered back" {
     f.links.changed = false;
     f.links.look(all, 4, false);
     try testing.expect(f.links.missing and f.links.changed);
+    try testing.expectEqualStrings("https://a", f.links.lacks);
     f.links.askTile("base", 81, 4, 7, 5);
     try f.answer("4/7/5.png", "TILE", 200);
     f.links.look(all, 4, false);
@@ -2705,6 +2750,7 @@ test "chartlinks: a tile is fetched through the same door and answered back" {
     try f.answer("4/5/5.png", "TILE", 200);
     f.links.look(all, 4, false);
     try testing.expect(!f.links.missing);
+    try testing.expectEqualStrings("", f.links.lacks);
     // A hole in the chart of Lookout counts too.
     f.links.look(all, 4, true);
     try testing.expect(f.links.missing);
@@ -3140,6 +3186,7 @@ test "chartlinks: lookout's own chart reads as an empty active url" {
     try testing.expectEqualStrings("", std.mem.span(r.state.err));
     try testing.expectEqual(@as(c_int, 0), r.state.busy);
     try testing.expectEqual(@as(c_int, 0), r.state.missing);
+    try testing.expectEqualStrings("", std.mem.span(r.state.lacks));
 }
 
 test "chartlinks: a preview names one tile of a chart, at a point" {
