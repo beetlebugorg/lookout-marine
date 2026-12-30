@@ -95,6 +95,15 @@ pub fn build(b: *std.Build) void {
     // has no threads on ARM and no inline assembly of ztcl for Windows.
     const llvm: ?bool = if (optimize == .debug and os == .linux and target.result.cpu.arch == .x86_64) false else null;
     const exe = b.addExecutable(.{ .name = "lookout", .root_module = mod, .use_llvm = llvm, .use_lld = llvm });
+    // `zig build --watch -Dloop` keeps the compiler awake, and an edit of
+    // src/ is in zig-out/bin/lookout after about a second (scripts/loop.sh).
+    // Only this program: a tool of the build that it links incrementally
+    // stays open, and its run fails with FileBusy. The linker of Zig reads
+    // the archives whole, so the core needs -Dwebp=false: else libwebp is in
+    // it and in the image library of ztk, and the link stops.
+    if (b.option(bool, "loop", "Build the lookout program with the incremental compile of Zig, for `zig build --watch -Dloop` (a Debug build on x86_64 Linux)") orelse false) {
+        if (llvm == false) exe.incremental = true else exe.step.dependOn(&b.addFail("-Dloop needs a Debug build on x86_64 Linux: Zig 0.17 compiles incrementally only there").step);
+    }
     if (fits) |step| exe.step.dependOn(step);
     // A Raspberry Pi gets its Vulkan from its own system. The one to link here
     // can ask for a newer libc than the target has.

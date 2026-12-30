@@ -98,6 +98,28 @@ The test refuses a click on a control that is hidden, covered, or outside the wi
 
 Make your test fail one time before you trust it.
 
+## Building the program again at each save
+
+The Tcl files need no build: start the app again, and it reads them. The Zig files in
+`ztk/src/` are the program itself. On x86_64 Linux one command builds it again at each
+save, in about a second:
+
+```sh
+sh scripts/loop.sh
+```
+
+It builds the core one time, in a few minutes, and then waits in `ztk/`. Save a file in
+`ztk/src/`, and `zig-out/bin/lookout` is new after about a second. Start the app again,
+as in the steps above. A fault in your change shows in the window of the loop. Press
+**Ctrl+C** to stop it.
+
+- The program of the loop is a Debug build, made by Zig itself and with no LLVM. Zig 0.17
+  can do that only on x86_64 Linux, so on other systems the script stops and says so.
+- The core comes without WebP, so online elevation tiles in WebP do not draw. Run
+  `zig build lib plugins` afterwards for the core with WebP.
+- It can run all day. In an hour of 30 edits, each took 0.7 to 1.1 seconds, and the
+  compiler held 1.3 GB at the start and at the end. Have 2 GB of memory free for it.
+
 ## Adding a function of the core
 
 Do this when a screen needs something that no command gives.
