@@ -395,7 +395,9 @@ proc page::Place {x y width height is} {
     grid configure .page.view -padx 0
     # A new page is measured below the window, where nobody sees it. With its place
     # of the start, a picture could show it at the top in full before it came in (#138).
-    if {[winfo manager .page] eq ""} { place .page -x $x -y [expr {[winfo height .] + 100}] -width $width } else { place .page -x $x -width $width }
+    # A page on its way to this place keeps its edges. With the width of the end here, the
+    # next line drew it wide, and the step after that made it narrow again.
+    if {[winfo manager .page] eq ""} { place .page -x $x -y [expr {[winfo height .] + 100}] -width $width } elseif {![motion::goes .page $x $width]} { place .page -x $x -width $width }
     update idletasks
     Wrap
     set need [Need]
@@ -859,11 +861,14 @@ proc page::Wrap {} {
     if {![shown] || ![winfo exists .page.view.rows]} return
     set all [winfo width .page.view]
     if {$all < 100} return
+    # On its way the page is narrower than at the end, and its words have the room of the end.
+    set wide [dict getdef [motion::at .page] -width ""]
+    if {$wide eq ""} { set wide [winfo width .page] }
     # Beside a map the foot stands below the map, and has at most the half of the page. With
     # the width of the rows, the two sides took width from each other for ever.
     set rest $all
-    set low [expr {[Split] && [winfo exists .page.beside] ? [winfo width .page] * 49 / 100 : $all}]
-    set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66) - ([winfo manager .page.top.sign] eq "" ? 0 : [winfo reqwidth .page.top.sign] + 14)}]
+    set low [expr {[Split] && [winfo exists .page.beside] ? $wide * 49 / 100 : $all}]
+    set room [expr {$wide - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66) - ([winfo manager .page.top.sign] eq "" ? 0 : [winfo reqwidth .page.top.sign] + 14)}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {

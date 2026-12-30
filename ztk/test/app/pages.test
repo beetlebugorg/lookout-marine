@@ -1,0 +1,138 @@
+# Every page of the app, at the sizes of a phone, a small window, a tablet, and a
+# computer: no part of it is cut off, it scrolls to its end from each point, and while it
+# opens its edges go one way only. The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+namespace eval pages {
+    variable sizes {phone 390x844 phone 844x390 phone 499x785 computer 820x1180 computer 1280x800 computer 1024x600}
+    variable looks {}
+    variable last ""
+}
+# The pages that open with a name alone
+proc pages::all {} {
+    set out {}
+    foreach name [dict keys $::page::pages] {
+        if {![catch { page::open $name; drive::Settle }] && [page::shown] && [winfo exists .page.view.rows]} { lappend out $name }
+        if {[page::shown]} { page::close; drive::Settle }
+    }
+    return $out
+}
+proc pages::on {device size} { screen_on $device; wm geometry . $size; drive::Settle }
+
+# Runs SCRIPT for each page at each size, and gives what it returned, with the place
+proc pages::each {script} {
+    variable sizes
+    set out {}
+    foreach {device size} $sizes {
+        on $device $size
+        foreach name [all] {
+            page::open $name
+            drive::Settle
+            foreach fault [uplevel 1 $script] { lappend out "$size $name: $fault" }
+            page::close
+            drive::Settle
+        }
+    }
+    return $out
+}
+
+# A part of the page that has no room for its words, or that stands over an edge
+proc pages::cut {} {
+    set out {}
+    set left [winfo rootx .page]
+    set right [expr {$left + [winfo width .page]}]
+    foreach w [drive::Widgets .page] {
+        if {![winfo ismapped $w]} continue
+        set short [regsub {^\.page\.(view\.rows\.)?} $w {}]
+        if {[winfo rootx $w] < $left || [winfo rootx $w] + [winfo width $w] > $right} { lappend out "$short stands over the edge" }
+        if {[winfo class $w] ni {Label Button Checkbutton} || [$w cget -text] eq ""} continue
+        if {[winfo reqwidth $w] > [winfo width $w] + 1} { lappend out "$short \"[$w cget -text]\" has [winfo width $w] of [winfo reqwidth $w]" }
+        if {[winfo reqheight $w] > [winfo height $w] + 1} { lappend out "$short \"[$w cget -text]\" is [winfo height $w] high and wants [winfo reqheight $w]" }
+    }
+    return $out
+}
+
+# The wheel at a point of each part of the page. At the end the last row is in sight.
+proc pages::stuck {} {
+    set v .page.view
+    set out {}
+    set high [winfo height $v]
+    set rows [winfo height $v.rows]
+    if {$rows <= $high} { return {} }
+    for {set y 10} {$y < $high} {incr y 50} { for {set x 15} {$x < [winfo width $v]} {incr x 80} {
+        flex scroll $v 0 0
+        update
+        ztk::inject . wheel [expr {[winfo rootx $v] - [winfo rootx .] + $x}] [expr {[winfo rooty $v] - [winfo rooty .] + $y}] -12000
+        drive::Settle
+        set low [expr {[winfo rooty $v.rows] + [winfo height $v.rows] - [winfo rooty $v] - $high}]
+        if {$low > 1} { lappend out "at $x,$y the wheel leaves $low points below the edge" }
+    } }
+    return $out
+}
+
+# Keeps the box {LEFT TOP RIGHT BOTTOM} of the page in each picture. A picture also comes
+# in the middle of a layout, with `update idletasks`, so each `update` counts too.
+proc pages::Look {args} {
+    variable looks
+    variable last
+    if {![winfo exists .page] || [winfo manager .page] eq "" || [winfo y .page] >= [winfo height .]} return
+    set box [list [winfo x .page] [winfo y .page] [expr {[winfo x .page] + [winfo width .page]}] [expr {[winfo y .page] + [winfo height .page]}]]
+    if {$box ne $last} { lappend looks $box; set last $box }
+}
+# Opens the page with SCRIPT, with a new layout in the middle as a new number brings one,
+# and gives each edge that left its way
+proc pages::back {script} {
+    variable looks {}
+    variable last ""
+    trace add execution ::update leave pages::Look
+    set layout [after 60 screen::layout]
+    set end [expr {[clock milliseconds] + 700}]
+    uplevel #0 $script
+    while {[clock milliseconds] < $end} { after 4 { set ::pages::tick 1 }; vwait ::pages::tick; Look }
+    trace remove execution ::update leave pages::Look
+    set out {}
+    foreach n {0 1 2 3} edge {left top right bottom} {
+        set at [lmap box $looks { lindex $box $n }]
+        lassign [list [lindex $at 0] [lindex $at end]] first goal
+        set far 0
+        set before $first
+        foreach a $at {
+            set far [expr {max($far, $goal > $first ? $before - $a : $goal < $first ? $a - $before : abs($a - $first))}]
+            set before $a
+        }
+        if {$far > 3} { lappend out "the $edge edge goes back $far points: $at" }
+    }
+    # On a phone the menu has the whole window, so a page out of it has no way to go.
+    if {[llength $looks] < 5 && !([screen::small] && [lindex $looks 0] eq [lindex $looks end])} { lappend out "only [llength $looks] pictures of the way" }
+    return $out
+}
+
+test pages.cut-1 {no part of a page is cut off} -body { pages::each pages::cut } -result {}
+
+test pages.scroll-1 {the wheel scrolls each page to its end, from each point} -body {
+    pages::each { lrange [pages::stuck] 0 2 }
+} -result {}
+
+test pages.open-1 {the edges of a page that opens go one way, also with a new layout in the middle} -setup {
+    rename motion::less pages::Less
+    proc motion::less {} { return $::pages::still }
+} -body {
+    set out {}
+    foreach {device size} $pages::sizes {
+        foreach {cell name} {settings Settings charts Charts boat {Boat data} ships Ships} {
+            foreach how {alone menu} {
+                set pages::still 1
+                pages::on $device $size
+                if {$how eq "menu"} { menu::Post .bar.turn; drive::Settle }
+                # A busy computer leaves a motion out, and here each one counts.
+                set pages::still [set motion::slow 0]
+                foreach fault [pages::back [expr {$how eq "menu" ? [list .menucard.$cell invoke] : [list page::open $name]}]] { lappend out "$size $name $how: $fault" }
+                set pages::still 1
+                page::close
+                drive::Settle
+            }
+        }
+    }
+    set out
+} -cleanup { rename motion::less {}; rename pages::Less motion::less } -result {}
