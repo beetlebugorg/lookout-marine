@@ -52,6 +52,10 @@ namespace eval hud {
     variable zooms 0
     # 1 when the layout has room for the chart (hud/choose.tcl)
     variable charts 0
+    # 1 when a small window has no room for the chart, and what else a person chose that waits
+    # for a wider window
+    variable nochart 0
+    variable waits {}
 }
 
 proc hud::title {id} { variable long; dict get $long $id }

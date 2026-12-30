@@ -35,7 +35,7 @@ proc crowded {} {
 }
 set sizes {320x568 360x640 390x844 599x700 600x700 640x360 667x375 844x390 800x480 820x1180 1024x768 1280x800 1920x1080}
 
-test bar.bare-1 {with no data the bar has no number and one line for the GPS, and each number comes with its device and stays when that is silent} -body {
+test bar.bare-1 {with no data the bar has no number and one line for the GPS, and in a wide window it is as high as with all, and each number comes with its device and stays when that is silent} -body {
     set out {}
     foreach device {phone computer} {
         screen_on $device fix {state none}
@@ -50,7 +50,7 @@ test bar.bare-1 {with no data the bar has no number and one line for the GPS, an
     set out
 } -result [list \
     {} "Connect a GPS" 1 depth "Connect a GPS" 0 depth "Connect a GPS" 0 \
-    {} "Connect a GPS" 1 depth "Connect\na GPS" 0 depth "Connect\na GPS" 0]
+    {} "Connect a GPS" 0 depth "Connect\na GPS" 0 depth "Connect\na GPS" 0]
 
 test bar.bare-2 {a number goes into the empty bar with a drag and with a press, and stays there with no value} -body {
     set out {}
@@ -291,7 +291,8 @@ test bar.old-1 {the age of each number is whole at each size, on nothing else, a
         foreach {age says} {47 {45 s}  95 {1 min}  3560 {59 min}  86000 {23 h}} {
             aged $size $age
             foreach x [crowded] { lappend bad "$size $says $x" }
-            foreach id [hud::Counted $::hud::order] {
+            # A number that waits for a wider window is not there.
+            foreach id [hud::Counted $::hud::cells] {
                 set f .bar.numbers.$id
                 if {[$f.age cget -text] ne $says || ![winfo ismapped $f.age] || "old" ni [ztk::class $f.value] || [$f.name cget -text] eq ""} { lappend bad "$size $id $says" }
                 foreach part {name value unit age} { if {[winfo x $f.$part] + [winfo reqwidth $f.$part] > [winfo width $f]} { lappend bad "$size $id $says: $part is out of its place, [winfo x $f.$part] + [winfo reqwidth $f.$part] in [winfo width $f]" } }
@@ -753,3 +754,61 @@ test bar.zoom-1 {the buttons for the zoom go to another place in the bar, out of
     drive::click "Zoom out"
     lappend out $::hud::cells [lindex [core::calls {chart zoom *}] end] [crowded]
 } -result {{{chart zoom 1}} 0 {{chart zoom 1}} -1 0 0 {speed depth wind zoom} {chart zoom -1} {}}
+
+# ---- The height
+
+# Each choice of a person, alone and together, with no value and with the longest one
+proc heights {sizes} {
+    set numbers {speed depth wind apparent course heading}
+    set choices [list {} {*}$numbers zoom light ships chart nofix {speed ships} {speed chart ships} \
+        {depth nofix ships chart zoom light} [concat $numbers ships] [concat $numbers ships chart zoom light] [concat zoom light $numbers nofix ships chart]]
+    set out {}
+    foreach size $sizes {
+        foreach data {none some longest} {
+            bar $size {*}[expr {$data eq "none" ? {fix {state none}} : {}}] table [expr {$data eq "longest" ? [list $::person] : ""}]
+            set ::ships::patience 0
+            if {$data eq "none"} { set ::core::values {}; core::boat {state none} {state none} {state none} } \
+                else { dict set ::core::values ais.reports {value 3 age 4 state live} }
+            foreach choice $choices {
+                ::lookout::setup bar [join $choice ,]
+                set ::screen::form ""
+                core::tell Boat
+                ships::Look
+                drive::Settle
+                screen::layout
+                foreach e [crowded] { lappend out "$size $data $choice: $e" }
+                dict lappend high $size [winfo height .bar]
+                if {$choice eq [lindex $choices end]} {
+                    change::show; drive::Settle
+                    dict lappend high $size [winfo height .bar]
+                    change::done
+                }
+            }
+        }
+        set all [lsort -unique [dict get $high $size]]
+        if {[llength $all] > 1} { lappend out "$size $all" }
+    }
+    return $out
+}
+set person [list id 9 at {-76.45 38.95} cells [list "" 972899001 18000 45 0 "" "" unknown alarm 840]]
+test bar.high-1 {no widget changes the height of the bar in a wide window: alone and all together, with no value and with the longest} -body {
+    heights {800x480 820x1180 1024x600 1024x768 1280x800 1450x900 1920x1080}
+} -result {}
+
+proc below {w} { concat $w {*}[lmap c [winfo children $w] { below $c }] }
+test bar.high-2 {what has no room waits, its switch says so, a press in the tray gives it the last place, and a widget that goes brings it back} -body {
+    bar 1024x768 setup_bar speed,depth,wind,course,ships,chart
+    set out [list $::hud::cells $::hud::waits]
+    set ::page::trail {}
+    page::open "Boat bar"
+    lappend out [change::Waits course] [llength [lmap w [below .page] { if {[winfo class $w] ne "Label" || [$w cget -text] ne "No room in this window"} continue; set w }]]
+    page::close
+    change::show
+    change::Tap .tray.all.course; drive::Settle
+    lappend out $::hud::cells $::hud::waits
+    change::Take ships; drive::Settle
+    lappend out $::hud::cells $::hud::waits
+    change::Take course; drive::Settle
+    change::done
+    lappend out [::lookout::setup bar]
+} -result {{speed depth} {wind course} 1 2 {speed course} {depth wind} {speed course depth wind} {} speed,depth,wind,chart,noships}

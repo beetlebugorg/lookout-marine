@@ -133,7 +133,7 @@ proc choose::maps {} {
 # the first raster map, and the layout says whether it has room.
 proc choose::shows {} {
     set marks [hud::marks]
-    expr {"nochart" ni $marks && ("chart" in $marks || $::hud::charts)}
+    expr {"nochart" ni $marks && (("chart" in $marks && !$::hud::nochart) || $::hud::charts)}
 }
 # In the line of a narrow window it has its sign, and in the bar its name above it.
 proc choose::form {narrow {pad 0}} {

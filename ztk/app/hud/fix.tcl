@@ -39,6 +39,9 @@ proc hud::fix {w} {
     foreach {part class} {who name far far} { label $w.$part; ztk::class $w.$part add $class }
     label $w.text -justify left -anchor w -takefocus 1
     ztk::class $w.text add place
+    # Never on the screen: it says how high two lines are.
+    label $w.high -text "0\n0"
+    ztk::class $w.high add place
     grid $w.who -row 0 -column 0 -sticky w
     grid $w.far -row 0 -column 1 -sticky w -padx {8 0}
     grid $w.text -row 1 -column 0 -columnspan 2 -sticky w
@@ -197,4 +200,10 @@ proc hud::Fix {} {
     if {($fixed eq "lost") != ($before eq "lost") && ![fixes]} screen::layout
     if {$at ne "" && [here::shown]} here::Again
     if {$fixed ne $before} connect::Changed
+}
+
+# The height of the bar in a wide window, with PAD points above and below the position
+proc hud::Tall {pad} {
+    variable fix
+    expr {[winfo reqheight $fix.who] + [winfo reqheight $fix.high] + 2 * $pad}
 }

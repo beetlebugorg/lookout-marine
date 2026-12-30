@@ -745,12 +745,37 @@ proc screen::Bar {width h} {
     # numbers keep their room, such as the speed and the depth.
     set free [expr {$one ? $width - ($fix ? 172 * $grown : 0) - 212 - [ships::shows] * [hud::across ships] : 0}]
     set ::hud::charts [expr {[choose::maps] && (!$one || int(($free - [hud::across chart]) / ($least * .95)) >= 2)}]
+    # A small window has no room for the chart that a person put beside the ships and one number.
+    set ::hud::nochart [expr {$one && $free - [hud::across chart] < $least}]
     # Beside the ships and the like a small window has less free room at the position and at the numbers.
     set upper [hud::uppers]
     set room $place
     if {$one && $upper ne "" && $width < 1000} { set room 172; set least [expr {$least * .95}] }
     set rest [expr {$one ? $width - ($fix ? $room * $grown : 0) - 212 : $width - 20}]
     set mine [hud::chosen]
+    # The bar has one line and one height. So with many numbers each is narrower, and the last
+    # ones wait for a wider window.
+    set waits {}
+    if {$one && $mine ne ""} {
+        set need [expr {("zoom" in $mine) * 104 + ("light" in $mine) * int(96 * $grown)}]
+        foreach id $upper { incr need [expr {int([hud::across $id] + 2)}] }
+        set count [llength [hud::Counted $mine]]
+        if {$need + $count * $least > $rest} {
+            if {$fix && $room > 172} { set rest [expr {$rest + ($room - 172) * $grown}]; set room 172 }
+            # Less than this cuts the age of a number.
+            set small [expr {$least * ($width >= 1000 ? .95 : 1)}]
+            while {$need + $count * $small > $rest && [llength $mine] > 1} {
+                # One number stays.
+                set id [lindex $mine end]
+                if {$count == 1 && $id ni $::hud::others} { set id [lindex $mine end-1] }
+                set mine [lsearch -all -inline -exact -not $mine $id]
+                set waits [linsert $waits 0 $id]
+                switch $id { zoom { incr need -104 } light { incr need -[expr {int(96 * $grown)}] } default { incr count -1 } }
+            }
+            set least [expr {min($least, max($small, floor(($rest - $need) / max(1, $count))))}]
+        }
+    }
+    set ::hud::waits $waits
     set zoom [expr {$mine eq "" ? $::hud::zooms : "zoom" in $mine}]
     # A second number is worth more than the buttons for the zoom, when nobody chose.
     if {$one} { foreach id $upper { set rest [expr {$rest - int([hud::across $id] + 2)}] } }
@@ -759,7 +784,7 @@ proc screen::Bar {width h} {
     set light [expr {"light" in $mine}]
     if {$one && $light} { set rest [expr {$rest - int(96 * $grown)}] }
     set most [expr {max(1, int($rest / $least))}]
-    set ids [hud::shows [expr {$one ? $most : max(3, $most)}]]
+    set ids [expr {$mine ne "" ? $mine : [hud::shows [expr {$one ? $most : max(3, $most)}]]}]
     # A drag of the chart with an open report lays out the screen at each step.
     set is [list $width $one $low $slim $ids $grown $wide $fix $upper]
     if {$is eq $form} return
@@ -785,7 +810,7 @@ proc screen::Bar {width h} {
     # The numbers are as high as the position, where their cells have the room.
     set even [expr {$one && $lines == 1}]
     set tall [expr {$even && $rest / max(1, $across - $apart) >= 126 * $grown}]
-    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.ships.text .bar.chart.value] {
+    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.fix.high .bar.ships.text .bar.chart.value] {
         foreach {class on} [list large [expr {!$one}] low $low slim $slim tall $tall] { app::class $w [expr {$on ? "add" : "remove"}] $class }
     }
     set y [expr {$low ? 5 : $h < 600 ? 7 : $one ? 13 : 8}]
@@ -835,6 +860,8 @@ proc screen::Bar {width h} {
             Rule $id [expr {$column - 1}] 0 $lines
             incr column 2
         }
+        # As high as a position in two lines, also when there is none
+        grid rowconfigure $n 0 -minsize [hud::Tall $y]
         grid .bar.turn -in $n -row 0 -column 0 -rowspan $lines -sticky ns
         Rule begin 1 0 $lines
         Rule end $tail 0 $lines
@@ -845,6 +872,7 @@ proc screen::Bar {width h} {
         Rule boat [expr {$tail + 2}] 0 $lines
         grid .compass -in $n -row 0 -column [expr {$tail + 3}] -rowspan $lines -sticky ns
     } else {
+        grid rowconfigure $n 0 -minsize 0
         set tail [expr {$begin + 2 * $across - 1}]
         # The signs alone
         foreach w {.bar.turn .follow .compass} { $w configure -width 36 -height 36 -text "" -compound none }

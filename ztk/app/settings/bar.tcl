@@ -17,14 +17,15 @@ proc bar::Page {} {
     page::say "Hold the bar, or right-click it, to change it there too."
     page::head "What the bar shows"
     foreach id [change::All] {
-        page::on [hud::title $id] [dict getdef $about $id ""] [change::In $id] [list bar::Set $id]
+        set waits [change::Waits $id]
+        page::on [hud::title $id] [expr {$waits ? "No room in this window" : [dict getdef $about $id ""]}] [expr {$waits || [change::In $id]}] [list bar::Set $id]
     }
     page::buttons {{"Let Lookout choose" bar::Auto}}
 }
 
 # The last number stays, so the switch goes back then.
 proc bar::Set {id on} {
-    if {$on} { change::Add $id } else { change::Take $id }
+    if {$on} { change::Add $id wait } else { change::Take $id }
     page::refresh
 }
 proc bar::Auto {} { change::Keep {}; page::refresh }
