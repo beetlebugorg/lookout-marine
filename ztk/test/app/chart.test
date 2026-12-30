@@ -230,18 +230,18 @@ test chart.double-zoom-1 {a double tap zooms in at its place and opens nothing} 
     touch down 0 120 130 up 0 120 130 down 0 124 128 up 0 124 128
     wait 350
     list [moves] $::events
-} -result {{{zoom 1 -at {124 128}}} {}}
+} -result {{{zoom 1 -at {124 128} -symbol 1}} {}}
 test chart.double-zoom-2 {a double click does the same} -setup {screen computer} -body {
     foreach i {1 2} { ztk::inject . motion 90 80; ztk::inject . press 1 90 80; ztk::inject . release 1 90 80 }
     drive::Settle
     wait 350
     list [moves] $::events
-} -result {{{zoom 1 -at {90 80}}} {}}
+} -result {{{zoom 1 -at {90 80} -symbol 1}} {}}
 test chart.double-zoom-3 {the third tap is a new one} -setup screen -body {
     foreach i {1 2 3} { touch down 0 120 130 up 0 120 130 }
     wait 350
     list [moves] $::events
-} -result {{{zoom 1 -at {120 130}}} {ChartTap 120 130 touch}}
+} -result {{{zoom 1 -at {120 130} -symbol 1}} {ChartTap 120 130 touch}}
 test chart.two-finger-tap-1 {a tap with two fingers zooms out} -setup screen -body {
     touch down 0 100 200 down 1 200 200 up 0 100 200 up 1 201 200
     wait 350
@@ -354,7 +354,7 @@ test chart.pinch-zoom-5 {a touchpad zooms at the pointer} -setup {screen compute
     foreach {e d} {Began 1.0 Moved 1.5 Moved 2.0 Ended 2.0} { event generate .chart <<Pinch$e>> -x 70 -y 60 -data $d }
     drive::Settle
     list [zoomed] [lrange [lindex [moves] end] 2 end]
-} -result {1.00 {-at {70 60} -ease 0}}
+} -result {1.00 {-at {70 60} -ease 0 -symbol 1}}
 test chart.twist-1 {10 degrees turn nothing} -setup screen -body {
     twist 200 300 100 10
     list [turned] [moves]
@@ -391,7 +391,7 @@ test chart.wheel-zoom-1 {one step of the wheel zooms at the pointer} -setup {scr
     ztk::inject . wheel 70 60 120
     drive::Settle
     moves
-} -result {{zoom 0.25 -at {70 60}}}
+} -result {{zoom 0.25 -at {70 60} -symbol 1}}
 
 # ---- The cross
 
