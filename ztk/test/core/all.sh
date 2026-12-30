@@ -8,7 +8,10 @@
 # `lookout::library from-files` on, and it gets the cell and no prepared chart. What fails
 # then and not without it is work for the live charts, or a test of the prepared ones only.
 #
-# Not in it: `noaa-speed`, which goes to the server of NOAA, the ones with `screen` in
+# No test has a way to the internet (../offline.py): one that tries to go out fails, and
+# its log names the address.
+#
+# Not in it: `noaa-speed`, which needs a folder with files of NOAA, the ones with `screen` in
 # their name and `demo`, which make pictures for a person, and `chart`, `reference`, and
 # `person`, which have a step or a command of their own. Nor `store`, which needs its own
 # build. It needs python3 and the
@@ -28,6 +31,7 @@ export LOOKOUT_NMEA=127.0.0.1:1 ZTK_HEADLESS=1
 bad=
 ran=0
 
+offline() { python3 "$here/../offline.py" "$@"; }
 run() {
     name=$1
     shift
@@ -40,7 +44,7 @@ run() {
         echo '{"chartsets": {"from-files": true}}' > "$home/config/lookout-marine/settings.json"
     fi
     from=$(date +%s)
-    HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_CACHE_HOME=$home/cache timeout 400 "$@" > "$log/$name.log" 2>&1
+    HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_CACHE_HOME=$home/cache offline timeout 400 "$@" > "$log/$name.log" 2>&1
     code=$?
     rm -rf "$home"
     if [ $code = 0 ] && ! grep -aqE '^(FAILED|FAIL|not ok)|bgerror|invalid command' "$log/$name.log"; then
@@ -58,7 +62,7 @@ screen() { script=$1; shift; run "$script" env -u ZTK_HEADLESS xvfb-run -a -s "-
 
 made=$all/$(basename "$cell" .000).pmtiles
 mkdir "$all/make"
-HOME=$all/make XDG_CONFIG_HOME=$all/make/config XDG_DATA_HOME=$all/make/data "$program" "$here/prepare.tcl" "$cell" "$made" > "$log/prepare.log" 2>&1 ||
+HOME=$all/make XDG_CONFIG_HOME=$all/make/config XDG_DATA_HOME=$all/make/data offline "$program" "$here/prepare.tcl" "$cell" "$made" > "$log/prepare.log" 2>&1 ||
     { cat "$log/prepare.log"; exit 1; }
 
 # Two tests are about a prepared file, so they get one in both ways. A live chart is ready
@@ -66,6 +70,7 @@ HOME=$all/make XDG_CONFIG_HOME=$all/make/config XDG_DATA_HOME=$all/make/data "$p
 prepared=$made
 [ -z "${LIVE:-}" ] || made=$cell
 
+run offline sh "$here/../offline.sh"
 for name in source gestures moving nocharts; do tcl $name; done
 tcl corner "$made"
 tcl sharp 1

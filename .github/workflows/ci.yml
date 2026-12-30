@@ -96,11 +96,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 
+      # No test has a way to the internet (ztk/test/offline.py). This lets it make a network
+      # of its own with no root, and tests that it does.
+      - name: Close the way out
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sh ztk/test/offline.sh
+
       # `zig build` does not build the plugins again; `plugins` does.
       - name: Test the core
         run: |
           zig build plugins
-          zig build test
+          python3 ztk/test/offline.py zig build test
 
       - name: Save the build cache
         if: always() && github.ref == 'refs/heads/main'
@@ -167,12 +174,19 @@ jobs:
           cd ztk/zig-pkg/ztk-*/
           zig build -Doptimize=debug --prefix "$RUNNER_TEMP/ztk"
 
+      # No test has a way to the internet (ztk/test/offline.py). This lets it make a network
+      # of its own with no root, and tests that it does.
+      - name: Close the way out
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sh ztk/test/offline.sh
+
       - name: Test the screens
         working-directory: ztk
         run: |
           export ZTK_HEADLESS=1
-          "$RUNNER_TEMP/ztk/bin/ztk" test test/app/screen.test & a=$!
-          "$RUNNER_TEMP/ztk/bin/ztk" test $(ls test/app/*.test | grep -v screen.test) & b=$!
+          python3 test/offline.py "$RUNNER_TEMP/ztk/bin/ztk" test test/app/screen.test & a=$!
+          python3 test/offline.py "$RUNNER_TEMP/ztk/bin/ztk" test $(ls test/app/*.test | grep -v screen.test) & b=$!
           wait $a && wait $b
 
       - name: Build the app
@@ -182,7 +196,7 @@ jobs:
 
       - name: Start the app with the real core
         working-directory: ztk
-        run: ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
+        run: ZTK_HEADLESS=1 python3 test/offline.py zig-out/bin/lookout test/core/chart.tcl
 
       # Each interaction at three sizes: no part jumps that did not before. After a change
       # by design, write the golden anew (ztk/test/README.md).
@@ -191,8 +205,8 @@ jobs:
         shell: bash
         run: |
           export ZTK_HEADLESS=1
-          zig-out/bin/lookout test/smooth/judge.tcl
-          sh test/smooth/golden.sh zig-out/bin/lookout
+          python3 test/offline.py zig-out/bin/lookout test/smooth/judge.tcl
+          python3 test/offline.py sh test/smooth/golden.sh zig-out/bin/lookout
           # One size after the other: at the same time they take each other's pictures, and
           # a motion of 140 ms with three pictures looks like a jump.
           bad=0
@@ -207,7 +221,7 @@ jobs:
       # a simulated boat. The chart is in the package of tile57.
       - name: Test the examples of the docs
         working-directory: ztk
-        run: test/core/reference.sh zig-out/bin/lookout "$(find ../zig-pkg -path '*/testdata/US5MD1MC.000' | head -1)"
+        run: python3 test/offline.py test/core/reference.sh zig-out/bin/lookout "$(find ../zig-pkg -path '*/testdata/US5MD1MC.000' | head -1)"
 
       - name: Save the build cache
         if: always() && github.ref == 'refs/heads/main'
