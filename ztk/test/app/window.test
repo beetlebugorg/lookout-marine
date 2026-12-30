@@ -469,7 +469,7 @@ test hud.raster-pill-2 {its menu has each picture of this view, and the next one
     foreach label {Bing "No picture" "Only the picture"} { $m invoke $label }
     commands::run picture
     concat $out [core::calls {raster [sn]*}] [core::calls {raster hidechart ?*}]
-} -cleanup { destroy .picture.m } -result {2 Bing Esri {No picture} {Only the picture} {Add a file…} {raster select 1} {raster select -1} {raster next} {raster hidechart 1}}
+} -cleanup { destroy .picture.m } -result {2 Bing Esri {No picture} {Only the picture} {Add a file…} {raster select 1} {raster select -1} {raster select 1} {raster next} {raster hidechart 1}}
 
 test hud.raster-pill-3 {with no chart a new picture comes into view, and with one the place stays} -body {
     screen_on computer

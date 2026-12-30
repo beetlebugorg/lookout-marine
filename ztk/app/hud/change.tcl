@@ -187,7 +187,7 @@ proc change::Fill {} {
         app::class [Part $id] remove loose
         # The short name, where large text has no room for the long one
         $b configure -text [hud::title $id]
-        if {[winfo reqwidth $b] > $width} { $b configure -text [Short $id] }
+        if {[letters::huge] || [winfo reqwidth $b] > $width} { $b configure -text [Short $id] }
         set w [winfo reqwidth $b]
         if {$x && $x + $w > $width} { set x 0; incr row }
         place $b -x $x -y [expr {$row * 54 + 3}]
