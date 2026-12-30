@@ -127,7 +127,7 @@ Look around, and act by the rules of the road. AIS can be wrong, and small boats
 none. Then press **OK** to end the tone.
 
 To see where the ship is, touch the words of the banner. The chart then shows the ship and
-your boat together. That does not end the tone. **Back to boat** takes the chart back. A
+your boat together. That does not end the tone. **Boat** takes the chart back. A
 banner with no arrow beside **OK** has no place to show.
 
 When you do not answer and the danger ends, the banner stays, so that you learn of it

@@ -1,6 +1,6 @@
 # The screen with a number at each part, made by the real app:
 #
-#     MOVE=1 QUIET=100 test/core/boat.sh zig-out/bin/lookout design/parts.tcl CHART.pmtiles FOLDER
+#     MOVE=1 QUIET=100 NEAR=none test/core/boat.sh zig-out/bin/lookout design/parts.tcl CHART.pmtiles FOLDER
 #
 # It writes parts-NAME.svg, which has the picture in it, and parts-NAME.tsv with the
 # number, the name, and the sentence of each part, for the list below the picture.
@@ -8,8 +8,8 @@
 # with 1 and its name, so no page has a button that is not there any more.
 #
 # The numbers stand in the margin and never on the picture, so they hide nothing. A
-# thin line goes from each one to its part. The numbers go around: down the left
-# side, along the foot, and down the right side. The colors turn with the night.
+# thin line goes from each one to its part. The numbers go around: along the
+# top, down the left side, along the foot, and down the right side. The colors turn with the night.
 
 lassign $argv chart folder
 set argv [list $chart]
@@ -18,25 +18,31 @@ source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 # NAME {WIDTH HEIGHT FINGER {WIDGET NAME SENTENCE ...}}
 set pictures {
     wide {1100 700 0 {
-        .compass     "Compass"       "Shows north. A press turns the chart back to it."
-        .bar.numbers.zoom  "Zoom buttons"  "Closer, and farther away."
-        .scale       "Scale"         "How long this bar is on the water, and the scale of the chart. A press changes it."
-        .follow      "Back to boat"  "Brings your boat back into view, and follows it."
-        .bar.numbers.speed  "Speed"     "How fast the boat goes over the ground."
-        .bar.numbers.depth  "Depth"     "What the depth sounder of the boat measures."
-        .bar.numbers.course "Course"    "Where the boat goes, from true north."
-        .bar.fix    "Position"  "Where your boat is. Without a boat: \"Connect a GPS\"."
-        .bar.turn           "Menu"      "Everything that the app can do."
+        .find        "Go to"         "Goes to a position that you type."
+        .scale       "Scale"         "The line is as long as the distance beside it."
+        .bar.words   "Status line"   "One thing that Lookout tells you."
+        .bar.turn    "Settings"      "Your charts, your instruments, the colors, and all else that you can change."
+        .bar.fix     "Position"      "Where your boat is."
+        .bar.ships   "Ships"         "The ship that comes closest, and how many there are."
+        .bar.numbers.speed  "Speed"  "Over the ground, in knots."
+        .bar.numbers.depth  "Depth"  "As your depth sounder sends it."
+        .bar.numbers.course "Course" "Over the ground, in degrees from true north."
+        .bar.numbers.zoom   "Zoom"   "One step away, or one step closer."
+        .follow      "Boat"          "Shows your boat, and keeps it on the screen."
+        .compass     "North"         "The needle points north. A press turns north up again."
     }}
     phone {390 720 1 {
-        .what        "Lookout line"  "Says what lies under the cross. A press opens the report."
-        .compass     "Compass"       "Shows north. A press turns the chart back to it."
+        .find        "Go to"         "Goes to a position that you type."
+        .what        "Lookout line"  "Names what lies under the cross. A press opens the report."
         cross        "Cross"         "Marks the middle. Move the chart until a thing is under it."
-        .scale       "Scale"         "How long this bar is on the water. A press changes it."
-        .follow      "Back to boat"  "Brings your boat back into view, and follows it."
-        .bar.fix    "Position"  "Of the cross, or of your boat. The word before it says which."
-        .bar.numbers.speed  "Numbers"   "Speed, depth, and course, or the numbers that you choose."
-        .bar.turn    "Menu"          "Everything that the app can do."
+        .scale       "Scale"         "The line is as long as the distance beside it."
+        .bar.words   "Status line"   "One thing that Lookout tells you."
+        .bar.ships   "Ships"         "The ship that comes closest, and how many there are."
+        .bar.numbers "Numbers"       "What your boat sends, or the numbers that you choose."
+        .bar.turn    "Settings"      "Your charts, your instruments, the colors, and all else that you can change."
+        .bar.fix     "Position"      "Of the cross, or of your boat."
+        .follow      "Boat"          "Shows your boat, and keeps it on the screen."
+        .compass     "North"         "The needle points north. A press turns north up again."
     }}
 }
 
@@ -79,15 +85,18 @@ proc spread {want gap low high} {
 proc draw {name wide high parts} {
     set side 172
     set foot 74
+    set head 74
     # Each part goes to the edge that is nearest.
-    set at [dict create left {} foot {} right {}]
+    set at [dict create top {} left {} foot {} right {}]
     foreach {part title text} $parts {
         set b [box $part]
         if {$b eq ""} { stop "the picture \"$name\" has no \"$title\" ($part) any more" }
         lassign $b x0 y0 x1 y1
-        set near [lindex [lsort -real -index 0 [list [list $x0 left] [list [expr {$wide - $x1}] right] [list [expr {$high - $y1 + ($part in {.scale .follow .compass .what} ? 9999 : 0)}] foot]]] 0 1]
+        set near [lindex [lsort -real -index 0 [list [list $x0 left] [list [expr {$wide - $x1}] right] [list [expr {$high - $y1 + ($part in {.scale} ? 9999 : 0)}] foot]]] 0 1]
         # The line of a part in the bar goes down, and must not cross another part.
-        if {[string match .bar* $part]} {
+        if {$part in {.find .what}} {
+            set near top
+        } elseif {$part in {.follow .compass} || [string match .bar* $part]} {
             set near foot
             foreach {other name1 text1} $parts {
                 lassign [box $other] left top right low
@@ -100,8 +109,8 @@ proc draw {name wide high parts} {
     fconfigure $list -encoding utf-8
     set n 0
     set body ""
-    foreach edge {left foot right} {
-        set axis [expr {$edge eq "foot" ? "x" : "y"}]
+    foreach edge {top left foot right} {
+        set axis [expr {$edge in {top foot} ? "x" : "y"}]
         set middle [expr {$axis eq "x" ? {{p} { expr {([lindex $p 2] + [lindex $p 4]) / 2.0} }} : {{p} { expr {([lindex $p 3] + [lindex $p 5]) / 2.0} }}}]
         set here [lsort -command [list apply {{f a b} { expr {[apply $f $a] > [apply $f $b] ? 1 : -1} }} $middle] [dict get $at $edge]]
         set want [lmap p $here { apply $middle $p }]
@@ -114,6 +123,7 @@ proc draw {name wide high parts} {
             switch $edge {
                 left { set line "M -14 $place L -4 $place L [expr {$x0 - 1}] $m"; set c "-28 $place"; set words "<text x=\"-50\" y=\"[expr {$place + 5}]\" text-anchor=\"end\">" }
                 right { set line "M [expr {$wide + 14}] $place L [expr {$wide + 4}] $place L [expr {$x1 + 1}] $m"; set c "[expr {$wide + 28}] $place"; set words "<text x=\"[expr {$wide + 50}]\" y=\"[expr {$place + 5}]\">" }
+                top { set line "M $place -14 L $place -4 L $m [expr {$y0 + 1}]"; set c "$place -28"; set words "<text x=\"$place\" y=\"-52\" text-anchor=\"middle\">" }
                 foot { set line "M $place [expr {$high + 14}] L $place [expr {$high + 4}] L $m [expr {$y1 + 1}]"; set c "$place [expr {$high + 28}]"; set words "<text x=\"$place\" y=\"[expr {$high + 62}]\" text-anchor=\"middle\">" }
             }
             lassign $c cx cy
@@ -126,7 +136,7 @@ proc draw {name wide high parts} {
     set all [expr {$wide + 2 * $side}]
     set out [open $::folder/parts-$name.svg w]
     fconfigure $out -encoding utf-8
-    puts $out "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-$side -12 $all [expr {$high + $foot + 12}]\" role=\"img\" aria-label=\"The screen of Lookout, with a number at each part\">
+    puts $out "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-$side -$head $all [expr {$high + $foot + $head}]\" role=\"img\" aria-label=\"The screen of Lookout, with a number at each part\">
 <style>text { font: 600 15px Inter, system-ui, sans-serif; fill: #10212e; } .number { font-size: 14px; fill: #fff; font-weight: 700; } .spot { fill: #10212e; } .line { stroke: #10212e; stroke-width: 1.5; fill: none; } .under { stroke: #fff; stroke-width: 4.5; fill: none; } .end { fill: #10212e; stroke: #fff; stroke-width: 1.5; } .frame { fill: none; stroke: #10212e55; }
 @media (prefers-color-scheme: dark) { text { fill: #e8eef2; } .spot { fill: #e8eef2; } .number { fill: #10212e; } .frame { stroke: #e8eef255; } }</style>
 <clipPath id=\"round-$name\"><rect width=\"$wide\" height=\"$high\" rx=\"14\"/></clipPath>
@@ -162,6 +172,8 @@ foreach {name picture} $pictures {
         wait {[winfo exists .what] && [winfo ismapped .what]} 8000
         after cancel $::hud::stop
     }
+    # The boat is in the picture, and the chart follows it.
+    if {!$finger} { .follow invoke; wait 0 1500 }
     wait {![lookout::chart building]}
     wait 0 1500
     draw $name $wide $high $parts
