@@ -45,7 +45,7 @@ A change works at once, and it is there at the next start. When one value is wro
 
 ```tcl
 % lookout::plugin config org.beetlebug.ais {vector_min 12} -command answer
-ok {cpa_limit 926 tcpa_limit 10 cpa_alarm 1 vector_min 12 min_sog 0}
+ok {cpa_alarm 1 cpa_limit 926 tcpa_limit 10 vector_min 12 min_sog 0}
 % lookout::plugin config org.beetlebug.ais {vector_min 100} -command answer
 error {"vector_min" must be from 1 to 24}
 ```
