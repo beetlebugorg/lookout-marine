@@ -27,3 +27,5 @@ proc bar::Set {id on} {
     page::refresh
 }
 proc bar::Auto {} { change::Keep {}; page::refresh }
+# What the list of the settings shows beside the name
+proc bar::Now {} { expr {[hud::chosen] eq "" ? "Automatic" : "Your choice"} }

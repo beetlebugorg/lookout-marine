@@ -99,11 +99,11 @@ limits on the page **Alarms** decide when that is an alarm.
 
 ![The page Alarms](../img/settings-alarms.webp)
 
-- **Closest approach (CPA).** Alarm when a ship passes closer than this. It starts
-  at half a nautical mile, and goes from 0.05 to 5.
-- **Time to closest approach (TCPA).** Alarm only when the pass is this soon. It starts
-  at 10 minutes, and goes from 1 to 60.
 - **Collision alarm.** Off silences the tone and takes the red color away.
+- **Closer than.** Alarm when a ship passes closer than this. That distance is the closest
+  approach (CPA). It starts at half a nautical mile, and goes from 0.05 to 5.
+- **Sooner than.** Alarm only when the pass is this soon (TCPA). It starts at 10 minutes,
+  and goes from 1 to 60.
 
 The distance is true only while both keep their course and speed. It goes from one GPS to
 the other, and not from hull to hull. A large ship is some hundred meters long.

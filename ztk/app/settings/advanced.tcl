@@ -3,12 +3,12 @@
 
 page::define Advanced settings::Advanced
 page::define Date settings::Date {string cat "Date of the chart"}
-page::section Advanced
+page::section Advanced "" change
 
 proc settings::Advanced {} {
     page::head "Warnings"
-    On "Zoomed in too far" "Lines where you zoom in further than the chart was made for" overscale
-    On "Dangers in shallow water" "Also in water too shallow for you" isolated-dangers
+    On "Zoomed in too far" "Lines where the chart is enlarged" overscale
+    On "Dangers in shallow water" "Also where it is too shallow for you" isolated-dangers
     On "Quality of the survey" "" data-quality
     On "Information signs" "" callouts
     On "Edges of the data" "Where a buoyage system or a survey ends" meta-bounds

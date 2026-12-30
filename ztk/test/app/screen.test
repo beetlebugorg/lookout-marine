@@ -2742,7 +2742,7 @@ test settings.plugin-rows-1 {the pages show what each plugin has for them, with 
     foreach {page name} {Ships "Course line" Alarms "Collision alarm" Display "Upwind angle"} {
         screen_on computer
         page::open Settings
-        drive::click $page
+        drive::click $page -in .page.side
         lappend out [expr {$name in [lmap w [drive::Widgets .page] { drive::Name $w }]}]
     }
     set out
@@ -2752,9 +2752,9 @@ test settings.plugin-reset-1 {a step, its limits, and back to the default} -body
     screen_on computer
     page::open Alarms
     set out [list [drive::sees "0.5 nm"]]
-    drive::click "Closest approach (CPA): more"
+    drive::click "Closer than: more"
     lappend out [drive::sees "0.6 nm"] [dict get $::core::config org.beetlebug.ais cpa_limit]
-    for {set i 0} {$i < 9} {incr i} { drive::click "Closest approach (CPA): less" }
+    for {set i 0} {$i < 9} {incr i} { drive::click "Closer than: less" }
     lappend out [dict get $::core::config org.beetlebug.ais cpa_limit]
     drive::click "Reset to defaults"
     lappend out [dict get $::core::config org.beetlebug.ais cpa_limit] [drive::sees "Reset to defaults"]
@@ -3372,7 +3372,7 @@ test settings.open-1 {on a computer the settings have their list beside the page
     lappend out [.page.top.title cget -text]
     drive::click Close
     lappend out [winfo exists .page]
-} -result {1 0 Settings 1 0 About Settings 0}
+} -result {1 0 About 1 0 About Settings 0}
 
 # Opens a page of the settings and gives what the core has for NAME after SCRIPT.
 proc setting {name script} { uplevel 1 $script; drive::Settle; lookout::mariner get $name }
@@ -3728,7 +3728,7 @@ test settings.language-1 {no row with no language, a switch with one, and a list
     core::tell Chart
     drive::click "Language of the names" -role button
     lappend out [setting language { drive::click Chinese -role "check box" }] [setting language { drive::click Korean -role "check box" }] [setting language { drive::click English -role "check box" }]
-} -result {4 jpn {} zho kor {}}
+} -result {3 jpn {} zho kor {}}
 
 test settings.quality-1 {the five switches of the warnings} -body {
     screen_on computer

@@ -2,9 +2,9 @@
 # texts of their manifests in `plugins/`.
 set ::plugins {
     {id org.beetlebug.ais name {Ships (AIS)} version {} origin bundled live 1 state running detail {} items {} rights {{id vessel.read about {Read your instruments: position, heading, depth, wind.} on 1 only {}} {id ais.read about {Read AIS traffic.} on 1 only {}} {id overlay.draw about {Draw on the chart.} on 1 only {}} {id alerts.raise about {Raise alarms.} on 1 only {}}} settings {
-        {key cpa_limit label {Closest approach (CPA)} about {Alarm when a ship will pass closer than this.} kind number unit m min 93 max 9260 default 926 section alarms group {Collision alarm} value 926}
-        {key tcpa_limit label {Time to closest approach (TCPA)} about {Alarm only when that pass is this soon or sooner.} kind number unit min min 1 max 60 default 10 section alarms group {Collision alarm} value 10}
-        {key cpa_alarm label {Collision alarm} about {Sound the alarm and color the ship red. Off stops both.} kind toggle default 1 section alarms group {Collision alarm} value 1}
+        {key cpa_alarm label {Collision alarm} about {A sound, and the ship turns red} kind toggle default 1 section alarms group {Collision alarm} value 1}
+        {key cpa_limit label {Closer than} about {Closest approach (CPA)} kind number unit m min 93 max 9260 default 926 section alarms group {Collision alarm} value 926}
+        {key tcpa_limit label {Sooner than} about {Time until then (TCPA)} kind number unit min min 1 max 60 default 10 section alarms group {Collision alarm} value 10}
         {key vector_min label {Course lines} about {How far ahead the line of each ship reaches.} kind number unit min min 1 max 24 default 6 section vessels group {Other ships} value 6}
         {key min_sog label {Hide ships slower than} about {Also hides ships at anchor. At 0 every ship shows. A ship with an alarm always shows.} kind number unit kn min 0 max 5 default 0 section vessels group {Other ships} value 0}
     }}
