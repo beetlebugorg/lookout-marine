@@ -142,6 +142,24 @@ test choose.over-5 {on a phone each touch of the button is one of the button, al
     set out
 } -cleanup { hud::status chart "" } -result {}
 
+test choose.over-6 {the mark of the work above the button takes no touch away} -body {
+    set out {}
+    foreach size {320x568 390x844} {
+        foreach from {0 1 2} {
+            bar $size layers [scans NOAA_RNC_1 0]
+            hud::chosen {speed depth chart}
+            hud::working test 0.9
+            drive::Wait 1500
+            drive::Settle
+            set b .bar.chart.over
+            if {[winfo width .bar.work.done] < 100} { lappend out "$size $from: no mark" }
+            touch [expr {[winfo rootx $b] - [winfo rootx .] + 20}] [expr {[winfo rooty .bar.work] - [winfo rooty .] + $from}]
+            if {[choose::shown] || ![dict get [lindex [::lookout::raster list] 0] active]} { lappend out "$size $from" }
+        }
+    }
+    set out
+} -cleanup { hud::working test "" } -result {}
+
 test choose.over-3 {the name and the button do not lie on each other, on a phone too} -body {
     lmap size {320x568 390x844 1280x800} {
         bar $size layers [scans NOAA_RNC_1 0]
