@@ -143,7 +143,7 @@ state "the page of the bar" "Let Lookout choose" {page::open Settings; page::Cho
 state "the scale" "Close the scale" goto::scale
 proc facts {args} { set ::facts::cell ""; set ::choose::here US5MD1MC; choose::show; drive::Settle; {*}$args; drive::Settle }
 set ::known {name US5MD1MC edition 12 update 3 from list at 1766000000 hash ab title {Approaches to Annapolis Harbor and the Severn River} scale 12000 issued 20251114 loaded 1766000000 newer behind}
-state "the choice of the chart" "Close the choice of the chart" facts charts /n/US5MD1MC.pmtiles origin $::known layers {{name NOAA_RNC_1.kap here 1 shown 0 active 0}}
+state "the choice of the chart" "Close the choice of the chart" facts charts /n/US5MD1MC.pmtiles origin $::known layers {{name NOAA_RNC_1.kap here 1 shown 0 active 0}} sets {{path /m name Maps pictures 1}}
 state "the facts of a chart" "Close the facts of the chart" { facts facts::show } charts /n/US5MD1MC.pmtiles origin $::known scale 5000
 state "the facts of a person's own chart" "Close the facts of the chart" { facts facts::show } charts /n/US5MD1MC.pmtiles origin [dict replace $::known from person issued {} loaded 0 newer {} title {}]
 state "the name of a marker" "Close the name" { goto::name 1 Reef }
