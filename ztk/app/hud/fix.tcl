@@ -97,8 +97,12 @@ proc hud::Table {text} {
 proc hud::Narrows {on} {
     variable fix
     variable narrow
-    if {$on == $narrow} return
+    variable stacked
+    # On the smallest phone the position has two lines between the buttons.
+    set two [expr {$on && "slim" in [ztk::class .]}]
+    if {$on == $narrow && $two == $stacked} return
     set narrow $on
+    set stacked $two
     app::class $fix.text [expr {$on ? "add" : "remove"}] foot
     foreach w [winfo children $fix] { grid forget $w }
     if {$on} {
@@ -119,6 +123,7 @@ proc hud::Narrows {on} {
 
 proc hud::Fix {} {
     variable narrow
+    variable stacked
     variable fix
     variable fixed
     variable since
@@ -173,7 +178,7 @@ proc hud::Fix {} {
     if {$narrow} {
         # The time since the loss stands at the top of the bar.
         if {$at eq "" && $fixed eq "lost"} { set text "–" }
-        set text [string map [list \u2007 "" \n [expr {$at eq "" ? " " : "   "}]] $text]
+        set text [string map [list \u2007 "" \n [expr {$at eq "" ? " " : $stacked ? "\n" : "   "}]] $text]
         if {$who eq "Boat"} { grid remove $fix.who } else { grid $fix.who }
     }
     Set $fix.text -text $text

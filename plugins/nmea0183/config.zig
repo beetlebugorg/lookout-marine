@@ -50,7 +50,7 @@ pub const Connections = lk.connections(.{
     .key = "connections",
     .group = "Connections",
     .footer = "Give the address of your instrument network's gateway. Most WiFi gateways serve " ++
-        "NMEA 0183 on port 10110. Everything switched on here feeds the same chart.",
+        "NMEA 0183 on port 10110. Everything turned on here feeds the same chart.",
     .empty = "No connections yet.",
     .add_label = "Add Connection",
     // A gateway that announces itself on the boat's network is offered ready

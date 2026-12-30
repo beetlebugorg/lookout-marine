@@ -73,6 +73,8 @@ namespace eval page {
     # 1 for a page that came out of the card of the menu: "Back" goes there
     variable home 0
     variable coming 0
+    # The width that the page goes to
+    variable across 0
     # Where a finger touched the title
     variable press 0
     # The value of each switch, by its path
@@ -117,7 +119,7 @@ proc page::go {name args} {
     set was [Large]
     set trail [list {*}[Shown] [list $name {*}$args]]
     Turn
-    Show 1 $was
+    Show $was
 }
 
 proc page::back {} {
@@ -135,12 +137,12 @@ proc page::back {} {
     set was [Large]
     set trail [lrange $trail 0 end-1]
     Turn
-    Show -1 $was
+    Show $was
 }
 
-# Another page slides in. When it has another size, the card goes there from where it is.
-proc page::Show {way was} {
-    if {[Large] == $was || [motion::less]} { motion::turn .page.view.rows $way; return }
+# Another page fades in. When it has another size, the card goes there from where it is.
+proc page::Show {was} {
+    if {[Large] == $was || [motion::less]} { motion::turn .page.view.rows; return }
     dict set ::motion::froms .page [list [winfo x .page] [winfo y .page] [expr {[winfo x .page] + [winfo width .page]}] [expr {[winfo y .page] + [winfo height .page]}]]
     dict unset ::motion::came .page
     screen::layout
@@ -197,7 +199,7 @@ proc page::Make {} {
     motion::end .page
     destroy .page
     frame .page
-    ztk::class .page add card
+    foreach class {card docked} { ztk::class .page add $class }
     frame .page.top
     ztk::class .page.top add clear
     # A finger lands lower than a person means near the top edge (13 points on the screen
@@ -360,7 +362,7 @@ proc page::Side {} {
     }
 }
 
-proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn; motion::turn .page.view.rows 1 }
+proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn; motion::turn .page.view.rows }
 
 # "Settings" on a narrow window: a row for each section.
 proc page::List {} {
@@ -381,10 +383,11 @@ proc page::Place {x y width height is} {
     variable need
     variable sections
     set sheet [expr {!$is}]
-    # With no height for the list beside it, the page is narrow, and keeps its right edge.
+    # With no height for the list beside it, the page is narrow, and keeps its left edge.
     set foot [expr {$::page::foot ne "" && [winfo manager .page.foot] ne "" ? [winfo reqheight .page.foot] : 0}]
     # Larger text needs the width for the words of the page.
-    if {[letters::huge] || max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480 && ![Large]} { incr x [expr {$width - 480}]; set width 480 } }
+    if {[letters::huge] || max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480 && ![Large]} { set width 480 } }
+    variable across $width
     variable stands
     if {$is != $wide || $stands ne [list [Large] [Split]]} {
         set wide $is
@@ -494,22 +497,33 @@ proc page::Named {kind name sub} {
 proc page::Form {w} {
     variable value
     set below $value($w,below)
-    set control [lindex [grid slaves $w -column 1] 0]
+    # The thin line below the row lies in this column too.
+    set control [lindex [lsearch -all -inline -not -exact [grid slaves $w -column 1] $w.rule] 0]
+    # An arrow over a long line is as low as the name: the whole row takes the press.
+    # With larger text (2) it is higher than its room there, and stays above the line.
+    set arrow [expr {$below < 2 && $control ne "" && "to" in [ztk::class $control]}]
     if {[$w.sub cget -text] eq ""} {
         grid $w.name -row 0 -column 0 -rowspan [expr {[info exists value($w,under)] ? 3 : 4}] -sticky w -padx {20 8}
         grid remove $w.sub
     } elseif {$below} {
-        grid $w.name -row 0 -column 0 -rowspan 2 -sticky w -padx {20 8}
+        grid $w.name -row 0 -column 0 -rowspan 2 -sticky [expr {$arrow ? "sw" : "w"}] -padx {20 8}
         grid $w.sub -row 2 -column 0 -columnspan 2 -sticky nw -padx 20
     } else {
         grid $w.name -row 1 -column 0 -rowspan 1 -sticky sw -padx {20 8}
         grid $w.sub -row 2 -column 0 -columnspan 1 -sticky nw -padx {20 8}
     }
-    if {$control ne ""} { grid configure $control -rowspan [expr {$below ? 2 : 4}] -pady [Pad $control $below] }
+    if {$control ne ""} { ztk::class $control [expr {$below && $arrow ? "add" : "remove"}] low }
+    # Its picture is higher than the name, and its foot lies over the end of the line.
+    if {$control ne ""} { grid configure $control -rowspan [expr {!$below ? 4 : $arrow ? 3 : 2}] -sticky [expr {$below && $arrow ? "ne" : "e"}] -pady [Pad $control $below] }
 }
 
 # A box with a border stays away from the lines above and below it.
-proc page::Pad {control below} { expr {"box" in [ztk::class $control] ? ($below ? {5 2} : 5) : ($below ? {4 0} : 0)} }
+proc page::Pad {control below} {
+    set class [ztk::class $control]
+    if {"box" in $class} { return [expr {$below ? {5 2} : 5}] }
+    if {!$below} { return 0 }
+    expr {"low" in $class ? {5 0} : {4 0}}
+}
 
 proc page::Control {w control} { grid $control -row 0 -column 1 -columnspan 1 -rowspan 4 -sticky e -padx {0 20} -pady [Pad $control 0] }
 
@@ -789,6 +803,12 @@ proc page::Choices {w all} {
     set all [expr {$all - 42}]
     set list [lsearch -all -inline [winfo children $w.c] $w.c.b*]
     set one [tcl::mathfunc::max {*}[lmap b $list { winfo reqwidth $b }]]
+    # Each one has room for the arrow of the order, so no press changes the lines.
+    foreach b $list {
+        if {![regexp { [↑↓]$} [$b cget -text] arrow]} continue
+        set wide [font measure [$b cget -font] $arrow]
+        set one [tcl::mathfunc::max {*}[lmap x $list { expr {[winfo reqwidth $x] + ($x eq $b ? 0 : $wide)} }]]
+    }
     set n [llength $list]
     set line [expr {max(1, min($n, $all / $one))}]
     # Four stand better as two and two, and three below each other: none is alone.
@@ -901,7 +921,7 @@ proc page::Wrap {} {
         set wrap [list $w.name $room $w.sub $room $w.text $room]
         if {[winfo exists $w.rule] && ![winfo exists $w.picture]} {
             set below [expr {[winfo exists $w.parts] ? 0 : [font measure [letters 14] [$w.sub cget -text]] > $room}]
-            if {$below} { dict set wrap $w.sub [expr {$all - 40}] }
+            if {$below} { dict set wrap $w.sub [expr {$all - 40}]; if {[letters::larger]} { set below 2 } }
             if {$below != $value($w,below)} { set value($w,below) $below; Form $w }
         }
         dict for {l room} $wrap {

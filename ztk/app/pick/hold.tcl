@@ -139,7 +139,7 @@ proc hold::stand {left top right bottom} {
     set above [expr {$y - 40 - $h}]
     set to [expr {$above >= $top ? $above : $y + 40 + $h <= $bottom ? $y + 40 : max($top, min($above, $bottom - $h))}]
     place .hold -x [expr {round(max($left, min($x - $w / 2.0, $right - $w)))}] -y [expr {round($to)}] -anchor nw
-    lower .holdmark .compass
+    lower .holdmark .find
     raise .hold
     motion::in .hold card
 }

@@ -27,9 +27,11 @@ namespace eval table {
     # The words of a sailor for the short ones of a plugin: the button that
     # sorts, and the text with the value
     variable words {
-        Ship {Name "%s"} Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "at %s"} SOG {Speed "%s"}
+        Ship {Name "%s"} Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "bearing %s"} SOG {Speed "%s"}
         CPA {Passes "passes at %s"} TCPA {Time "in %s"}
     }
+    # Why a ship passes at no distance, by the words of the plugin (plugins/ais/cpa.zig)
+    variable passes {away "moves away" steady "keeps its distance" unknown "pass not known"}
 }
 
 page::define Table table::Page table::Title
@@ -156,7 +158,29 @@ proc table::Page {plugin key} {
         return
     }
     if {[llength $rows] > 1} { page::pick "" "" [Choices $columns] $sort table::Sort }
-    foreach row $rows { Row $columns $row }
+    foreach row [Known? $columns $rows] { Row $columns $row }
+}
+
+# Sorted by the pass, a ship whose pass nobody knows stands above those that move away: it
+# can still come close. The core puts both at the end, as they have no number. An alarm
+# keeps its place at the top.
+proc table::Known? {columns rows} {
+    variable sort
+    set keys [lmap c $columns { dict get $c key }]
+    set at [lsearch -exact $keys pass]
+    if {$at < 0 || $sort ni {cpa tcpa}} { return $rows }
+    set places {}
+    set unknown {}
+    set rest {}
+    foreach row $rows n [lseq [llength $rows]] {
+        set cells [dict get $row cells]
+        set pass [lindex $cells $at]
+        if {$pass eq "ahead" || [lindex $cells [lsearch -exact $keys state]] eq "alarm"} continue
+        lappend places $n
+        if {$pass eq "unknown"} { lappend unknown $row } else { lappend rest $row }
+    }
+    foreach n $places row [concat $unknown $rest] { lset rows $n $row }
+    return $rows
 }
 
 # The name, the distances, and the times: four fit beside each other.
@@ -185,30 +209,53 @@ proc table::Sort {key} {
     Ask
 }
 
+# What the list is sorted by stands at the right side, and not in the line once more. The
+# pass needs more words, so it begins the line, and the distance is at the right.
 proc table::Row {columns row} {
     variable words
+    variable passes
     variable sort
+    variable rows
+    set side [expr {$sort in {cpa tcpa} ? "range" : $sort}]
     set name ""
+    set number ""
     set parts {}
-    set last {}
     set right ""
     set flag ""
+    set pass ""
     foreach c $columns value [dict get $row cells] {
         if {$value eq ""} continue
         dict with c {}
-        if {$type eq "flag"} { set flag $value; continue }
         set text [text $type $value]
-        if {$key eq $sort} { set right $text }
+        if {$type eq "flag"} { set flag $value; continue }
+        if {$key eq "pass"} { if {[dict exists $passes $value]} { set pass [dict get $passes $value] }; continue }
         if {$type eq "text"} {
-            if {$name eq ""} { set name [Called $text] } else { lappend last [string trim "$label $text"] }
+            if {$name eq ""} { set name [Called $text]; set alike [Alike $value $columns $key] } else { set number [string trim "$label $text"] }
+            if {$key eq $side && $number ne ""} { set right $text }
             continue
         }
-        lappend parts [expr {[dict exists $words $label] ? [format [lindex [dict get $words $label] 1] $text] : "$label $text"}]
+        if {$key eq $side} { set right $text }
+        set said [expr {[dict exists $words $label] ? [format [lindex [dict get $words $label] 1] $text] : "$label $text"}]
+        if {$key eq "cpa"} { set pass $said } elseif {$key eq "tcpa"} { append pass ", $said" } elseif {$key eq $side} { set held [llength $parts]; set aside $said } else { lappend parts $said }
     }
-    set line [join [concat $parts $last] ", "]
-    if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] } elseif {[Called $right] eq $name} { set right "" }
+    # An alarm takes the right side.
+    if {$flag ne "" && [info exists aside]} { set parts [linsert $parts $held $aside] }
+    # Two ships with one name have their numbers here. The page of a ship always has it.
+    if {$number ne "" && $alike > 1} { lappend parts $number }
+    if {$pass ne ""} { set parts [expr {$sort in {cpa tcpa} ? [linsert $parts 0 $pass] : [linsert $parts end $pass]}] }
+    # A line breaks between two parts, and never between a number and its unit.
+    set line [string map [list ", " ", " " " \u00a0] [join $parts ", "]]
+    set line [string toupper [string index $line 0]][string range $line 1 end]
+    if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] }
     set at [dict get $row at]
     page::to [expr {$name eq "" ? "No name" : $name}] $line $right [expr {$at eq "" ? "" : [list table::Go [dict get $row id] {*}$at]}] [expr {$flag ne ""}]
+}
+
+# How many rows have this in the column KEY
+proc table::Alike {value columns key} {
+    variable rows
+    set at [lsearch -exact [lmap c $columns { dict get $c key }] $key]
+    llength [lsearch -all -exact [lmap r $rows { lindex [dict get $r cells] $at }] $value]
 }
 
 # Shows it on the chart, with what the chart knows about it. The page goes on a

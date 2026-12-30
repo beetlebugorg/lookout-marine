@@ -328,7 +328,7 @@ fn evaluate() void {
     for (inputs.traffic.targets()) |*t| {
         const g = gateOf(t.mmsi) orelse continue;
         if (!g.placed) continue;
-        if (t.aton) targets.aid(t, t.at.?, here, isOld(t)) else targets.vessel(t, t.at.?, here, g.sol, g.in_gate, isOld(t));
+        if (t.aton) targets.aid(t, t.at.?, here, isOld(t)) else targets.vessel(t, t.at.?, here, g.sol, passOf(t, g.sol, g.in_gate), g.in_gate, isOld(t));
     }
 }
 
@@ -593,6 +593,18 @@ fn ownShip() ?cpa.State {
     return .from(at.lat, at.lon, inputs.sog.fresh(), inputs.cog.fresh());
 }
 
+fn passOf(t: *const lk.Target, sol: ?cpa.Solution, in_gate: bool) cpa.Pass {
+    return .of(sol, .{
+        .place = inputs.boat.fresh() != null,
+        .own_course = ownShip() != null,
+        .own_speed = inputs.sog.fresh() != null,
+        .course = cpa.State.from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg) != null,
+        .speed = t.sog_mps != null,
+        .fresh = !isOld(t),
+        .alarm = in_gate,
+    });
+}
+
 // ---- the gate table -------------------------------------------------------
 
 /// The ruling on this MMSI, or null when no evaluation has reached it. `draw`
@@ -694,17 +706,15 @@ const Pick = struct {
         if (t.sog_mps) |s| self.add("SOG", "{d:.1} kn", .{lk.knots(s)});
         if (t.cog_deg) |c| self.add("COG", "{d:.0}\u{00b0}", .{c});
         if (t.heading_deg) |h| self.add("HDG", "{d:.0}\u{00b0}", .{h});
-        // CPA and TCPA only when own ship's fix allowed the solve, and only
-        // while the target is still closing.
-        if (sol) |s| {
-            if (s.tcpa_s) |tc| {
-                if (tc >= 0) {
-                    self.add("CPA", "{d:.0} m", .{s.cpa_m});
-                    self.add("TCPA", "{d:.1} min", .{tc / 60.0});
-                }
+        // How close it passes and when, or why nobody knows
+        if (t.mmsi >= 10_000_000) {
+            const pass = passOf(t, sol, if (gateOf(t.mmsi)) |g| g.in_gate else false);
+            if (pass.why()) |why| {
+                self.add("CPA", "{s}", .{why});
+            } else if (sol) |s| {
+                self.add("CPA", "{d:.0} m", .{s.cpa_m});
+                self.add("TCPA", "{d:.1} min", .{s.tcpa_s.? / 60.0});
             }
-        } else if (cpa.State.from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg) == null) {
-            self.add("CPA", "unknown, as it sends no course", .{});
         }
         self.add("Age", "{d} s", .{@divTrunc(t.age_ms, 1000)});
     }

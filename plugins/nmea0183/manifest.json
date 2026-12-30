@@ -10,7 +10,7 @@
         "tab": "connections",
         "list": {
           "key": "connections",
-          "footer": "Give the address of your instrument network's gateway. Most WiFi gateways serve NMEA 0183 on port 10110. Everything switched on here feeds the same chart.",
+          "footer": "Give the address of your instrument network's gateway. Most WiFi gateways serve NMEA 0183 on port 10110. Everything turned on here feeds the same chart.",
           "empty": "No connections yet.",
           "add_label": "Add Connection",
           "discover": [{"service": "_nmea-0183._tcp"}],

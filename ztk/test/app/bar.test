@@ -22,7 +22,7 @@ proc crowded {} {
     update idletasks
     set bad {}
     set seen {}
-    foreach w [list .bar.fix.text .bar.fix.who .bar.turn .bar.numbers.zoom.out .bar.numbers.zoom.in .follow .bar.words .bar.lost {*}[concat {*}[lmap id $::hud::cells { if {$id eq "zoom"} continue; list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
+    foreach w [list .bar.fix.text .bar.fix.who .bar.turn .compass .bar.numbers.zoom.out .bar.numbers.zoom.in .follow .bar.words .bar.lost {*}[concat {*}[lmap id $::hud::cells { if {$id eq "zoom"} continue; list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
         if {![winfo ismapped $w]} continue
         lassign [box $w] x y r b
         if {[winfo width $w] < [winfo reqwidth $w] || $r > [lindex [box .bar] 2]} { lappend bad "$w is cut" }
@@ -157,7 +157,7 @@ test bar.place-6 {the cross has its position, its word, and its color, and the w
     list [.bar.fix.who cget -text] [expr {"cross" in [ztk::class .bar.fix.text]}] [.bar.fix.far cget -text] [crowded]
 } -result {Cross 1 {0.36 nm, 301°} {}}
 
-test bar.foot-2 {in a narrow window the position is one small line at the foot with the menu, and a warning hides neither it nor its loss} -body {
+test bar.foot-2 {in a narrow window the position is small at the foot with the menu, in one line or on the smallest phone in two, and a warning hides neither it nor its loss} -body {
     set out {}
     foreach size {320x568 390x844 480x900} {
         foreach {fix words} {{state live lon -76.4596 lat 38.9671} "" {state live lon -76.4596 lat 38.9671} "Old charts may be missing a danger" {state lost} "Old charts may be missing a danger" {state none} ""} {
@@ -166,7 +166,7 @@ test bar.foot-2 {in a narrow window the position is one small line at the foot w
             drive::Settle
             foreach x [crowded] { lappend out "$size $words: $x" }
             set text [.bar.fix.text cget -text]
-            if {[string first \n $text] >= 0 || ![winfo ismapped .bar.fix.text]} { lappend out "$size: $text" }
+            if {([string first \n $text] >= 0) != ($size eq "320x568" && [dict get $fix state] eq "live") || ![winfo ismapped .bar.fix.text]} { lappend out "$size: $text" }
             if {[winfo ismapped .bar.words] != ($words ne "")} { lappend out "$size: the words $words" }
             if {[winfo ismapped .bar.lost] != ([dict get $fix state] eq "lost")} { lappend out "$size: the loss" }
             lassign [box .bar] - y - b
@@ -199,7 +199,7 @@ test bar.foot-6 {on a phone the button of the boat is in the line at the foot, a
         bar $size follow off
         lassign [box .follow] x y r b
         lassign [box .bar.strip] x0 y0 r0 b0
-        lappend out [expr {$x >= $x0 && $y >= $y0 && $b <= $b0}] [expr {$r < [winfo rootx .bar.fix.text]}]
+        lappend out [expr {$x >= $x0 && $y >= $y0 && $b <= $b0}] [expr {$x > [winfo rootx .bar.fix.text] + [winfo width .bar.fix.text] && $r < [winfo rootx .compass]}]
         lappend out [expr {$r - $x >= 44 && $b - $y >= 44}]
         drive::click "Back to boat"
         lappend out [lindex [core::calls {chart follow *}] end]
@@ -421,11 +421,11 @@ test bar.menu-3 {each button of the card does its work and closes it, and the bu
     foreach {name result} {Charts {page::at} "Boat data" {page::at} Settings {page::at} "Change this bar" {change::on} Night {set screen::night} "Go to a place" {winfo exists .goto}} {
         bar 800x480
         drive::click Menu
-        drive::click $name
+        drive::click $name {*}[expr {$name eq "Go to a place" ? "-in .menucard" : ""}]
         lappend out [menu::shown] [{*}$result]
     }
     screen::scheme day
-    foreach {size how} {1280x800 {drive::click Menu} 1280x800 {screen::Escape} 1280x800 {screen::Tap 100 100 touch} 1280x800 {drive::click "Zoom in"} 800x480 {drive::click Close} 390x844 {screen::Escape}} {
+    foreach {size how} {1280x800 {drive::click Menu} 1280x800 {screen::Escape} 1280x800 {screen::Tap 100 100 touch} 1280x800 {drive::click "Zoom in"} 800x360 {drive::click Close} 390x844 {screen::Escape}} {
         bar $size
         drive::click Menu
         lappend out [menu::shown]
@@ -459,10 +459,10 @@ test bar.menu-5 {the open card never covers the button that opened it, and on a 
         update idletasks
         lassign [box .menucard] x y r b
         lassign [box .bar.turn] x2 y2 r2 b2
-        if {![menu::shown] || (![screen::small] && $x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b)} { lappend bad $size }
+        if {![menu::shown] || (!$::menu::large && $x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b)} { lappend bad $size }
     }
     # While the card comes
-    bar 390x844
+    bar 800x360
     rename motion::part motion::part0
     proc motion::part {w} { return 0.5 }
     drive::click Menu
@@ -757,18 +757,20 @@ test bar.strip-5 {words that are too long are cut once, and not for each step of
     set ::cuts
 } -result 0
 
-test bar.right-1 {the menu is at the right edge at each width, whatever a person put in the bar, and the zoom buttons stand beside it when they are last} -body {
+test bar.right-1 {the menu is at the left edge and north at the right one at each width, whatever a person put in the bar, and the zoom buttons stand beside the boat when they are last} -body {
     set bad {}
-    foreach size {600x700 1000x800 1400x900 2560x1300} {
+    foreach size {700x700 1000x800 1400x900 2560x1300} {
         foreach mine {{} zoom {speed zoom} {zoom speed} {speed depth wind apparent course heading water warmth zoom}} {
             bar $size
             hud::chosen $mine
             drive::Settle
-            set gap [expr {[lindex [box .bar] 2] - [lindex [box .bar.turn] 2]}]
-            if {$gap > 16} { lappend bad "$size $mine: the menu ends $gap before the edge" }
+            set gap [expr {[lindex [box .bar] 2] - [lindex [box .compass] 2]}]
+            if {$gap > 4} { lappend bad "$size $mine: north ends $gap before the edge" }
+            set gap [expr {[winfo rootx .bar.turn] - [lindex [box .bar] 0]}]
+            if {$gap > 4} { lappend bad "$size $mine: the menu begins $gap behind the edge" }
             if {[llength $mine] <= 2 && [lindex $::hud::cells end] eq "zoom"} {
-                set gap [expr {[winfo rootx .bar.turn] - [lindex [box .bar.numbers.zoom.in] 2]}]
-                if {$gap > 24} { lappend bad "$size $mine: the zoom buttons end $gap before the menu" }
+                set gap [expr {[winfo rootx .follow] - [lindex [box .bar.numbers.zoom.in] 2]}]
+                if {$gap > 24} { lappend bad "$size $mine: the zoom buttons end $gap before the boat" }
             }
             lappend bad {*}[crowded]
         }

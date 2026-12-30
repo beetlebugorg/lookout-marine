@@ -31,7 +31,7 @@ foreach early {0 20 60 120 200} {
         for {set i 0} {$i < 80 && ![menu::shown]} {incr i} { wait 12; if {![menu::shown]} { incr all; incr seen [winfo exists .menuicon] } }
         wait 400
         list [expr {$all - $seen}] [.menucard.charts cget -image] [winfo exists .menuicon] [winfo exists .menucard.cover]
-    } -cleanup rest -result {0 icon-charts-64 0 0}
+    } -cleanup rest -result {0 icon-charts 0 0}
 }
 test quick.turn-1 {back in the middle of the way: the sign turns where it is, and does not jump} -setup { moving phone } -body {
     drive::click Menu; wait 500

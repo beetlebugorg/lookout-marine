@@ -514,7 +514,7 @@ test hud.raster-pill-5 {the label stands above the bar at its left edge, and the
     lsort -unique $out
 } -result 1
 
-test window.bar-1 {the bar of a wide window has the whole width and all parts but the compass, and each number has the same room} -body {
+test window.bar-1 {the bar of a wide window has the whole width and all parts, with the compass at its end, and each number has the same room} -body {
     screen_on computer
     lmap size {1100x700 1280x800 1700x900} {
         wm geometry . $size
@@ -524,7 +524,7 @@ test window.bar-1 {the bar of a wide window has the whole width and all parts bu
         list [expr {[winfo rootx .bar] == 6 && [winfo rootx .bar] + [winfo width .bar] == [winfo width .] - 6}] \
             [list [inbar .follow] [winfo ismapped .bar.numbers.zoom]] [expr {$top + [winfo height .bar] == [winfo height .] - 6}] \
             [expr {[tcl::mathfunc::max {*}$wide] - [tcl::mathfunc::min {*}$wide] <= 1 && [lindex $wide 0] > 84}] \
-            [expr {[winfo rootx .bar.turn] + [winfo width .bar.turn] > [winfo rootx .bar] + [winfo width .bar] - 24}]
+            [expr {[winfo rootx .compass] + [winfo width .compass] > [winfo rootx .bar] + [winfo width .bar] - 4}]
     }
 } -result {{1 {1 1} 1 1 1} {1 {1 1} 1 1 1} {1 {1 1} 1 1 1}}
 

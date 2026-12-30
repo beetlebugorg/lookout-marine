@@ -40,6 +40,8 @@ pub const Targets = lk.table(.{
         .{ .key = "sog", .label = "SOG", .type = .speed },
         .{ .key = "cpa", .label = "CPA", .type = .distance },
         .{ .key = "tcpa", .label = "TCPA", .type = .duration },
+        // Why a row has a pass or none, by the words of cpa.Pass
+        .{ .key = "pass", .label = "Pass", .type = .text },
         .{ .key = "state", .label = "", .type = .flag },
     },
     // The mariner opens this dialog to find out what is closing on the boat.
@@ -55,24 +57,20 @@ pub fn vessel(
     at: lk.Point,
     own: ?lk.Point,
     sol: ?cpa.Solution,
+    pass: cpa.Pass,
     in_gate: bool,
     old: bool,
 ) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
-    // Only a closing target has a time to closest approach worth reading; a
-    // solution that has already passed is history, not a warning.
-    var cpa_m: ?f64 = null;
-    var tcpa_s: ?f64 = null;
-    if (sol) |s| {
-        if (s.tcpa_s) |tc| {
-            if (tc >= 0) {
-                cpa_m = s.cpa_m;
-                tcpa_s = tc;
-            }
-        }
-    }
+    // Only a pass that is ahead has numbers worth reading. One that is over is history,
+    // not a warning. The number of a coast station begins with 00 (ITU-R M.585), and it
+    // passes nobody.
+    const ashore = t.mmsi < 10_000_000;
+    const s: ?cpa.Solution = if (ashore or pass != .ahead) null else sol;
+    const cpa_m: ?f64 = if (s) |x| x.cpa_m else null;
+    const tcpa_s: ?f64 = if (s) |x| x.tcpa_s else null;
 
     Targets.upsert(.{
         .id = id,
@@ -87,6 +85,7 @@ pub fn vessel(
         .sog = t.sog_mps,
         .cpa = cpa_m,
         .tcpa = tcpa_s,
+        .pass = if (ashore) null else pass.word(),
         .state = @as(?[]const u8, if (in_gate or (distress.kind(t.mmsi) != null and !(t.under_test orelse false))) "alarm" else if (old) "old" else null),
         .lat = at.lat,
         .lon = at.lon,

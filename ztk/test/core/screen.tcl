@@ -36,7 +36,7 @@ set before [lookout::chart scale]
 check "plus makes the scale half" {abs([lookout::chart scale] / $before - 0.5) < 0.02}
 
 lookout::chart rotate 740 400 640 500
-check "the needle turns with the chart" {[dict get [ztk::accessible .compass] -name] eq "Turn north up"}
+check "the needle turns with the chart" {[dict get [ztk::accessible .compass] -name] eq "The chart is turned"}
 # The pins say where north is.
 lookout::chart pin a {*}[lrange [lookout::chart view] 0 1]
 lookout::chart pin b [lindex [lookout::chart view] 0] [expr {[lindex [lookout::chart view] 1] + 0.001}]
@@ -46,7 +46,8 @@ check "the needle points to north" {
         [lindex [dict get [lookout::chart pins] b] 0] - [lindex [dict get [lookout::chart pins] a] 0])) < 0.05
 }
 .compass invoke
-check "a press turns it back" {[dict get [ztk::accessible .compass] -name] in {"Turn with the boat" "North is up"}}
+.turn.north invoke
+check "a press turns it back" {[dict get [ztk::accessible .compass] -name] eq "North is up"}
 
 lookout::chart go -76.4625 38.9625
 pick::ask 512 384

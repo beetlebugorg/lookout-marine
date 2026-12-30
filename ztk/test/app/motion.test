@@ -51,7 +51,7 @@ test motion.one-1 {the menu becomes the page in one card: it grows from the size
     lappend out [expr {[box .page] eq $box}] [winfo exists .page.cover] [winfo exists .menuicon] [.page.top.sign cget -image]
     for {set i 0} {$i < 60 && [motion::part .page] < 1} {incr i} { wait 20 }
     wait 300
-    lappend out [winfo exists .menucard] [winfo exists .page.cover] [winfo exists .menuicon] [.page.top.sign cget -image] [expr {[lrange [box .page] 2 3] eq [lrange $box 2 3]}]
+    lappend out [winfo exists .menucard] [winfo exists .page.cover] [winfo exists .menuicon] [.page.top.sign cget -image] [expr {[lindex [box .page] 0] == [lindex $box 0]}]
     page::back
     for {set i 0} {$i < 60 && [winfo exists .page]} {incr i} { wait 20 }
     wait 300
@@ -462,12 +462,12 @@ test motion.report-1 {the report comes out of the line at the top, and a new one
     lappend out [pick::shown] [ways .report] $::motion::going
 } -cleanup { pick::close; rest } -match glob -result {1 {m-soft m-under} 0 1 0 1 m-under {}}
 
-test motion.small-1 {the compass fades in when it comes back, but an alarm and a lost boat are there at once} -setup { moving phone } -body {
+test motion.small-1 {the search fades in when it comes back, but an alarm and a lost boat are there at once} -setup { moving phone } -body {
     page::open Settings
     drive::Settle
     page::close
     drive::Settle
-    set out [list [ways .compass]]
+    set out [list [ways .find]]
     set ::core::fix {state lost lon -76 lat 38}
     set ::core::alerts {{id 1 plugin ais severity alarm title "CPA 0.1 nm" body "" acknowledged 0 raised 0}}
     core::tell Boat Alerts
@@ -549,19 +549,21 @@ proc glides {at} {
     list $way [expr {[tcl::mathfunc::max {*}$steps] < abs($way) / 2.0}] [expr {[tcl::mathfunc::min {*}$steps] >= 0}]
 }
 
-test motion.beside-1 {the compass glides beside a page that opens, to a page with another width, and back} -setup { moving computer; set ::motion::way grow } -body {
+test motion.beside-1 {the search glides away from a wide page that opens, and back to the middle beside a narrow one} -setup { moving computer; set ::motion::way grow } -body {
     set out {}
     foreach do {{page::open Settings} {page::open Charts} page::close} {
-        lappend out [glides [track .compass rootx $do]]
+        lappend out [glides [track .find rootx $do]]
     }
     set out
-} -cleanup { rest; set ::motion::way soft } -result {{-688 1 1} {200 1 1} {488 1 1}}
+} -cleanup { rest; set ::motion::way soft } -result {{80 1 1} {-80 1 1} {0 0 1}}
 
-test motion.beside-2 {on a phone the compass glides down below a report, and up again} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
-    set down [track .compass rooty {pick::ask 200 300}]
-    set up [track .compass rooty pick::close]
-    list [expr {[lindex [glides $down] 0] > 100}] [lrange [glides $down] 1 end] [expr {[lindex [glides $up] 0] == -[lindex [glides $down] 0]}] [lrange [glides $up] 1 end]
-} -cleanup { pick::close; rest; set ::motion::way soft } -result {1 {1 1} 1 {1 1}}
+test motion.beside-2 {the report opens out of the bar at the top, and the search and the compass stay on it} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
+    set out {}
+    foreach do {{pick::ask 200 300} pick::close} {
+        lappend out [llength [lsort -unique [track .compass rooty $do]]] {*}[lmap w {.compass .find} { winfo containing [expr {[winfo rootx $w] + 20}] [expr {[winfo rooty $w] + 20}] }]
+    }
+    set out
+} -cleanup { pick::close; rest; set ::motion::way soft } -result {1 .compass .find 1 .compass .find}
 
 test motion.report-width {what is in a report has its width from the first picture, and does not jump at the end} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
     core::tell Settle
