@@ -3186,7 +3186,8 @@ test hud.narrow-5 {an alarm in a low window lies on no number, and the buttons c
 
 test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
     set out {}
-    foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209] {
+    set flat {top 0 left 0 bottom 0 right 0 keyboard 0}
+    foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209 568x320 $flat 167] {
         screen_on phone
         page::open "Boat data"
         update
@@ -3195,10 +3196,14 @@ test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
         set port [lsearch -inline -glob [lmap w [drive::Widgets .page] { expr {[winfo class $w] eq "Entry" && [drive::Name $w] eq "Port" ? $w : ""} }] .*]
         focus -force $port
         update
-        lappend out [expr {[winfo rooty $port] + [winfo height $port] <= [lindex [split $size x] 1] - $keyboard && [winfo rooty $port] >= 0}]
+        set top [winfo rooty .page.view]
+        set bottom [expr {$top + [winfo height .page.view]}]
+        set limit [expr {[winfo height .] - $keyboard}]
+        lappend out [expr {[winfo viewable $port] && [winfo rooty $port] >= $top &&
+            [winfo rooty $port] + [winfo height $port] <= min($bottom, $limit)}]
     }
     set out
-} -result {1 1}
+} -result {1 1 1}
 
 # ---- The panel with pages, and the page of the charts
 

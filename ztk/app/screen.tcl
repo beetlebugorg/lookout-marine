@@ -616,7 +616,11 @@ proc screen::Scroll {} {
     if {![winfo exists $f]} return
     set row [winfo parent $f]
     set y [winfo y $row]
-    flex scroll .page.view 0 [expr {max(0, min($y, $y + [winfo height $row] - $high))}]
+    # When the row is too tall, keep the field in view even if its label scrolls out.
+    set line [expr {min($y, $y + [winfo height $row] - $high)}]
+    set top [expr {$y + [winfo y $f]}]
+    set field [expr {min($top, $top + [winfo height $f] - $high)}]
+    flex scroll .page.view 0 [expr {max(0, $line, $field)}]
 }
 
 # With the keyboard open, the panel with the fields goes up until the field with
