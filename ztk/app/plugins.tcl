@@ -187,8 +187,9 @@ proc plugin::Section {section} {
                 Reset $id $changed
                 set changed {}
                 set group [dict get $s group]
-                # A switch with the name of its group needs no heading above it.
-                if {$group ne [dict get $s label]} { page::head $group }
+                # A switch with the name of its group needs no heading above it. A list
+                # shows no name of its own.
+                if {[dict get $s kind] eq "list" || $group ne [dict get $s label]} { page::head $group }
             }
             Row $p $s
             if {[dict get $s kind] in {number toggle} && [dict get $s value] != [dict get $s default]} { lappend changed [dict get $s key] }

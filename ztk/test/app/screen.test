@@ -2550,6 +2550,12 @@ test chart.open-view-2 {the night of the last time is there at the start} -body 
     lappend out $screen::night
 } -result {1 0}
 
+test boat.connections-0 {each list has a heading, so "No servers yet." says of what} -body {
+    screen_on phone
+    page::open "Boat data"; drive::Settle
+    list [drive::sees Connections] [drive::sees "Signal K servers"] [drive::sees "No servers yet."]
+} -result {1 1 1}
+
 test boat.connections-1 {one press connects Signal K on this computer} -body {
     screen_on phone
     page::open "Boat data"; drive::Settle

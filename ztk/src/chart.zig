@@ -479,10 +479,8 @@ pub const Chart = struct {
         // With none the chart still works, so this is no reason to fail.
         // The ones of the app come first, so an installed one never takes the
         // place of one of them.
-        if (ch.plugins) |dir| {
-            _ = ch.api.plugins_load(new, dir.ptr);
-            _ = ch.api.plugins_load_installed(new);
-        }
+        if (ch.plugins) |dir| _ = ch.api.plugins_load(new, dir.ptr);
+        _ = ch.api.plugins_load_installed(new);
         ch.resize(ch.size);
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
@@ -1067,6 +1065,7 @@ fn copy(a: Allocator, v: anytype) Allocator.Error!@TypeOf(v) {
 
 test {
     _ = @import("chart_test.zig");
+    _ = @import("areas/setup.zig");
     _ = @import("disk.zig");
     _ = @import("driver.zig");
     _ = @import("heap.zig");

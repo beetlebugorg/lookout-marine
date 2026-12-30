@@ -71,19 +71,43 @@ fn keepOld(ch: *Chart, id: []const u8, json: []const u8) std.mem.Allocator.Error
 fn old(c: command.Call) ztcl.Error!ztcl.Value {
     try c.count(1, 1, "id");
     const id = try c.text(0);
-    for (olds.items) |o| if (std.mem.eql(u8, o.id, id)) return .{ .str = try c.it.alloc().dupe(u8, o.json) };
-    return seed(c, id);
+    const first = if (std.mem.endsWith(u8, id, ".nmea0183")) try connection(c.it.alloc(), if (std.c.getenv("LOOKOUT_NMEA")) |t| std.mem.span(t) else "") else "";
+    for (olds.items) |o| if (std.mem.eql(u8, o.id, id)) {
+        if (first.len > 0 and std.mem.find(u8, o.json, "\"connections\"") == null) break;
+        return .{ .str = try c.it.alloc().dupe(u8, o.json) };
+    };
+    return .{ .str = first };
 }
 
-/// The address that the app was started with, `LOOKOUT_NMEA=HOST:PORT`, is the first
-/// connection of a boat that has none.
-fn seed(c: command.Call, id: []const u8) ztcl.Error!ztcl.Value {
-    if (!std.mem.endsWith(u8, id, ".nmea0183")) return .{ .str = "" };
-    const text = std.mem.span(std.c.getenv("LOOKOUT_NMEA") orelse return .{ .str = "" });
-    const colon = std.mem.findScalarLast(u8, text, ':') orelse return .{ .str = "" };
-    const port = std.fmt.parseInt(u16, text[colon + 1 ..], 10) catch return .{ .str = "" };
-    for (text[0..colon]) |x| if (!std.ascii.isAlphanumeric(x) and std.mem.findScalar(u8, ".-:[]_", x) == null) return .{ .str = "" };
-    return .{ .str = try std.fmt.allocPrint(c.it.alloc(), "{{\"connections\":[{{\"id\":\"lookout-nmea\",\"name\":\"\",\"host\":\"{s}\",\"port\":{d},\"enabled\":true}}]}}", .{ text[0..colon], port }) };
+/// The first connection of a boat that has none: ADDRESS as `HOST:PORT`, else a program
+/// on this computer, at the port of most gateways.
+fn connection(a: std.mem.Allocator, address: []const u8) std.mem.Allocator.Error![]const u8 {
+    const host, const port = parts(address) orelse .{ "127.0.0.1", 10110 };
+    return std.fmt.allocPrint(a, "{{\"connections\":[{{\"id\":\"lookout-nmea\",\"name\":\"\",\"host\":\"{s}\",\"port\":{d},\"enabled\":true}}]}}", .{ host, port });
+}
+
+fn parts(address: []const u8) ?struct { []const u8, u16 } {
+    const colon = std.mem.findScalarLast(u8, address, ':') orelse return null;
+    const port = std.fmt.parseInt(u16, address[colon + 1 ..], 10) catch return null;
+    if (colon == 0) return null;
+    for (address[0..colon]) |x| if (!std.ascii.isAlphanumeric(x) and std.mem.findScalar(u8, ".-:[]_", x) == null) return null;
+    return .{ address[0..colon], port };
+}
+
+test "a boat with no connection asks a program on its own computer" {
+    const t = std.testing;
+    for ([_][3][]const u8{
+        .{ "", "127.0.0.1", "10110" },
+        .{ "10.0.0.4:2000", "10.0.0.4", "2000" },
+        .{ "gateway", "127.0.0.1", "10110" },
+        .{ "a\"b:2000", "127.0.0.1", "10110" },
+    }) |one| {
+        const text = try connection(t.allocator, one[0]);
+        defer t.allocator.free(text);
+        const want = try std.fmt.allocPrint(t.allocator, "\"host\":\"{s}\",\"port\":{s},", .{ one[1], one[2] });
+        defer t.allocator.free(want);
+        try t.expect(std.mem.find(u8, text, want) != null);
+    }
 }
 
 fn done(c: command.Call) ztcl.Error!ztcl.Value {
