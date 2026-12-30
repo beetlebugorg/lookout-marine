@@ -180,7 +180,7 @@ test hud.credit-2 {parts that do not come are missing on the chart, so the app s
 } -result {{Parts of this chart are missing: no answer from its service.
 © The mappers} {} {© The mappers} {Parts of this chart are missing. Trying again…} {} {}}
 
-test hud.credit-3 {a service that wants no request for a time: the app says so, and reads the chart again when the time is over} -body {
+test hud.credit-3 {a service that is busy and wants no request for a time: the app says so, and reads the chart again when the time is over} -body {
     screen_on phone {*}$::harbor
     core::tell Online
     dict set kept::resting https://maps.example [expr {[clock milliseconds] + 60000}]
@@ -194,7 +194,7 @@ test hud.credit-3 {a service that wants no request for a time: the app says so, 
     core::tell Online
     kept::Back https://maps.example
     lappend out [llength [core::calls {online refresh *}]]
-} -cleanup { set kept::resting {} } -result {{Parts of this chart are missing: its service asks us to wait.
+} -cleanup { set kept::resting {} } -result {{Parts of this chart are missing: its service is busy.
 © The mappers} {} {{online refresh https://maps.example.org/style.json}} 1}
 
 test setup.online-1 {the first screen leads to the online charts} -body {

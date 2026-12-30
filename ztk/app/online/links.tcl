@@ -80,7 +80,7 @@ proc online::Changed {} {
         if {[dict get $s active] ne ""} {
             set credit [dict get $s credit]
             # An empty place must not look like open water.
-            if {[dict get $s missing]} { set credit [string trim "Parts of this chart are missing: [expr {[kept::pause] ? "its service asks us to wait" : "no answer from its service"}].\n$credit"] }
+            if {[dict get $s missing]} { set credit [string trim "Parts of this chart are missing: [expr {[kept::pause] ? "its service is busy" : "no answer from its service"}].\n$credit"] }
         } elseif {[dict get $s missing]} { set credit "Parts of this chart are missing. Trying again…" }
         if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
     }
