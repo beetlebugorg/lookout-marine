@@ -85,6 +85,14 @@ proc facts::Wait {} {
     screen::layout
 }
 
+# The words of the line: the number of the chart, and its name if there is ROOM
+proc facts::Words {room} {
+    variable cell
+    variable known
+    if {!$room} { return $cell }
+    set name [dict getdef $known title ""]
+    return "$cell\n[expr {$name eq "" ? "About this chart" : $name}]"
+}
 proc facts::Line {} {
     variable cell
     variable known
@@ -101,9 +109,7 @@ proc facts::Line {} {
         bindtags $w.chart.more [linsert [bindtags $w.chart.more] 1 OfChart]
         place $w.chart.more -relx 1 -x -16 -rely .5 -anchor e
     }
-    set name [dict get $known title]
-    if {$name eq ""} { set name "About this chart" }
-    $w.chart configure -text "$cell\n$name"
+    $w.chart configure -text [Words 1]
     ztk::accessible $w.chart -name "About the chart $cell"
     screen::layout
 }
