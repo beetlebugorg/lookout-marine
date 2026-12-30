@@ -29,8 +29,10 @@ env:
 
 # Two jobs side by side on Linux: the tests of the core, and the app of
 # ztk/ with its tests. The app needs only the plugins of the core, which
-# it builds itself, so the run lasts as long as the longer job. The tests
-# with real charts, and the other systems, run on our own machines.
+# it builds itself, so the run lasts as long as the longer job. A third
+# job runs the tests of the core and of the screens on a Mac, where the
+# app is used most. The tests with real charts, the motions on a Mac, and
+# the other systems, run on our own machines.
 #
 # Two caches for each job. The packages (zig-pkg/ and the global cache)
 # have the key of both build.zig.zon, and are saved right after the
@@ -218,3 +220,95 @@ jobs:
             ztk/.zig-cache
             ztk/zig-pkg/ztk-*/.zig-cache
           key: zig-build-app-${{ steps.keys.outputs.week }}-${{ github.sha }}
+
+  # The core and the screens on Apple silicon. macOS has what the build
+  # needs (Metal in the place of Vulkan, and the libraries in the SDK of
+  # Zig), so the job installs no package. The motions stay on Linux: their
+  # golden pictures are of Linux.
+  mac:
+    name: The core and the screens on a Mac
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+      - id: keys
+        name: The keys of the caches
+        run: |
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-global" >> "$GITHUB_ENV"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: pkg
+        name: Restore the packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            zig-pkg
+            ztk/zig-pkg
+            ${{ runner.temp }}/zig-global
+          key: zig-pkg-mac-${{ hashFiles('build.zig.zon', 'ztk/build.zig.zon') }}
+      # The same fetch as in the job core.
+      - name: Fetch the packages
+        run: |
+          zig build --fetch=all || zig build --fetch=all
+          cd ztk
+          zig build --fetch=all || zig build --fetch=all
+          cd zig-pkg/ztk-*/
+          zig build --fetch=all || zig build --fetch=all
+      - name: Save the packages
+        if: steps.pkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            zig-pkg
+            ztk/zig-pkg
+            ${{ runner.temp }}/zig-global
+          key: zig-pkg-mac-${{ hashFiles('build.zig.zon', 'ztk/build.zig.zon') }}
+      - name: Restore the build cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .zig-cache
+            ztk/.zig-cache
+            ztk/zig-pkg/ztk-*/.zig-cache
+          key: zig-build-mac-${{ steps.keys.outputs.week }}-${{ github.sha }}
+          restore-keys: zig-build-mac-${{ steps.keys.outputs.week }}-
+
+      - name: Test the core
+        run: |
+          zig build plugins
+          zig build test
+
+      - name: Build ztk
+        run: |
+          cd ztk/zig-pkg/ztk-*/
+          zig build -Doptimize=debug --prefix "$RUNNER_TEMP/ztk"
+
+      - name: Test the screens
+        working-directory: ztk
+        run: |
+          export ZTK_HEADLESS=1
+          "$RUNNER_TEMP/ztk/bin/ztk" test test/app/screen.test & a=$!
+          "$RUNNER_TEMP/ztk/bin/ztk" test $(ls test/app/*.test | grep -v screen.test) & b=$!
+          wait $a && wait $b
+
+      - name: Build the app
+        run: |
+          zig build lib -Doptimize=fast
+          cd ztk && zig build -Doptimize=safe
+
+      - name: Start the app with the real core
+        working-directory: ztk
+        run: ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl
+
+      - name: Save the build cache
+        if: always() && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .zig-cache
+            ztk/.zig-cache
+            ztk/zig-pkg/ztk-*/.zig-cache
+          key: zig-build-mac-${{ steps.keys.outputs.week }}-${{ github.sha }}
