@@ -52,6 +52,12 @@ pub const Targets = lk.table(.{
     .at = .{ .lat = "lat", .lon = "lon" },
 });
 
+/// A ship passes. A coast station does not, and its number begins with 00 (ITU-R M.585).
+/// Nor does somebody in need: the boat goes there.
+pub fn passes(mmsi: u32) bool {
+    return mmsi >= 10_000_000 and distress.kind(mmsi) == null;
+}
+
 /// One vessel. `sol` is null when own ship's fix would not allow a CPA, and
 /// then both approach columns are dashes rather than zeroes: never solved and
 /// solved as zero are different values.
@@ -68,10 +74,8 @@ pub fn vessel(
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
     // Only a pass that is ahead has numbers worth reading. One that is over is history,
-    // not a warning. The number of a coast station begins with 00 (ITU-R M.585), and it
-    // passes nobody.
-    const ashore = t.mmsi < 10_000_000;
-    const s: ?cpa.Solution = if (ashore or pass != .ahead) null else sol;
+    // not a warning.
+    const s: ?cpa.Solution = if (!passes(t.mmsi) or pass != .ahead) null else sol;
     const cpa_m: ?f64 = if (s) |x| x.cpa_m else null;
     const tcpa_s: ?f64 = if (s) |x| x.tcpa_s else null;
 
@@ -88,7 +92,7 @@ pub fn vessel(
         .sog = t.sog_mps,
         .cpa = cpa_m,
         .tcpa = tcpa_s,
-        .pass = if (ashore) null else pass.word(),
+        .pass = if (passes(t.mmsi)) pass.word() else null,
         .state = @as(?[]const u8, if (in_gate or (distress.kind(t.mmsi) != null and !(t.under_test orelse false))) "alarm" else if (old) "old" else null),
         .heard = heard(t, old),
         .lat = at.lat,

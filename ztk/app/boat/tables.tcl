@@ -243,8 +243,6 @@ proc table::Row {columns row} {
     if {$flag ne "" && [info exists aside]} { set parts [linsert $parts $held $aside] }
     # Two ships with one name have their numbers here. The page of a ship always has it.
     if {$number ne "" && $alike > 1} { lappend parts $number }
-    # A person in the water does not pass: the boat goes there.
-    if {[Distress [lindex [split $name ,] 0]]} { set pass "" }
     if {$pass ne ""} { set parts [expr {$sort in {cpa tcpa} ? [linsert $parts 0 $pass] : [linsert $parts end $pass]}] }
     # A line breaks between two parts, and never between a number and its unit.
     set line [string map [list ", " ", " " " \u00a0] [join $parts ", "]]

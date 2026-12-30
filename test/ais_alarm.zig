@@ -1101,6 +1101,8 @@ test "a person in the water sounds with the first signal, whatever the boat does
     }
     try std.testing.expectEqual(@as(usize, 1), distressAlarms(rig.log));
     try must(!alarmed(rig.log), "no alarm about a ship");
+    try must(picksHave(rig.ov, "Person in the water"), "the symbol says what it is");
+    try must(!picksHave(rig.ov, "CPA"), "a person does not pass");
     try must(!rig.log.has("trapped"), "nothing trapped");
 }
 
