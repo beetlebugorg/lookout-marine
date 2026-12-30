@@ -83,4 +83,88 @@ test facts.show-4 {it stands on the bar, in the window, and no line is cut, on e
     set out
 } -result {}
 
+# Another file can come under the same name, and a check never goes over to it.
+proc word {} { expr {[winfo exists .goto.view.facts.word] ? [.goto.view.facts.word cget -text] : [choose::shown] ? "card, [winfo exists .goto.chart]" : "closed"} }
+proc other {origin} {
+    set ::core::origin $origin
+    foreach e {Library Noaa Chart View} { core::tell $e }
+    drive::Settle
+}
+test facts.other-1 {the card opens again with the facts of the chart that is there now} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        foreach charts {{/n/US5MD1MC.pmtiles} {/mine/US5MD1MC.pmtiles}} {
+            bar $size $checked
+            facts::show
+            drive::Settle
+            lappend out [word]
+            goto::close
+            set ::core::charts $charts
+            other $mine
+            choose::show
+            drive::Settle
+            facts::show
+            drive::Settle
+            lappend out [word] [dict get [says] Edition]
+        }
+    }
+    lsort -unique $out
+} -result {11 {Checked on 17 December 2025} {Not from our list}}
+
+test facts.other-2 {in the open facts the old check is gone at once, and the new answer comes by itself} -body {
+    bar 390x844 $checked
+    facts::show
+    drive::Settle
+    set ::core::origin $mine
+    facts::Changed 1
+    set out [list [word] [winfo exists .goto.view.facts.web] [says]]
+    drive::Settle
+    lappend out [word] [dict get [says] Edition]
+} -result {{Checking this chart again} 0 {} {Not from our list} 11}
+
+test facts.other-3 {with the chart gone, or an error, the card is there, and it asks one time more} -body {
+    set out {}
+    foreach how {gone unknown error} {
+        bar 1280x800 $checked
+        facts::show
+        drive::Settle
+        switch $how {
+            gone { set ::core::charts /n/US5MD1ND.pmtiles; core::tell Library }
+            unknown { set ::core::origin {}; core::tell Library }
+            error { facts::Got $::facts::turn error "The core is busy" }
+        }
+        drive::Settle
+        lappend out [word]
+    }
+    set out
+} -result {{card, 0} {card, 0} {card, 1}}
+
+test facts.other-4 {an answer from before the change counts for nothing} -body {
+    bar 1280x800 $checked
+    facts::show
+    drive::Settle
+    set old $::facts::turn
+    set ::core::origin $mine
+    facts::Changed 1
+    facts::Got $old ok [list $checked]
+    set out [list [word]]
+    drive::Settle
+    facts::Got $old ok [list $checked]
+    lappend out [word]
+} -result {{Checking this chart again} {Not from our list}}
+
+test facts.other-5 {news of NOAA with the same answer moves nothing, and a newer chart shows by itself} -body {
+    bar 1280x800 $checked
+    facts::show
+    drive::Settle
+    focus .goto.close
+    core::tell Noaa
+    drive::Settle
+    set out [list [focus] [word]]
+    set ::core::origin [dict replace $checked newer here]
+    core::tell Noaa
+    drive::Settle
+    lappend out [dict get [says] "Newer one"]
+} -result {.goto.close {Checked on 17 December 2025} {Yes, load it under Charts}}
+
 cleanupTests
