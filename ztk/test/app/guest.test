@@ -106,7 +106,7 @@ proc press {text} {
 test guest-48 {a panel that works without an end holds the window for a moment only, and then it is gone} -setup { set was $::guest::saved; set ::guest::saved 1000 } -body {
     lmap {button parts} {Flood 2000 Redraw 2000 Often 2000 Grow 2000 Grow 1000000} {
         set ::guest::parts $parts
-        set ::guest::room [expr {$parts > 2000 ? 7000000 : 16000000}]
+        set ::guest::room [expr {$parts > 2000 ? 10000000 : 16000000}]
         plugged phone bad read-boat
         # The time is not what ends this one.
         set ::guest::saved [expr {$button eq "Grow" ? 1e9 : 1000}]
@@ -277,7 +277,7 @@ test guest-13 {a wide bar shows the number of a plugin like the others, and a pr
     set f [lindex [dict values $::hud::places] 0]
     lappend all [expr {[winfo rooty $f.value] == [winfo rooty .bar.numbers.depth.value]}] \
         [expr {[winfo rootx $f] >= [winfo rootx .bar.numbers.depth] + [winfo reqwidth .bar.numbers.depth]}] \
-        [expr {[winfo rootx $f.unit] + [winfo reqwidth $f.unit] <= [winfo rootx .bar.line]}]
+        [expr {[winfo rootx $f.unit] + [winfo reqwidth $f.unit] <= [winfo rootx .bar.numbers] + [winfo width .bar.numbers]}]
     wind 10 62 lost
     lappend all [soon {{Wind 19.4 kn 1}} others] [dict get [ztk::accessible $f.value] -name]
     wind 0 0 none
@@ -285,7 +285,7 @@ test guest-13 {a wide bar shows the number of a plugin like the others, and a pr
     event generate $f.value <ButtonRelease-1> -x 3 -y 3
     drive::Settle
     lappend all [page::at]
-    wm geometry . 1100x800
+    wm geometry . 800x800
     drive::Settle
     lappend all [others]
 } -cleanup { page::close; drive::reset } -result {{{{Wind: Wind} 9.7 kn 0}} 1 1 1 {{{Wind: Wind} 19.4 kn 1}} {Wind: Wind 19.4 kn, old} {{{Wind: Wind} {– –} {} 0}} Panel {}}

@@ -461,6 +461,8 @@ proc guest::Mend {id} {
     if {$now - $at > 300000} { set n 0 }
     dict set tries $id [list [expr {$n + 1}] $now]
     if {$n < [llength $pauses]} { after [lindex $pauses $n] [list guest::Return $id]; return 1 }
+    # Its open panel says so already, and the message would cover that.
+    if {[page::at] eq "Panel" && [dict exists $::guest::running $id]} { return 0 }
     screen::note "[Name $id] stopped and does not start again. You can start it on the page \"Plugins\"." 1
     return 0
 }
