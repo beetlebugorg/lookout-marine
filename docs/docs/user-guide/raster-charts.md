@@ -45,6 +45,13 @@ picture or a sign. Press one, and it shows. The place of the chart stays the sam
 - **All** opens the whole list. Press the star of a chart to put it on the card, or to take
   it out.
 
+The chart in the bar also has a button for the picture:
+
+- A **map** beside the name: a picture covers the water in view. Press it, and the picture
+  shows.
+- Two **sheets** in the same place, while a picture shows: press them to lay your own chart on
+  the picture, or to take it off. They are blue while your chart lies there.
+
 The chart comes into the bar with your first raster chart, and stays there. You can
 [take it out](chart-window.md#choosing-the-numbers-in-the-bar). Without it, the name of the
 picture shows above the bar when there is one for the water in view. It has the word **off**

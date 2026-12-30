@@ -71,6 +71,19 @@ chart that you have there, and that can be a coastal one.
 
 <!-- not here: The app looked today at 08:14 -->
 
+## Looking up the facts of a chart
+
+Press the chart in the bar, and then the row with the number of the chart. You see its scale,
+its edition and how old it is, since when it is on this device, and if there is a newer one.
+
+The last lines tell what Lookout knows of the file:
+
+| It shows | What it means |
+|---|---|
+| **Checked on** a day | Lookout compared the file with a signed list, and it is the same file as at NOAA. |
+| **Loaded from NOAA** | Lookout loaded it, and did not compare it with the list. |
+| **Not from our list** | You added this chart yourself. |
+
 ## Getting new editions
 
 A **new edition** replaces a chart. An **update** changes some things in it, such as a
