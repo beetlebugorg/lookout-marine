@@ -94,6 +94,8 @@ proc turn::open {} {
     variable bows
     if {[shown]} { close; return }
     hold::close
+    page::close
+    goto::close
     motion::end .turn
     set live [expr {[dict get [::lookout::boat position] state] eq "live"}]
     set now [now]
@@ -122,11 +124,12 @@ proc turn::To {way} {
     hud::Needle
 }
 
-proc turn::stand {right bottom} {
+proc turn::stand {left right bottom} {
     if {![shown]} return
-    place .turn -x $right -y $bottom -anchor se
+    # On a phone a sheet is as wide as the bar.
+    place .turn -x $right -y $bottom -anchor se -height {} -width [expr {$::screen::wide ? "" : $right - $left}]
     raise .turn
-    motion::in .turn card
+    motion::rise .turn
 }
 
 proc turn::close {} { if {[shown]} { motion::out .turn } }

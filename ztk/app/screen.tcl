@@ -173,7 +173,6 @@ proc screen::Object {step} {
 proc screen::Settings {} {
     if {[lindex [page::Shown] 0 0] eq "Settings" && [page::shown]} { page::close; return }
     motion::end .page
-    motion::from .page .bar.turn
     page::open Settings
 }
 
@@ -183,7 +182,7 @@ proc screen::Escape {} {
     if {[hold::shown]} { hold::close; return }
     if {[turn::shown]} { turn::close; return }
     if {[change::shown]} { change::shut; return }
-    if {[change::on]} change::done elseif {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
+    if {[change::on]} change::done elseif {[motion::here .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
 
 # A person who moves on with the cross is done with the report that it opened.
@@ -450,7 +449,7 @@ proc screen::Place {} {
     # What stands on the bar stands above an alarm at the foot, and never on it.
     set onbar [expr {[alarm::low] ? [alarm::upper] - $gap : $y1 - $high}]
     foreach panel .goto {
-        if {![winfo exists $panel]} continue
+        if {![motion::here $panel]} continue
         goto::Fit
         set room [expr {min([letters::huge] ? 520 : 400, $x1 - $x0)}]
         foreach part {sub state how fit copy send} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
@@ -494,7 +493,7 @@ proc screen::Place {} {
             place $panel -x $center -y $under -anchor n -width $room -height {}
             Above $panel $under $h
         }
-        if {[dict exists $::motion::froms $panel]} { motion::in $panel from }
+        motion::rise $panel
         raise $panel
         if {[winfo exists .alert]} { raise .alert }
     }
@@ -547,7 +546,7 @@ proc screen::Place {} {
         set left [dict get $at -x]
         hud::stand $left $y0 [expr {$left + $whole}] $full [expr {[pick::shown] ? 0 : [hud::whathigh]}]
     }
-    turn::stand $x1 [expr {$y1 - $high}]
+    turn::stand $x0 $x1 [expr {$y1 - $high}]
     change::stand $x0 $x1 $onbar
     change::Place $x0 $x1 $above
     motion::shown [lmap w {.picture .find .note .credit} { if {![Placed $w]} continue; set w }]
@@ -637,7 +636,9 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
             # The list of the ships stands above their part of the bar, and is no higher than
             # its rows.
             set list [page::Short]
-            if {$list} { set x0 [expr {max($x0, min($x1 - 400, [winfo rootx .bar.ships] - [winfo rootx .] - 12))}]; set width [expr {min(400, $x1 - $x0)}] }
+            if {$list} { set x0 [expr {max($x0, min($x1 - 400, [winfo rootx .bar.ships] - [winfo rootx .] - 12))}]; set width [expr {min(400, $x1 - $x0)}] } elseif {$::page::over ne "" && [winfo ismapped $::page::over]} {
+                set x0 [expr {max($x0, min($x1 - $width, [winfo rootx $::page::over] - [winfo rootx .]))}]
+            }
             page::Place $x0 $top $width [expr {($h < 600 && [letters::huge] ? $y1 : $above) - $top}] 1
         }
         # The page grows out of its button, so what counts is where it goes to.

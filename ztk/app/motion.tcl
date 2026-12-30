@@ -593,6 +593,15 @@ proc motion::Uncover {w} {
 }
 proc motion::Uncovered {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { destroy $w } }
 
+# W has its place, and rises there out of the bar as a sheet: its foot stays, and its top
+# edge goes up. Each part that a press on the bar opens comes in with this, and with
+# nothing else (docs/developer-guide/sheets.md).
+proc motion::rise {w} {
+    lassign [Bounds $w [place info $w]] left top right bottom
+    place $w -anchor nw -x $left -y $top -width [expr {$right - $left}] -height [expr {$bottom - $top}]
+    in $w sheet
+}
+
 # The part of the way that W has behind it, 1 at its place
 proc motion::part {w} { variable cards; expr {[dict exists $cards $w] ? [dict getdef [dict get $cards $w] part [dict get $cards $w from]] : 1.0} }
 
@@ -786,7 +795,7 @@ proc motion::Edge {w {p ""}} {
     set last [expr {$bar ne "" && $end > $bar + 2 ? $end : $first + $small}]
     # A sheet stands on the bar: its foot keeps its place from the first picture on,
     # and only its top edge moves.
-    if {[dict get $came $w] eq "sheet"} { set last $end; set first [expr {max($top, $end - $small)}] }
+    if {[dict get $came $w] eq "sheet"} { set last $end; set first $end }
     set y [expr {round($first + ($top - $first) * $p)}]
     set h [expr {max(1, round($last + ($end - $last) * $p) - $y)}]
     place $w -anchor nw -y $y -height $h

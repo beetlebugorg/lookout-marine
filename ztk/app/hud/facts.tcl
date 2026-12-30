@@ -13,7 +13,7 @@ namespace eval facts {
     variable page https://charts.beetlebug.org
 }
 
-proc facts::shown {} { expr {$::goto::kind eq "facts" && [winfo exists .goto]} }
+proc facts::shown {} { expr {$::goto::kind eq "facts" && [motion::here .goto]} }
 
 # The question goes out one time for each chart, while the card is open. The answer can come
 # after the card is gone.
@@ -166,6 +166,7 @@ proc facts::show {} {
     if {$known eq ""} return
     page::close
     goto::close
+    motion::end .goto
     set ::goto::kind facts
     set w .goto
     frame $w

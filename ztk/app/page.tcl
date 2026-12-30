@@ -87,13 +87,20 @@ proc page::define {name body {title ""}} { variable pages; dict set pages $name 
 proc page::section {name {value ""} {sign settings}} { variable sections; dict set sections $name [list $value $sign] }
 
 proc page::shown {} { motion::here .page }
+# The part of the bar that opened the page, or "" for the button of the settings
+namespace eval page { variable over ""; variable next_ "" }
 
 # 1 when the lower edge of the page lies on the bar or below it
 proc page::covers {} { expr {[motion::Bottom [motion::at .page]] > [winfo y .bar]} }
 proc page::at {} { if {[shown]} { lindex [Shown] end 0 } }
 
+# The next page stands over the part W of the bar that opens it.
+proc page::above {w} { variable next_ $w }
 proc page::open {name args} {
     variable trail
+    variable next_
+    variable over $next_
+    set next_ ""
     pick::close
     goto::close
     if {[change::on]} change::done
@@ -163,11 +170,8 @@ proc page::beside {key} {
     return [list $w 1]
 }
 
-# A page goes the way that it came. One that came out of the button of the settings goes
-# into it.
 proc page::close {} {
     if {![shown]} return
-    if {[dict getdef $::motion::came .page ""] eq "from"} { motion::from .page [expr {[Short] ? ".bar.ships" : ".bar.turn"}] }
     motion::out .page { array unset ::page::value }
     variable trail {}
     variable rows {}
@@ -435,7 +439,7 @@ proc page::Place {x y width height is} {
     # All four sides again: a layout can run inside `update` above, and then the page stands
     # at the start of its way already.
     place .page -x $x -y [expr {$sheet ? $y + $height - $high : $y}] -width $width -height $high
-    motion::in .page [expr {$sheet ? "sheet" : "side"}]
+    motion::rise .page
 }
 
 proc page::Need {} {

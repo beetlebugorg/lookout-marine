@@ -290,12 +290,13 @@ proc choose::Again {} {
 
 # ---- The card
 
-proc choose::shown {} { expr {$::goto::kind eq "chart" && [winfo exists .goto]} }
+proc choose::shown {} { expr {$::goto::kind eq "chart" && [motion::here .goto]} }
 
 proc choose::show {} {
     if {[shown] || [facts::shown]} { goto::close; return }
     page::close
     goto::close
+    motion::end .goto
     set ::goto::kind chart
     set w .goto
     frame $w

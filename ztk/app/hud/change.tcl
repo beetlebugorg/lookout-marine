@@ -120,11 +120,12 @@ proc change::stand {left right bottom} {
     variable where
     if {![shown]} return
     foreach b {edit less} { if {[winfo exists .edit.$b]} { .edit.$b configure -justify left -wraplength [expr {$right - $left - 40}] } }
-    set wide [winfo reqwidth .edit]
-    place .edit -x [expr {max($left, min($right - $wide, $where - $wide / 2))}] -y $bottom -anchor sw
+    # On a phone a sheet is as wide as the bar.
+    set wide [expr {$::screen::wide ? [winfo reqwidth .edit] : $right - $left}]
+    place .edit -x [expr {max($left, min($right - $wide, $where - $wide / 2))}] -y $bottom -anchor sw -width $wide -height {}
     raise .edit
     if {[winfo exists .alert]} { raise .alert }
-    motion::in .edit card
+    motion::rise .edit
 }
 
 # The part of the bar that has the widget W, or ""

@@ -132,7 +132,7 @@ proc rest::Quiet {} {
     variable last
     set quiet [expr {[Now] - $last}]
     if {[Demo] ne ""} { return [expr {$quiet >= $after && [Demo]}] }
-    expr {$quiet >= $after && ($quiet >= $pages || !([page::shown] || [pick::shown] || [winfo exists .goto]))}
+    expr {$quiet >= $after && ($quiet >= $pages || !([page::shown] || [pick::shown] || [motion::here .goto]))}
 }
 
 # The picture says all that a person needs: no chart is being made or drawn, and

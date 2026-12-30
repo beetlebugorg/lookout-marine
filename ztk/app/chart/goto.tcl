@@ -44,7 +44,7 @@ proc goto::place {{from ""}} {
     }
     Show
 }
-proc goto::shown {} { variable kind; expr {$kind eq "position" && [winfo exists .goto]} }
+proc goto::shown {} { variable kind; expr {$kind eq "position" && [motion::here .goto]} }
 
 # "Go" is there when somebody wrote something, so the rows stand close below the field.
 proc goto::Fit {} {
@@ -92,7 +92,7 @@ proc goto::name {id name} {
 }
 
 proc goto::close {} {
-    if {[winfo exists .goto]} { destroy .goto; focus .chart; variable bar 0; hud::Lit 0; choose::Lit 0 }
+    if {[motion::here .goto]} { motion::out .goto; focus .chart; variable bar 0; hud::Lit 0; choose::Lit 0 }
 }
 
 proc goto::Make {what title field shut} {
@@ -102,6 +102,7 @@ proc goto::Make {what title field shut} {
     variable bar 0
     # One panel at a time
     page::close
+    motion::end .goto
     destroy .goto
     set w .goto
     frame $w
