@@ -561,8 +561,8 @@ proc motion::end {w} {
     variable going
     variable cards
     # A sheet on its way down can come again in the same moment, as a new one.
-    # One that stood at rest until this press gives way to another sheet, which begins at the bar.
-    if {[dict exists $going $w] && [dict exists $cards $w] && [dict getdef $came $w ""] eq "sheet" && [part $w] < 1} {
+    # One that this same press sends down gives way to another sheet, which begins at the bar.
+    if {[dict exists $going $w] && [dict exists $cards $w] && [dict getdef $came $w ""] eq "sheet" && [dict exists $cards $w down]} {
         set at [dict get $cards $w place]
         dict set ::motion::left $w [list [dict get $at -x] [dict get $at -width] [expr {[part $w] * [dict get $at -height]}] [Now]]
     }
@@ -658,6 +658,7 @@ proc motion::Fall {w} {
     }
     dict set cards $w from $part
     dict set cards $w to 0.0
+    dict unset cards $w down
     dict set cards $w since [Now]
     dict set cards $w seen [Now]
     if {!$waits} { Next $w }
@@ -681,6 +682,7 @@ proc motion::Step {w id} {
         dict set cards $w since [expr {$since + [Slow $seen [Time $w $to]]}]
     }
     dict set cards $w seen [Now]
+    if {$to == 0} { dict set cards $w down 1 }
     Edge $w
     if {[Part $w] != [dict get $cards $w to]} { Next $w; return }
     if {[dict get $cards $w to] == 0} { end $w; return }
