@@ -181,7 +181,7 @@ test motion.grow-11 {a page with more rows than room has the height of its rows 
     set seen {}
     set end [expr {[clock milliseconds] + 900}]
     while {[clock milliseconds] < $end} { update; if {[winfo ismapped .page.view]} { dict set seen [winfo height .page.view] 1 }; after 10 }
-    list [dict size $seen] [expr {[winfo reqheight .page.view] > [winfo height .page.view]}]
+    list [dict size $seen] [expr {[winfo reqheight .page.view.rows] > [winfo height .page.view]}]
 } -cleanup { page::close; drive::Settle } -result {1 1}
 
 test motion.card-1 {a small card fades as one, whatever form a page has} -setup { moving phone; set ::motion::way grow } -body {
