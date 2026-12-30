@@ -97,7 +97,7 @@ proc start {source args} { set ::noaa::agreed 0; start::show; drive::Settle; if 
 
 # The chart and the bar
 state "the chart" Settings {}
-state "the position large" "Close the position" { hud::Pressed }
+state "the position large" "Close the position" here::show
 state "the choice of the numbers" Done { change::show }
 state "the chart at rest" Settings at_rest
 state "with no boat" "North is up" {} fix {state none}
@@ -137,6 +137,9 @@ state "a finger on a marker" "Copy the position" hold on {200 300} marks {{id 1 
 state "the menu of a place" "What is here?" { chart::menu 200 300; update }
 state "the menu of a marker" "Remove “Reef”" { chart::menu 200 300; update } on {200 300} marks {{id 1 name Reef lon -76.4 lat 38.9}}
 state "go to a place" "Close the place" goto::place
+state "go to a place, on the bar" "Close the place" {hud::Pressed}
+state "the card of the bar" "Edit this bar" {change::menu speed 180}
+state "the page of the bar" "Let Lookout choose" {page::open Settings; page::Choose "Boat bar"}
 state "the scale" "Close the scale" goto::scale
 state "the name of a marker" "Close the name" { goto::name 1 Reef }
 

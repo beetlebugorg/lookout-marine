@@ -21,8 +21,8 @@ On a touch screen, the chart starts to turn after a twist of about 18 degrees.
 
 ## Going to a scale
 
-Choose **Scale…** in the menu. On a computer it is under **More for the chart**, and on a Mac
-in the menu **Chart** at the top of the screen.
+Tap the line of the scale above the bar. With a mouse, press the right button on the chart and
+choose **Scale…**. On a Mac it is also in the menu **Chart** at the top of the screen.
 
 ![The window for the scale of the chart](../img/scale.webp)
 
@@ -32,7 +32,8 @@ in the menu **Chart** at the top of the screen.
 
 ## Going to a position
 
-Choose **Go to a place…** in the menu, or press Ctrl+F. Type the latitude first:
+Press the position in the bar, or the button with the pin at the top, or Ctrl+F. Type the
+latitude first:
 
 - `38 58.3 N 76 27.7 W`
 - `38.9717, -76.4617`

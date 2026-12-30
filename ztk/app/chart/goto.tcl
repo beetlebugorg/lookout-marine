@@ -1,7 +1,9 @@
 # Three small panels: go to a position that a person types, show the chart at a
 # scale, and give a marker another name.
 #
-#   goto::place          asks for the position
+#   goto::place ?bar?    asks for the position. With `bar` it stands on the position in
+#                        the bar, and has rows for the boat and for the position there
+#   goto::shown          1 while `place` is open
 #   goto::scale          asks for the scale
 #   goto::name ID NAME   asks for the new name of the marker ID
 #   goto::close
@@ -15,14 +17,40 @@ namespace eval goto {
     variable text ""
     # A person pressed Go with a wrong text, so the panel says what is wrong.
     variable wrong 0
+    # 1 when it stands on the bar
+    variable bar 0
     variable scales {Berthing 2000 Harbor 12000 Approach 50000 Coastal 150000 General 700000}
 }
 
-proc goto::place {} {
+proc goto::place {{from ""}} {
+    set at [here::Now]
     Make position "Go to a place" Position "Close the place"
-    grid [button .goto.go -text Go -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {12 18}
+    variable bar [expr {$from eq "bar"}]
+    grid [button .goto.go -text Go -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {8 14}
     ztk::class .goto.go add main
+    set rows {}
+    if {$bar} {
+        ztk::class .goto add docked
+        set boat [::lookout::boat position]
+        if {$::hud::where ne "" && [dict get $boat state] eq "live"} { lappend rows boat "Where the boat is" [::lookout::format position [dict get $boat lon] [dict get $boat lat]] {::lookout::chart follow 1} }
+        lappend rows copy "Copy this position" [lindex $at 0] [list chart::CopyText [lindex $at 0]] send "Send this position" "Or show it to the camera of a phone" [list here::show $at]
+    } elseif {[commands::can fit]} { lappend rows fit [commands::text fit] "" {commands::run fit} }
+    set row 4
+    foreach {id name sub command} $rows {
+        set b [button .goto.$id -text $name -anchor w -command "goto::close; $command"]
+        foreach class {way place} { ztk::class $b add $class }
+        ztk::accessible $b -name $name -description $sub
+        grid $b -row [incr row] -column 0 -columnspan 6 -sticky ew -padx 4 -pady {0 4}
+    }
     Show
+}
+proc goto::shown {} { variable kind; expr {$kind eq "position" && [winfo exists .goto]} }
+
+# "Go" is there when somebody wrote something, so the rows stand close below the field.
+proc goto::Fit {} {
+    variable text
+    if {![shown]} return
+    if {[string trim $text] eq ""} { grid remove .goto.go } else { grid .goto.go }
 }
 
 proc goto::scale {} {
@@ -64,13 +92,14 @@ proc goto::name {id name} {
 }
 
 proc goto::close {} {
-    if {[winfo exists .goto]} { destroy .goto; focus .chart }
+    if {[winfo exists .goto]} { destroy .goto; focus .chart; variable bar 0; hud::Lit 0 }
 }
 
 proc goto::Make {what title field shut} {
     variable kind $what
     variable text ""
     variable wrong 0
+    variable bar 0
     # One panel at a time
     page::close
     destroy .goto
@@ -100,14 +129,16 @@ proc goto::Make {what title field shut} {
 # A person writes again, so the text is not wrong yet.
 proc goto::Typed {args} {
     variable wrong 0
-    if {[winfo exists .goto.sub]} Read
+    if {[winfo exists .goto.sub]} { Read; if {[shown]} screen::layout }
 }
 trace add variable ::goto::text write goto::Typed
 
 proc goto::Show {} {
     Read
     screen::layout
-    focus .goto.text
+    # On a phone the keyboard would cover the rows, so it comes with a press on the field.
+    variable bar
+    if {!$bar || !$::app::finger} { focus .goto.text }
 }
 
 # What the text means, before a person presses Go.

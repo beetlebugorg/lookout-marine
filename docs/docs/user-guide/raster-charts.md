@@ -21,7 +21,7 @@ look at its date.
 
 ## Adding a raster chart
 
-Press the three lines in the bar, then **Charts**, then **Add a file** or **Add a folder**. Ctrl+Shift+I does
+Press **Settings** in the bar, then **Charts**, then **Add a file** or **Add a folder**. Ctrl+Shift+I does
 the same (Command on a Mac).
 
 A switch on the page takes a picture from the chart and does not delete it.

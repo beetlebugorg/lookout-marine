@@ -82,15 +82,15 @@ proc under {} {
     return $out
 }
 test app.words-9 {with the largest text no part lies on another one, and none is below the window} -setup { textsize 3.12 } -body { unseen [walk $::states under {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
-test app.words-10 {a page has the room of the bar on a phone, and on a larger window only with the largest text there} -body {
-    lmap {scale size} {1.0 390x844 3.12 390x844 1.0 820x1180} {
+test app.words-10 {a page stands above the bar, and has its room only where it would be too low} -body {
+    lmap {scale size} {1.0 390x844 3.12 390x844 1.0 820x1180 3.12 568x320} {
         textsize $scale
         screen_on phone
         wm geometry . $size
         at Settings
         expr {[winfo rooty .page] + [winfo height .page] > [winfo rooty .bar] + 40}
     }
-} -cleanup { textsize 1.0 } -result {1 1 0}
+} -cleanup { textsize 1.0 } -result {0 0 0 1}
 
 # A person can change the size in the system while the app is open. After the largest
 # text and back, each part is where it was.

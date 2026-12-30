@@ -76,7 +76,7 @@ it now is.
 
 ## Listing the ships around you
 
-Choose **Ships around you** in the menu.
+Press the ships in the bar. The list is also in **Settings**, on the page **Ships**.
 
 ![The list of the ships around you](../img/ships.webp)
 

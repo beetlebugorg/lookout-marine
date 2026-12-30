@@ -461,6 +461,7 @@ const PluginSystem = if (plugins_on) struct {
             .br = undefined,
             .host = undefined,
         };
+        try self.vessels.setFamilyStaleness(phost.broker.ais_reports, phost.broker.ais_silent_ms);
         self.br = phost.broker.Broker.init(alloc, &self.vessels, &self.ais, .{
             .ctx = overlay,
             .applyFn = applyOverlay,

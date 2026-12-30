@@ -1,0 +1,29 @@
+# The page "Boat bar" of the settings: a switch for each part of the bar at the foot. The
+# drag of a part to another place is on the bar itself (app/hud/change.tcl).
+
+namespace eval bar {
+    variable about {
+        fix "A tap goes to a place"
+        ships "A tap shows all ships"
+        light "A tap goes to the next colors"
+    }
+}
+
+page::define "Boat bar" bar::Page
+
+proc bar::Page {} {
+    variable about
+    page::say "Hold the bar, or right-click it, to change it there too."
+    page::head "What the bar shows"
+    foreach id [change::All] {
+        page::on [hud::title $id] [dict getdef $about $id ""] [change::In $id] [list bar::Set $id]
+    }
+    page::buttons {{"Let Lookout choose" bar::Auto}}
+}
+
+# The last number stays, so the switch goes back then.
+proc bar::Set {id on} {
+    if {$on} { change::Add $id } else { change::Take $id }
+    page::refresh
+}
+proc bar::Auto {} { change::Keep {}; page::refresh }

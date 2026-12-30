@@ -99,6 +99,8 @@ Button.round.ontop:hover { background: var(--press); }
 Button.hint { color: var(--soft); font-size: 16px; font-weight: 400; padding: 0 0 0 13px; }
 /* One of the ways that the chart can turn */
 Button.way { min-height: 48px; min-width: 190px; padding: 6px 14px 6px 10px; font-size: 16px; }
+/* A line of "Go to a place" begins where its field does. */
+Button.way.place { padding-left: 16px; }
 Button.way.on, Button.way.on:hover { background: var(--go); color: var(--goink); }
 /* The name of the picture under the chart (app/hud/picture.tcl) */
 Button.picture { min-height: 44px; font-size: 14px; border-radius: 6px; padding: 0 14px; }
@@ -120,11 +122,18 @@ Label.place.foot.tight { font-size: 12px; }
 Label.place.low { font-size: 17px; }
 Label.place.lost { color: var(--warn); }
 Label.place.none { color: var(--go); }
+/* The ships beside it (app/hud/ships.tcl) */
+Label.danger { color: var(--badtext); }
+Label.place.words { font-size: 17px; }
+Label.place.words.foot { font-size: 14px; }
 Label.far { font-size: 13px; font-weight: 600; color: var(--soft); }
 /* The cross has a color of its own beside its word, so it is not the boat. */
 Label.place.cross, Label.name.cross, Label.far.cross { color: var(--aim); }
 Label.here { font-size: 27px; font-weight: 700; }
 Label.here.slim { font-size: 22px; }
+/* The position and the ships while what they open is there */
+Frame.fix.chosen { background: var(--go); }
+Label.chosen, Label.place.chosen, Label.name.chosen, Label.far.chosen { background: var(--go); color: var(--goink); }
 /* The choice of the numbers (app/hud/change.tcl) */
 Button.chip { min-height: 48px; padding: 0 14px; font-size: 15px; }
 Frame.loose { background: var(--press); border-radius: 2px; outline: 5px solid var(--press); }
