@@ -8,11 +8,7 @@
 # It prints a line for each fault, PAGE:LINE and what is wrong, and ends with an
 # error when there is one.
 #
-#   zig     A listing compiles as a plugin. One that is a part of a plugin gets
-#           the imports, the usual inputs, and a `draw` around lines from inside
-#           of a function. For more, a comment right before it says what stands
-#           around it, with HERE for the place of the listing:
-#               <!-- around: fn parse(_: []const u8) ?Fix { return null; } HERE -->
+#   zig     A listing compiles as a plugin.
 #   json    It is JSON. "..." and a // comment may stand in it.
 #   sh      Each `zig build STEP`, each -D option, and each file of the
 #           repository that a command starts is there.
@@ -204,41 +200,12 @@ proc json_end {t i} {
 
 # ---- the listings in Zig ----
 
-# What the listings of the pages read most.
-set inputs {
-pub const inputs = struct {
-    pub const boat = lk.subscribePosition("navigation.position", .{});
-    pub const twd = lk.subscribeNumber("environment.wind.directionTrue", .{ .label = "wind" });
-    pub const depth = lk.subscribeNumber("environment.depth.belowTransducer", .{ .optional = true });
-    pub const traffic = lk.subscribeAis(.{});
-};
-}
 set listings {}
-proc add_listing {page line text around} {
-    lassign $around place code
-    if {$place ne "around"} { set code HERE }
-    # Lines from inside of a function: none of them begins a declaration.
-    if {![string match "*\{*HERE*" $code] && ![regexp -line {^(?:pub |fn |test "|comptime |const \w+ = (?:struct|@import))} $text]} {
-        set text "pub fn draw(c: *lk.Chart) void \{\n    _ = c;\n$text\}\n"
-        if {[regexp {\mc\.} $text]} { set text [string map [list "    _ = c;\n" ""] $text] }
-    }
-    set at [string first HERE $code]
-    set all [string replace $code $at [expr {$at + 3}] "\n$text"]
-    # One of the interface 1.0.0 brings its imports, and `kit` starts it.
-    if {[regexp {@import\("kit"\)} $all]} { lappend ::listings [list $page $line $all]; return }
-    if {[regexp {\minputs\.} $all] && ![regexp {const inputs\M} $all]} { append all $::inputs }
-    # A listing with no import gets those of the page "Build your first plugin".
-    if {![regexp {@import\("lk2"\)} $all]} { set all "const lk = @import(\"lk2\");\n$all" }
-    if {[string first "@import(\"std\")" $all] < 0 && [regexp {\mstd\.} $all]} { set all "const std = @import(\"std\");\n$all" }
-    if {![regexp {lk\.plugin\(} $all] && ![regexp -line {^test "} $all]} { append all "\ncomptime \{ lk.plugin(@This()); \}\n" }
-    lappend ::listings [list $page $line $all]
-}
+proc add_listing {page line text} { lappend ::listings [list $page $line $text] }
 proc compile_listings {} {
     if {![llength $::listings]} return
     set dir [file join [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}] pages-[pid]]
     file mkdir $dir
-    # A listing with a test of its settings reads the file that a plugin has.
-    write_file $dir/manifest.json "{\"settings\": {\"groups\": []}}\n"
     set script "cd '$::root'\n"; set n 0
     foreach one $::listings {
         incr n
@@ -247,7 +214,7 @@ proc compile_listings {} {
         # Each call of the page is checked, also one that nothing calls.
         set how "zig build-exe -target wasm32-freestanding -Osmall -fno-entry -rdynamic -fno-emit-bin"
         if {[regexp -line {^test "} $text]} { set how "zig test --test-no-exec -fno-emit-bin" }
-        append script "$how --dep lk2 --dep kit -Mroot='$dir/$n.zig' -Mlk2=plugins/common/lk2.zig --dep lk2=nav -Mkit=ztk/plugins/kit/kit.zig -Mnav=plugins/common/nav.zig > '$dir/$n.out' 2>&1; echo \$? > '$dir/$n.code' &\n"
+        append script "$how --dep kit -Mroot='$dir/$n.zig' -Mkit=ztk/plugins/kit/kit.zig > '$dir/$n.out' 2>&1; echo \$? > '$dir/$n.code' &\n"
         if {$n % 4 == 0} { append script "wait\n" }
     }
     append script "wait\n"
@@ -274,7 +241,8 @@ proc app_text {} {
         foreach f [dict keys $::files] {
             if {![file exists $f]} continue
             if {[string match ztk/app/* $f] && [file extension $f] eq ".tcl"} { append ::app [read_file $f] \n }
-            if {[string match plugins/* $f] && [file extension $f] in {.json .zig}} { append ::app [read_file $f] \n }
+            if {[string match ztk/app/guests/*.json $f]} { append ::app [read_file $f] \n }
+            if {[string match plugins/*.zig $f]} { append ::app [read_file $f] \n }
             # The words at the outline of a better chart are in the core.
             if {$f eq "src/waiting.zig"} { append ::app [read_file $f] \n }
             # The core has the words of its own alarms.
@@ -321,7 +289,7 @@ proc check_page {page} {
             }
             sh - bash - console { check_shell $page $line $text $allowed }
             json { check_json $page $line $text }
-            zig { add_listing $page $line $text $around }
+            zig { add_listing $page $line $text }
         }
     }
 }
