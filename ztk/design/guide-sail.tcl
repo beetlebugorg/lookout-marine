@@ -1,5 +1,20 @@
 go 38.9690 -76.4590 12000
 take chart
+# With the focus on a cell, the picture would show it as chosen
+menu::Post .bar.turn
+focus .
+take menu
+menu::close
+wait 0 600
+# The menu fills a small screen
+size phone
+go 38.9690 -76.4590 12000
+menu::Post .bar.turn
+focus .
+take phone-menu
+menu::close
+size desktop
+go 38.9690 -76.4590 12000
 screen::scheme night
 take night
 screen::scheme day

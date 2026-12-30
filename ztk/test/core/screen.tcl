@@ -30,13 +30,13 @@ proc check {what condition} {
 }
 
 check "the chart opens, and the message goes" {[lookout::chart state] eq "open" && ![lookout::chart building] && ![winfo exists .note]}
-check "the scale has its words" {[string match 1:* [.scale.number cget -text]] && [.scale.band cget -text] ne ""}
+check "the scale has its words" {[string match 1:* [hud::said number]] && [hud::said band] ne ""}
 set before [lookout::chart scale]
-.zoom.in invoke
+::lookout::chart zoom 1
 check "plus makes the scale half" {abs([lookout::chart scale] / $before - 0.5) < 0.02}
 
 lookout::chart rotate 740 400 640 500
-check "the needle turns with the chart" {[dict get [ztk::accessible .compass] -name] eq "Turn north up"}
+check "the needle turns with the chart" {[dict get [ztk::accessible .compass] -name] eq "The chart is turned"}
 # The pins say where north is.
 lookout::chart pin a {*}[lrange [lookout::chart view] 0 1]
 lookout::chart pin b [lindex [lookout::chart view] 0] [expr {[lindex [lookout::chart view] 1] + 0.001}]
@@ -46,7 +46,8 @@ check "the needle points to north" {
         [lindex [dict get [lookout::chart pins] b] 0] - [lindex [dict get [lookout::chart pins] a] 0])) < 0.05
 }
 .compass invoke
-check "a press turns it back" {[dict get [ztk::accessible .compass] -name] in {"Turn with the boat" "North is up"}}
+.turn.north invoke
+check "a press turns it back" {[dict get [ztk::accessible .compass] -name] eq "North is up"}
 
 lookout::chart go -76.4625 38.9625
 pick::ask 512 384
@@ -55,16 +56,16 @@ check "the report opens, with a ring" {[pick::shown] && [.report.title cget -tex
 check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.report.title cget -text]}
 # The app remembers the colors of the run before.
 screen::scheme day
-screen::toggle
+screen::scheme night
 check "night" {[lookout::mariner get scheme] eq "night" && $::screen::night}
 # The text of the core, when the two lines in the bar are that text
 proc fix {} {
-    set shown [.bar.numbers.fix.text cget -text]
+    set shown [.bar.fix.text cget -text]
     set text [hud::written]
     if {$text ne "" && $shown eq [hud::Table $text]} { return $text }
     string map {\n " " "  " " "} $shown
 }
-if {$boat ne "boat"} { check "with no boat, a button connects a position" {[fix] eq "Connect a position"} }
+if {$boat ne "boat"} { check "with no boat, a button connects a GPS" {[fix] eq "Connect a GPS"} }
 if {$boat eq "boat"} {
     check "the position of the boat" {[fix] eq [lookout::format position -76.4767 38.9763]}
     check "the numbers of the boat come" {[string is double [.bar.numbers.speed.value cget -text]] && [string is double [.bar.numbers.depth.value cget -text]] && [string match *° [.bar.numbers.course.value cget -text]]}

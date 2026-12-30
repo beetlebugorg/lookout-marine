@@ -98,6 +98,10 @@ fn start(init: std.process.Init) !void {
         std.process.exit(1);
     };
 
+    // After a bad read of memory a fast build says nothing: this handler writes the places
+    // of the stack. A build with the checks of Zig names the file and the line by itself.
+    if (!std.debug.runtime_safety) ztk.crash.install(ztk.version, path);
+
     screen = .{ .gpa = gpa, .io = init.io, .wake = wake };
     // After ui.deinit: the widget of the chart gives its pixels back to the
     // screen when it ends.
@@ -189,7 +193,7 @@ fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
         .gpa = gpa,
         .io = io,
         .api = &c.core,
-        .surface = screen.surface(view.arrive, view.motion),
+        .surface = screen.surface(view.arrive, view.motion, view.trip),
         .answers = &answers,
         .shared = .{ .io = io },
         .alerts = .{ .gpa = gpa, .io = io },
@@ -204,6 +208,7 @@ fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
             .store = store,
             .sets_list = .{ .gpa = gpa, .io = io },
             .paths_list = .{ .gpa = gpa, .io = io },
+            .boxes_list = .{ .gpa = gpa, .io = io },
             .progress = .{ .gpa = gpa, .io = io },
         },
         .noaa = .{ .api = &c.noaa, .folder = f.downloads, .state = .{ .gpa = gpa, .io = io } },

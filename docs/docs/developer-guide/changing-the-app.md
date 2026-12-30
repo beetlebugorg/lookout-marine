@@ -26,8 +26,8 @@ see it. You need the program one time: [build Lookout](building.md) first.
    commands::define fit "Show all charts" 0 {::lookout::chart fit} chart
    ```
 
-3. Change the words, save the file, and start the app again. Press the three lines in the
-   bar: your words are there.
+3. Change the words, save the file, and start the app again. Press the button
+   with the pin at the top: your words are there.
 
 The app keeps its settings in your home folder. To leave them alone while you try
 things, give it an empty folder:
@@ -90,7 +90,7 @@ test chart.zoom-1 {the button zooms in} -setup { screen_on phone } -body {
 ```
 
 ```sh
-~/ztk/bin/ztk test test/app/screen.test
+~/ztk/bin/ztk test --allow thread,file,channels,package test/app/screen.test
 ```
 
 The core is a stand-in in these tests. `core::calls` gives what the screen asked of it.

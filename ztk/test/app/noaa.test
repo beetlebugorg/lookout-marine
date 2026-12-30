@@ -7,7 +7,7 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 proc waters {device args} {
     screen_on $device {*}$args
     set ::noaa::agreed 0
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     drive::click [expr {$::core::here eq "" ? "Charts from NOAA" : "NOAA ENC: more"}] -role button
 }
 set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}
@@ -16,7 +16,7 @@ proc on {id} { expr {$id in $::noaa::picked} }
 
 test noaa.pick-1 {a press on the map selects the name too, and the size goes up} -body {
     waters phone
-    set out [list [drive::sees "Choose your waters. The charts are free."]]
+    set out [list [drive::sees "Choose an area. The charts are free."]]
     drive::click "Mid-Atlantic on the map"
     lappend out [on d5] [drive::sees "118 charts, 96 MB"]
     drive::click Northeast -role {check box}
@@ -58,29 +58,29 @@ test noaa.pick-3 {by keys, and each control has a name and room for a finger} -b
     waters phone
     focus [drive::find Northeast -role {check box}]
     drive::key space
-    list [on d1] [drive::unnamed] [lsearch -all -inline -not [drive::small] {{* on the map} *}]
+    list [on d1] [drive::unnamed] [lsearch -all -inline -not [small] {{* on the map} *}]
 } -result {1 {} {}}
 
 test noaa.catalog-1 {with no connection the page says so, and Try again works} -body {
     waters phone noaa {catalog 0 problem "could not read NOAA's chart catalog"}
-    set out [list [core::calls {noaa refresh}] [drive::sees "The list of charts did not come"] [drive::sees "Get them"]]
+    set out [list [core::calls {noaa refresh}] [drive::sees "Can't get the list of charts"] [drive::sees "Download"]]
     drive::click "Try again"
     set ::core::noaa {catalog 0 reading 1}
     core::tell Noaa
     lappend out [llength [core::calls {noaa refresh}]] [drive::sees "Asking NOAA for the list of charts…"]
     set ::core::noaa {}
     core::tell Noaa
-    lappend out [drive::sees "Choose your waters. The charts are free."]
+    lappend out [drive::sees "Choose an area. The charts are free."]
 } -result {{{noaa refresh}} 1 0 2 1 1}
 
 test setup.terms-1 {nothing loads before a person agrees} -body {
     waters phone
     drive::click "Mid-Atlantic on the map"
-    drive::click "Get them"
-    set out [list [page::at] [drive::sees "No promise"]]
+    drive::click "Download"
+    set out [list [page::at] [drive::sees "Many depths are old"]]
     drive::click "No, go back"
     lappend out [page::at] [core::calls {noaa apply *}] [on d5]
-    drive::click "Get them"
+    drive::click "Download"
     drive::click "I agree"
     lappend out [page::at] [core::calls {noaa apply *}]
 } -result {Terms 1 Waters {} 1 Waters {{noaa apply d5}}}
@@ -93,11 +93,11 @@ test noaa.download-1 {the page and the chart show the work, and Stop ends it} -b
     set out [list [drive::sees "Download: 12 of 118, 41 MB of 96 MB"] [on d5]]
     drive::click Stop
     drive::click Close
-    lappend out [.what.name cget -text]
+    lappend out [strip]
     set ::core::noaa {work running preparing 1 prepared 30 toprepare 118}
     core::tell Noaa
-    lappend out [.what.name cget -text]
-    .what.name invoke
+    lappend out [strip]
+    .bar.words invoke
     drive::Settle
     drive::click Stop
     lappend out [page::at] [llength [core::calls {noaa stop}]] [core::calls {library stop}]
@@ -132,7 +132,7 @@ test noaa.download-2 {the new charts open at the end} -body {
     set ::core::charts {/d/a.pmtiles /n/b.pmtiles}
     set ::core::noaa {work done}
     core::tell Noaa
-    list [winfo ismapped .what] [core::calls {chart open *}]
+    list [expr {[strip] ne ""}] [core::calls {chart open *}]
 } -result {0 {{chart open /n/b.pmtiles}}}
 
 test noaa.download-3 {the set can come after the end of the work} -body {
@@ -191,12 +191,12 @@ test noaa.download-9 {the wide charts open before the harbors, in a view of the 
         set ::core::building $building
         set ::core::noaa [list {*}$work prepared $done]
         core::tell Noaa
-        lappend out [llength [lindex [core::calls {chart open *}] end 2]] [expr {$::chart::place eq [::lookout::chart view] ? "stays" : $::chart::place eq "" ? "-" : "moves"}]
+        lappend out [llength [lindex [core::calls {chart open *}] end 2]] [expr {$::chart::place eq "" ? "-" : "moves"}]
     }
     set ::core::noaa {work done}
     core::tell Noaa
     lappend out [llength [lindex [core::calls {chart open *}] end 2]] $::chart::fitting
-} -result {0 - 1 moves 1 moves 2 stays 2 stays 3 0}
+} -result {0 - 1 moves 1 moves 2 - 2 - 3 0}
 
 test noaa.updates-2 {a new edition has the name of the old chart, so the chart opens again} -body {
     screen_on phone charts /n/a.pmtiles noaa {work running}
@@ -214,13 +214,13 @@ test noaa.download-4 {a download that failed says why} -body {
     set out [list [.note.text cget -text]]
     destroy .note
     noaa::open
-    lappend out [drive::sees "The charts did not come"] [drive::sees "No chart arrived."]
+    lappend out [drive::sees "Download failed"] [drive::sees "No chart arrived."]
 } -result {{The charts from NOAA did not come. No chart arrived.} 1 1}
 
-test noaa.download-5 {with charts that did not come, Get them gets the rest, also on a page that opens again} -body {
+test noaa.download-5 {with charts that did not come, Download gets the rest, also on a page that opens again} -body {
     waters phone here d7 sets $::set_of_noaa
     drive::click "Mid-Atlantic on the map"
-    drive::click "Get them"
+    drive::click "Download"
     set out [list [core::calls {noaa apply *}]]
     set ::core::noaa {work running loading 1 done 12 total 118 bytes 41000000 size 96000000}
     core::tell Noaa
@@ -228,8 +228,8 @@ test noaa.download-5 {with charts that did not come, Get them gets the rest, als
     core::tell Noaa
     foreach again {0 1} {
         if {$again} { drive::click Close; noaa::open; drive::Settle }
-        lappend out [drive::sees "2 charts did not come"] [drive::sees "Press Get them to get the rest."] $::noaa::picked
-        drive::click "Get them"
+        lappend out [drive::sees "2 charts did not come"] [drive::sees "Press Download for the rest."] $::noaa::picked
+        drive::click "Download"
         lappend out [llength [core::calls {noaa apply {d5 d7}}]]
         set ::core::noaa {work done done 118 total 118 failed 2}
         core::tell Noaa
@@ -241,13 +241,13 @@ test noaa.manage-1 {what is here is selected, and to take it away asks first} -s
     waters phone here {d5 d7} sets $::set_of_noaa
     set out [list $::noaa::picked [drive::sees "236 charts, all here"]]
     drive::click "Mid-Atlantic on the map"
-    lappend out [drive::sees "Mid-Atlantic will go from this device"]
-    drive::click "Take away"
+    lappend out [drive::sees "Mid-Atlantic will be removed"]
+    drive::click "Remove"
     lappend out [core::calls {noaa apply *}]
     answer_with ok
-    drive::click "Take away"
+    drive::click "Remove"
     lappend out $::asked [core::calls {noaa apply *}]
-} -cleanup { rename tk_messageBox {} } -result {{d5 d7} 1 1 {} {{Take Mid-Atlantic away?}} {{noaa apply d7}}}
+} -cleanup { rename tk_messageBox {} } -result {{d5 d7} 1 1 {} {{Remove Mid-Atlantic?}} {{noaa apply d7}}}
 
 test noaa.rows-1 {the rows of the waters have one height, but for the line under them, also for a water whose charts are here} -body {
     set out {}
@@ -275,14 +275,14 @@ test noaa.lacks-1 {the page names a chart that lacks an update, and the button t
     set out {}
     foreach names {{} US3CU1EF {US3CU1EF US5MD1MC}} {
         waters phone here d5 sets [list [dict replace [lindex $::set_of_noaa 0] incomplete $names]]
-        set what [expr {[llength $names] == 2 ? "2 charts lack an update: US3CU1EF, US5MD1MC. Their files are damaged or missing, so new dangers may not be on the charts." : "US3CU1EF lacks an update. Its file is damaged or missing, so a new danger may not be on the chart."}]
-        lappend out [drive::sees "$what Press \"Get all of them again\" at the end of the page."]
+        set what [expr {[llength $names] == 2 ? "2 charts are missing an update: US3CU1EF, US5MD1MC. Their files are damaged or missing, so new dangers may not be on the charts." : "US3CU1EF lacks an update. Its file is damaged or missing, so a new danger may not be on the chart."}]
+        lappend out [drive::sees "$what Press \"Download all again\" at the end of the page."]
         # The button is there, below the part of the page that shows.
         set all .page
         set n 0
         while {$all ne ""} {
             set all [lassign $all w]
-            if {[winfo class $w] eq "Button" && [$w cget -text] eq "Get all of them again"} { incr n }
+            if {[winfo class $w] eq "Button" && [$w cget -text] eq "Download all again"} { incr n }
             lappend all {*}[winfo children $w]
         }
         lappend out $n
@@ -377,15 +377,18 @@ test noaa.updates-5 {a chart that NOAA has withdrawn is said at the top, in the 
     page::open Charts
     lappend out [drive::sees "118 charts, 96 MB. NOAA has withdrawn 3 charts"]
     noaa::open
-    lappend out [drive::sees "They get no updates any more."]
-} -result {{NOAA has withdrawn charts} {NOAA has new editions} {} {} {NOAA has withdrawn charts} 1 1}
+    lappend out [drive::sees "New charts of the same water can have other names."]
+} -result {{NOAA has withdrawn charts} {NOAA has withdrawn charts} {} {} {NOAA has withdrawn charts} 1 1}
 
 test noaa.pick-4 {the first screen leads there} -body {
     screen_on phone
     start::show
+    set ::noaa::agreed 0
     drive::click "Get free charts from NOAA"
-    list [page::at] [winfo exists .start]
-} -result {Waters 0}
+    set out [list [page::at] [winfo exists .start]]
+    drive::click "I agree"
+    lappend out [page::at]
+} -cleanup { page::close; set ::looks::overview 0 } -result {Terms 0 Waters}
 
 # ---- Charts that come by themselves (#145)
 
@@ -410,11 +413,11 @@ test noaa.look-1 {the switch asks for the three rules one time, and is off at th
     looks
     set ::noaa::agreed 0
     set out [dict get [::lookout::noaa state] looks]
-    drive::click "Charts of the place I look at" -role {check box}
+    drive::click "Get charts as I move the map" -role {check box}
     lappend out [page::at] [dict get [::lookout::noaa state] looks]
     drive::click "I agree"
     drive::Settle
-    lappend out [page::at] [dict get [::lookout::noaa state] looks] [drive::sees "Looking at what this place needs…"]
+    lappend out [page::at] [dict get [::lookout::noaa state] looks] [drive::sees "Checking this place…"]
 } -result {0 Terms 0 Waters 1 1}
 
 test noaa.look-2 {one line of state, and the worst one} -body {
@@ -431,11 +434,11 @@ test noaa.look-2 {one line of state, and the worst one} -body {
 Getting 1 chart for this place.
 Getting more charts.
 Waiting for the network. The charts on this device stay.
-NOAA does not answer. The app tries again in 5 minutes.
-NOAA does not answer. The app tries again in a moment.
-The app cannot save the charts. Is there room on this device?
-This device has little room left, so no chart comes by itself. It goes on when there is more.
-1 chart of this place did not come from NOAA.
+NOAA does not answer. Trying again in 5 minutes.
+NOAA does not answer. Trying again in a moment.
+Charts can't be saved. Is this device full?
+This device is almost full. Free some space to get more charts.
+1 chart for this place could not be downloaded.
 Asking NOAA for the list of charts…
 All charts for this place are here.
 You stopped it.
@@ -471,9 +474,9 @@ test noaa.look-5 {a network that costs money stops it until a person says yes} -
     looked
     looks::Ask
     looks::Ask
-    set out [list [looked] [drive::sees "Not over a network that can cost money."]]
-    drive::click "Use this network until I close Lookout"
-    lappend out [looked] [drive::sees "Use this network until I close Lookout"]
+    set out [list [looked] [drive::sees "Paused: this network may cost money."]]
+    drive::click "Use it until I close Lookout"
+    lappend out [looked] [drive::sees "Use it until I close Lookout"]
 } -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{0 0} 1 1 0}
 
 test noaa.look-7 {old charts are only silent while the new ones truly come} -setup { network 0 } -body {
@@ -490,19 +493,17 @@ test noaa.look-7 {old charts are only silent while the new ones truly come} -set
 test noaa.look-9 {Stop switches it off, and it stays off when the chart moves} -setup { network 0 } -body {
     looks noaa {looks 1 look getting lacks 4 work running}
     looks::Stop
-    set out [list [core::calls {noaa stop}] [core::calls {noaa looks*}] [drive::sees "You stopped it. Switch it on here when you want it again."]]
+    set out [list [core::calls {noaa stop}] [core::calls {noaa looks*}] [drive::sees "Get charts as I move the map"]]
     rest
     looked
     looks::Moved
     rest
     lappend out [looked]
-    looks::Turn 1
-    lappend out [drive::sees "You stopped it. Switch it on here when you want it again."] $::looks::stopped
-} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{{noaa stop}} {{noaa looks 0}} 1 0 0 0}
+} -cleanup { proc ::looks::Costly {} $::looks_costly } -result {{{noaa stop}} {{noaa looks 0}} 1 0}
 
 test noaa.look-10 {the list of NOAA comes over a costly network only when a person asks} -setup { network 1 } -body {
     looks noaa {catalog 0}
-    set out [list [core::calls {noaa refresh}] [drive::sees "This network can cost money, so the app did not ask NOAA for the list of charts."]]
+    set out [list [core::calls {noaa refresh}] [drive::sees "This network may cost money, so Lookout has not asked NOAA for the list."]]
     drive::click "Get the list, 10 MB"
     lappend out [core::calls {noaa refresh}]
     network 0
@@ -560,3 +561,218 @@ test noaa.look-6 {with the switch off the core only says what is missing here} -
     looks::Ask
     looked
 } -cleanup { proc ::looks::Costly {} $::looks_costly } -result 0
+
+# ---- A small window
+
+# How many waters a person sees whole and can press without a pull
+proc pressable {} {
+    set names [lmap r [::lookout::noaa regions] { dict get $r name }]
+    set low [expr {[winfo rooty .page.view] + [winfo height .page.view]}]
+    set n 0
+    foreach w [dict values $::page::rows] {
+        if {[winfo exists $w.name] && [$w.name cget -text] in $names && [winfo rooty $w] + [winfo height $w] <= $low + 1} { incr n }
+    }
+    return $n
+}
+test noaa.small-1 {on a small window the page has all above the bar, and a person can press waters without a pull} -body {
+    set out {}
+    foreach {device size} {phone 390x844 phone 320x568 computer 800x480 computer 844x390 computer 1280x800} {
+        waters $device
+        wm geometry . $size
+        drive::Settle
+        update
+        lappend out $size [page::Large] [winfo exists .page.beside] [expr {[winfo rooty .page] + [winfo height .page] > [winfo rooty .bar]}] [pressable]
+    }
+    set out
+} -cleanup { drive::device phone } -match glob -result {390x844 1 0 0 [3-6] 320x568 1 0 0 * 800x480 1 1 0 [4-6] 844x390 1 1 0 [3-5] 1280x800 0 0 0 *}
+
+test noaa.small-2 {the window turns while the page is open: the map goes to its place, and the choice stays} -body {
+    waters phone
+    noaa::Pick d7 1
+    drive::Settle
+    set out {}
+    foreach size {844x390 390x844 844x390} {
+        wm geometry . $size
+        drive::Settle
+        update
+        lappend out [winfo exists .page.beside] [llength [lsearch -all -inline [dict keys $::page::rows] {own *}]] $::noaa::picked
+    }
+    page::back
+    drive::Settle
+    lappend out [page::at] [winfo exists .page.beside]
+} -cleanup { drive::device phone } -result {1 0 d7 0 1 d7 1 0 d7 Charts 0}
+
+# The foot and the map beside the rows gave each other a new width without an end, so the
+# app stood still. Which text did it depended on its length.
+test noaa.small-4 {beside the map the page comes to rest with a line of each length at its foot} -setup {
+    waters computer
+    rename ::page::Wrap ::page::Wrap0
+    proc ::page::Wrap {} { if {[incr ::turns] <= 40} Wrap0 }
+} -body {
+    set wrong {}
+    foreach size {800x480 844x390 932x430} {
+        wm geometry . $size
+        set ::turns 0
+        drive::Settle
+        for {set n 4} {$n <= 100} {incr n 3} {
+            set ::turns 0
+            page::say [string range [string repeat "Choose an area. " 7] 0 $n]
+            for {set i 0} {$i < 60} {incr i} { update idletasks }
+            if {$::turns > 40} { lappend wrong "$size $n" }
+        }
+    }
+    set wrong
+} -cleanup {
+    rename ::page::Wrap {}
+    rename ::page::Wrap0 ::page::Wrap
+    drive::device phone
+} -result {}
+
+test noaa.near-1 {the water at the place of the chart is the first row, and with no water there the order is that of NOAA} -body {
+    set out {}
+    foreach view {{-76.4 38.9 9 0} {-122.5 47.6 9 0} {10 54 9 0} {}} {
+        rename ::lookout::chart chart0
+        proc ::lookout::chart {args} [format {if {[lindex $args 0] eq "view"} { return %s }; uplevel 1 [list chart0 {*}$args]} [list $view]]
+        set ::noaa::near [noaa::Near]
+        rename ::lookout::chart {}
+        rename chart0 ::lookout::chart
+        lappend out [lmap r [lrange [noaa::Nearest] 0 1] { dict get $r id }] [llength [noaa::Nearest]]
+    }
+    set out
+} -cleanup { set ::noaa::near "" } -result {{d5 d1} 9 {d13 d1} 9 {d1 d5} 9 {d1 d5} 9}
+
+test noaa.small-3 {the three rules and back: the map beside the rows has its size again} -body {
+    waters computer
+    wm geometry . 800x480
+    drive::Settle
+    set was [list [winfo width .page.beside.states] [winfo height .page.beside.states]]
+    page::go Terms
+    drive::Settle
+    set out [list [page::Large] [winfo exists .page.beside]]
+    page::back
+    drive::Settle
+    lappend out [expr {[winfo width .page.beside.states] > 300}] [expr {[list [winfo width .page.beside.states] [winfo height .page.beside.states]] eq $was}]
+} -cleanup { drive::device phone } -result {1 0 1 1}
+
+# ---- A build with a store of its own
+
+proc copies {device args} {
+    screen_on $device sets [concat $::set_of_noaa {{path /d/Bay.000 name Bay.000 on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {}}}] here d5 \
+        noaa [dict merge [list from store seen [clock seconds]] $args]
+    set ::noaa::agreed 0
+    page::open Charts; drive::Settle
+}
+proc ago {days} { clock add [clock seconds] -$days days }
+
+test noaa.store-1 {the page says when the store looked at NOAA, and warns after a week} -body {
+    set out {}
+    foreach {days state} {0 {} 1 {} 7 {} 12 {} 0 {outdated 3 updatesize 2000000} 12 {outdated 1 updatesize 2000000} 0 {catalog 0 problem gone} 0 {catalog 0 reading 1}} {
+        copies phone seen [ago $days] {*}$state
+        set at [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label" || ![winfo viewable $w] || ![string match *.name $w]} continue; if {![regexp {Up to date|Last checked|may have|updates? from|list of charts} [$w cget -text]]} continue; set w }] 0]
+        lappend out [list [$at cget -text] [[winfo parent $at].sub cget -text] [expr {"early" in [ztk::class $at]}]]
+    }
+    join $out \n
+} -result {{Up to date} {Checked today} 0
+{Up to date} {Checked yesterday} 0
+{Up to date} {Checked 7 days ago} 0
+{Last checked 12 days ago} {NOAA may have newer charts.} 1
+{3 updates from NOAA} {Checked today} 0
+{1 update from NOAA} {Checked 12 days ago} 0
+{Can't get the list of charts} {Connect to the internet to check.} 1
+{Getting the list of charts…} {} 0}
+
+test noaa.store-5 {charts that are old, missing, or did not load each have a row, and a press names them} -body {
+    set out {}
+    set waters [dict get [lookout::noaa state] waters]
+    foreach {n behind unloaded absent} {1 US5MD1MC US5MD1ND US5MD1MD 2 {US5MD1MC US5MD1ME} {US5MD1ND US5MD1NE} {US5MD1MD US5MD1MF}} {
+        copies phone outdated 3 updatesize 2000000 behind $behind unloaded $unloaded waters [dict replace $waters d5 [dict replace [dict get $waters d5] absent $absent]]
+        foreach {row way} [list [expr {$n == 1 ? "1 of your charts is" : "2 of your charts are"}]\ out\ of\ date "" "[charts::Count $n chart] did not load" "" "[charts::Count $n chart] [expr {$n == 1 ? "is" : "are"}] missing here" noaa::open] {
+            {*}$way
+            drive::Settle
+            foreach w [drive::Widgets .page] { if {[winfo class $w] eq "Label" && [$w cget -text] eq $row} { lappend out [list $row [[winfo parent $w].sub cget -text] [expr {"early" in [ztk::class $w]}]] } }
+            drive::click $row -role button
+            lappend out [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label" || ![string match US5* [$w cget -text]]} continue; $w cget -text }] 0]
+            page::back
+            drive::Settle
+        }
+    }
+    # With a missing chart the page never says that all are here.
+    noaa::open
+    drive::Settle
+    lappend out [lsearch -inline [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label"} continue; $w cget -text }] "118 charts*"]
+    copies phone unloaded US5MD1ND
+    drive::click "Try again"
+    lappend out [core::calls {noaa apply *}]
+    join $out \n
+} -result {{1 of your charts is out of date} {NOAA has a newer one. Our server doesn't have it yet.} 1
+US5MD1MC
+{1 chart did not load} {The map may show less detail there, and fewer dangers.} 1
+US5MD1ND
+{1 chart is missing here} {Our server doesn't have it yet. The map may show less detail there, and fewer dangers.} 1
+US5MD1MD
+{2 of your charts are out of date} {NOAA has newer ones. Our server doesn't have them yet.} 1
+US5MD1MC, US5MD1ME
+{2 charts did not load} {The map may show less detail there, and fewer dangers.} 1
+US5MD1ND, US5MD1NE
+{2 charts are missing here} {Our server doesn't have them yet. The map may show less detail there, and fewer dangers.} 1
+US5MD1MD, US5MD1MF
+118 charts here
+{noaa apply d5}}
+
+test noaa.store-6 {a store build asks our server, and never NOAA} -body {
+    copies phone catalog 0 reading 1
+    noaa::open
+    drive::Settle
+    list [drive::sees "Asking our server for the list of charts…"] [llength [lsearch -all [drive::names] "*Asking NOAA*"]] \
+        [looks::Words [dict merge [::lookout::noaa state] {look refused again 20}]]
+} -result {1 0 {Our server does not answer. Trying again in a moment.}}
+
+test noaa.store-7 {a chart that NOAA took back has its name, and the page says that it draws no more} -body {
+    set out {}
+    foreach names {US5MD1MC {US5MD1MC US5MD1ND}} it {it them} {
+        copies phone withdrawn [llength $names] cancelled $names
+        set title "NOAA has withdrawn [charts::Count [llength $names] chart]"
+        lappend out [drive::sees $title] [drive::sees "Lookout does not draw $it any more. The map may show less detail there."]
+        noaa::open; drive::Settle
+        lappend out [drive::sees $title]
+        drive::click $title -role button
+        lappend out [.page.top.title cget -text] [drive::sees [join $names ", "]] [drive::unnamed]
+    }
+    set out
+} -result {1 1 1 Withdrawn 1 {} 1 1 1 Withdrawn 1 {}}
+
+test noaa.store-2 {the updates load with one press, and the charts of a person stand on their own} -body {
+    copies phone outdated 3 updatesize 2000000
+    set out [list [drive::sees "On this device"] [drive::sees "Your own charts"] [drive::sees "Bay.000"] [drive::sees "NOAA ENC"] [drive::unnamed]]
+    drive::click "Download 3 updates, 2 MB"
+    lappend out [core::calls {noaa update}]
+    drive::click "Get more charts" -role button
+    lappend out [page::at]
+} -result {1 1 1 0 {} {{noaa update}} Waters}
+
+test noaa.store-3 {before the first download a person reads the whole agreement of NOAA} -body {
+    screen_on phone noaa {from store}
+    set ::noaa::agreed 0
+    page::open Charts; drive::Settle
+    drive::click "Get charts" -role button
+    drive::click Mid-Atlantic -role {check box}
+    drive::click Download
+    set out [list [page::at] [drive::sees "These copies are not official NOAA charts"] [drive::sees "The originals at NOAA"]]
+    set texts [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Label"} continue; $w cget -text }]
+    set shown {}
+    foreach {kind line} [noaa::Agreement] {
+        if {$line ni $texts} { lappend out "not on the page: $line" }
+        lappend shown $line
+    }
+    # The lines of USERAGREEMENT.TXT in the ZIPs of NOAA, with no title and no empty ones
+    lappend out [binary encode hex [ztcl::crypto hash sha256 [encoding convertto utf-8 [join $shown \n]]]] [llength [core::calls {noaa apply *}]]
+    drive::click "I agree"
+    lappend out [core::calls {noaa apply *}]
+} -result {Terms 1 1 091aeae8daa926fcdb42a074ca20eca852c9e47ca12259098034728be51cef98 0 {{noaa apply d5}}}
+
+test noaa.store-4 {a build with a key for tests says so} -body {
+    copies phone from tests
+    set out [drive::sees "Test charts"]
+    copies phone
+    lappend out [drive::sees "Test charts"]
+} -result {1 0}

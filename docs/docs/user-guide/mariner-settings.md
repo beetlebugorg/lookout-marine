@@ -6,10 +6,10 @@ sidebar_position: 4
 
 # Mariner settings
 
-Press the three lines in the bar, then **Settings**, or Ctrl+, (Command on a Mac). Every change shows on
+Press **Settings** in the bar, or Ctrl+, (Command on a Mac). Every change shows on
 the chart at once, and Lookout keeps it. There is no button to save.
 
-## Choosing the colors and the detail
+## Choosing the colors, and how much the chart shows
 
 ![The page Display](../img/settings-display.webp)
 
@@ -26,20 +26,20 @@ the chart at once, and Lookout keeps it. There is no button to save.
 
 Depth numbers show with each of the three, unless you change that on the page **Depths**.
 
-**Small things from far away.** The chart hides an object until you are close
+**Small details when zoomed out.** The chart hides an object until you are close
 enough to use it, so that the picture stays clear. With this switch on, each one
 shows at each zoom. The chart can get very full.
 
 **Simple symbols.** Shapes that are easy to see from far away, in place of those
 of a paper chart.
 
-**Full lines of the lights.** Draws each sector of a light to the end of its
+**Long light sectors.** Draws each sector of a light to the end of its
 range.
 
-**Symbols on boundaries.** Draws the edge of an area with symbols, and not only as
+**Symbols along boundaries.** Draws the edge of an area with symbols, and not only as
 a line.
 
-**All symbols and text.** A size from 100 % to 200 %. Raise it for a screen that
+**Symbols and text.** A size from 100 % to 200 %. Raise it for a screen that
 you read from two steps away.
 
 **Laylines.** The two angles of your boat to the wind. See
@@ -64,7 +64,7 @@ at your number, it draws the next **deeper** one. Ask for 7 m, and you can get t
 shallowest water. Water from the second number on has the color of the deep. They do not
 move the safety line.
 
-**Bold depth numbers.** Numbers up to this depth are bold. It changes only the
+**Bold numbers.** Numbers up to this depth are bold. It changes only the
 numbers, and not the colors.
 
 **Colors of the water.** Two or four. With two, there is only safe and not safe.
@@ -91,7 +91,10 @@ lets you choose it.
 
 ![The page Charts](../img/settings-charts.webp)
 
-- **Shown now.** The chart of your own files, or an online chart.
+- **Shown now.** The chart that you see. Press the row for all charts: the one of your own
+  files, each picture, and the online charts. A star puts a chart on the card of the bar.
+  The parts of an online chart that you have seen stay on this device, and show without the
+  internet too.
 - **Your charts.** Each set has a switch. Off takes it from the chart and deletes
   nothing. Press the row to see what is in the set, or to remove it.
 - **Charts from NOAA.** Free charts for the waters of the United States.
@@ -131,7 +134,7 @@ already.
 
 **Quality of the survey.** Shows which surveys are old or have gaps.
 
-**Signs for more information** and **Edges of the data** show the notes of the
+**Information signs** and **Edges of the data** show the notes of the
 chart, and where a survey or a buoyage system ends.
 
 **Seasonal objects.** Shows them only on the days when they are there, such as a

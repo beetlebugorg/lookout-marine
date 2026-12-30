@@ -126,6 +126,7 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
     // no wall clock.
     const now = wallMs();
     var applied: i32 = 0;
+    var heard: i64 = std.math.minInt(i64);
     for (targets.array.items) |tv| {
         if (tv != .object) continue;
         const o = tv.object;
@@ -162,10 +163,26 @@ fn applyAisUpsert(p: *Plugin, json: []const u8) i32 {
             continue;
         };
         p.brought.ships = true;
+        heard = @max(heard, upd.ts_ms);
         applied += 1;
     }
+    if (applied > 0) noteReport(p, heard, now, source);
     return applied;
 }
+
+/// How many targets the store has, with the age of the last report of any of them. So a
+/// shell can tell an empty sea from a receiver that went silent. A server sends old
+/// places too, and one of those makes the last report no older.
+fn noteReport(p: *Plugin, heard: i64, now: i64, source: broker.SourceId) void {
+    if (p.broker.vessels.readElected(ais_reports, now)) |last| if (last.value == .number and last.age_ms < now - heard) return;
+    var buf: [20]u8 = undefined;
+    const count = std.fmt.bufPrint(&buf, "{d}", .{p.broker.ais.count()}) catch return;
+    p.broker.vessels.set(ais_reports, count, heard, source) catch {};
+}
+/// The path of that value for `lookout_boat_value`
+pub const ais_reports = "ais.reports";
+/// A ship at anchor sends each three minutes. With no report for longer, the value is lost.
+pub const ais_silent_ms = 180_000;
 
 /// A field that is there and says null, and not one that is left out
 fn isNull(v: ?std.json.Value) bool {
@@ -635,6 +652,27 @@ test "AIS targets carry the connection that heard them" {
     // One receiver switched off takes its own targets and leaves the other's.
     try t.expectEqual(@as(usize, 1), try fx.ais.clearSource(p.sourceAt(1)));
     try t.expectEqual(@as(usize, 1), fx.ais.count());
+}
+
+test "the last report of any ship has its age, and an old place from a server makes it no older" {
+    const fx = try Fixture.init(t.allocator);
+    defer fx.deinit(t.allocator);
+    try fx.vessels.setFamilyStaleness(ais_reports, ais_silent_ms);
+    var p = try withConnections(fx, "org.beetlebug.nmea0183", 1);
+    try fx.br.registerPlugin(&p);
+    const now = wallMs();
+    // Nobody was heard yet.
+    try t.expectEqual(.none, fx.vessels.reading(ais_reports, now).state);
+
+    var buf: [160]u8 = undefined;
+    for ([_][2]i64{ .{ 899000111, 20_000 }, .{ 899000222, 3_600_000 } }) |one| {
+        const text = try std.fmt.bufPrint(&buf, "{{\"source\":1,\"targets\":[{{\"mmsi\":{d},\"lat\":38.98,\"lon\":-76.48,\"ts\":{d}}}]}}", .{ one[0], now - one[1] });
+        try t.expectEqual(@as(i32, 1), applyAisUpsert(&p, text));
+        const r = fx.vessels.reading(ais_reports, now);
+        try t.expectEqual(.live, r.state);
+        try t.expectEqual(@as(f64, 20), r.age_s);
+    }
+    try t.expectEqual(.lost, fx.vessels.reading(ais_reports, now + ais_silent_ms).state);
 }
 
 test "an alert's severity picks the log level it goes out at" {

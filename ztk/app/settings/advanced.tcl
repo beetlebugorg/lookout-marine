@@ -3,17 +3,17 @@
 
 page::define Advanced settings::Advanced
 page::define Date settings::Date {string cat "Date of the chart"}
-page::section Advanced
+page::section Advanced "" change
 
 proc settings::Advanced {} {
-    page::head "Warnings of the chart"
-    On "Zoomed in too far" "Lines over a chart that is larger than its survey" overscale
-    On "Dangers in shallow water" "Also those that lie in water that is not safe" isolated-dangers
+    page::head "Warnings"
+    On "Zoomed in too far" "Lines where the chart is enlarged" overscale
+    On "Dangers in shallow water" "Also where it is too shallow for you" isolated-dangers
     On "Quality of the survey" "" data-quality
-    On "Signs for more information" "" callouts
+    On "Information signs" "" callouts
     On "Edges of the data" "Where a buoyage system or a survey ends" meta-bounds
     page::head Dates
-    On "Seasonal objects" "Only when they are there" dates
+    On "Seasonal objects" "Shown only in season" dates
     On "Mark seasonal objects" "" mark-dates
     page::to "Date of the chart" "" [Day] {page::go Date}
 }
@@ -26,7 +26,7 @@ proc settings::Day {} {
 }
 
 proc settings::Date {} {
-    page::say "The chart shows the objects that are there on this day. Use it to look at a trip in another season."
+    page::say "See the chart as it is on another day, such as next season."
     page::state "The chart shows" "" [Day] [expr {[get date] eq "" ? "good" : "bad"}]
     set at [Scan]
     foreach {unit format} {day %e month %B year %Y} {

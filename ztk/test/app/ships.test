@@ -1,0 +1,279 @@
+# The ships in the bar (app/hud/ships.tcl), the card "The bar", the page "Boat bar", and
+# what else a press on the bar opens.
+#
+#   ztk test test/app/ships.test
+
+source [file dirname [info script]]/screen.tcl
+proc motion::less {} { return 1 }
+
+set ::live {value 3 age 4 state live}
+# A row: ID NAME MMSI RANGE CPA TCPA PASS STATE
+proc ship {id name mmsi range cpa tcpa pass {state ""}} { list id $id at {-76.45 38.95} cells [list $name $mmsi $range 45 5 $cpa $tcpa $pass $state] }
+proc fleet {size rows args} {
+    screen_on [expr {$size in {1280x800 800x560} ? "computer" : "phone"}] table $rows {*}$args
+    set ::ships::patience 0
+    dict set ::core::values ais.reports $::live
+    wm geometry . $size
+    core::tell Boat
+    drive::Settle
+    ships::Look
+    drive::Settle
+}
+proc says_now {} { list [.bar.ships.who cget -text] [.bar.ships.text cget -text] [.bar.ships.sub cget -text] [.bar.ships.count cget -text] }
+
+set ::pilot [ship 1 "BAY PILOT" 899000001 2600 741 720 ahead]
+set ::anne [ship 2 ANNE 899000002 5700 2093 1450 ahead]
+
+test ships.words-1 {the closest pass with its word, its time, and how many ships there are} -body {
+    fleet 390x844 [list $::anne $::pilot]
+    set out [list [says_now] [dict get [ztk::accessible .bar.ships.text] -name]]
+    wm geometry . 1280x800; drive::Settle
+    lappend out [lrange [says_now] 0 2]
+} -result {{Ships {Pass 0.40 nm} {12 min} 2} {Closest pass 0.40 nm, in 12 min, 2 ships} {Ships {Pass 0.40 nm} {in 12 min · 2}}}
+
+test ships.words-2 {a ship close by whose pass nobody knows goes before one that passes farther away} -body {
+    set out {}
+    foreach pass {unknown steady away} { fleet 390x844 [list $::pilot [ship 3 "" 899000003 520 "" "" $pass]]; lappend out [says_now] }
+    lsort -unique $out
+} -result {{{Closest ship} {0.28 nm} {} 2}}
+
+test ships.words-3 {an alarm goes before all others, and it is red} -body {
+    fleet 390x844 [list [ship 3 "" 899000003 90 "" "" unknown] [ship 4 OCEAN 899000004 1700 400 250 ahead alarm]]
+    list [says_now] [expr {"danger" in [ztk::class .bar.ships.text]}] [dict get [ztk::accessible .bar.ships.text] -name]
+} -result {{Ships {Pass 0.22 nm} {4 min} 2} 1 {Alarm. Closest pass 0.22 nm, in 4 min, 2 ships}}
+
+# {WHAT IT SAYS} RED {FOR A SCREEN READER} with the rows, on a phone and on a computer
+proc both {rows reports} {
+    lmap size {390x844 1280x800} {
+        fleet $size {} setup_bar speed,depth,ships
+        vessels $rows
+        dict set ::core::values ais.reports $reports
+        core::tell Boat; drive::Settle; ships::Look; drive::Settle
+        list [says_now] [expr {"danger" in [ztk::class .bar.ships.text]}] [dict get [ztk::accessible .bar.ships.text] -name]
+    }
+}
+proc last {id number state heard} { set r [ship $id "" $number 740 "" "" unknown $state]; dict set r cells [linsert [dict get $r cells] end $heard] }
+
+test ships.distress-1 {a person in the water is no ship: it has its own words, also with ships around it, and it is red} -body {
+    both [list $::pilot [last 7 972899001 alarm ""]] $::live
+} -result {{{{Person in the water} Person {0.40 nm} {}} 1 {Alarm. Person in the water, 0.40 nm}} {{{Person in the water} {0.40 nm} {} {}} 1 {Alarm. Person in the water, 0.40 nm}}}
+
+test ships.distress-2 {after the receiver went silent the person stays, with the time of the last report} -body {
+    lmap number {972899001 970899001 974899001} { both [list [last 7 $number alarm 240]] {value 0 age 240 state lost} }
+} -result {{{{{Person in the water} {Person 4 min ago} {0.40 nm} {}} 1 {Alarm. Person in the water, 0.40 nm, heard 4 min ago}} {{{Person in the water} {0.40 nm} {heard 4 min ago} {}} 1 {Alarm. Person in the water, 0.40 nm, heard 4 min ago}}} {{{{Rescue transmitter} {Rescue 4 min ago} {0.40 nm} {}} 1 {Alarm. Rescue transmitter, 0.40 nm, heard 4 min ago}} {{{Rescue transmitter} {0.40 nm} {heard 4 min ago} {}} 1 {Alarm. Rescue transmitter, 0.40 nm, heard 4 min ago}}} {{{{Emergency beacon} {Emergency 4 min ago} {0.40 nm} {}} 1 {Alarm. Emergency beacon, 0.40 nm, heard 4 min ago}} {{{Emergency beacon} {0.40 nm} {heard 4 min ago} {}} 1 {Alarm. Emergency beacon, 0.40 nm, heard 4 min ago}}}}
+
+test ships.distress-3 {a beacon in a test is neither a ship nor an alarm, and a silent one is AIS lost} -body {
+    list [both [list [last 7 972899001 "" ""]] $::live] [lindex [both [list [last 7 972899001 old 240]] {value 0 age 240 state lost}] 0 0]
+} -result {{{{{Only a test} {Test beacon} {} {}} 0 {Test beacon}} {{{Only a test} {Test beacon} {} {}} 0 {Test beacon}}} {Ships {AIS lost} {4 min} {}}}
+
+test ships.distress-4 {a ship that must be met comes first, and one that went silent in its alarm has its age and no pass} -body {
+    set gate [ship 4 OCEAN 899000004 1700 400 250 ahead alarm]
+    set silent $gate
+    dict set silent cells [linsert [dict get $gate cells] end 150]
+    list [lindex [both [list $gate [last 7 972899001 alarm ""]] $::live] 0 0] [lindex [both [list $silent] $::live] 0]
+} -result {{Ships {Pass 0.22 nm} {4 min} 1} {{Ship {Ship 2 min ago} {0.92 nm} {}} 1 {Alarm. Ship, 0.92 nm, heard 2 min ago}}}
+
+test ships.words-4 {no ship never reads like an all clear: each reason has its own words} -body {
+    set out {}
+    foreach {rows reports} [list {} {state none} {} $::live {} {value 0 age 250 state lost}] {
+        fleet 390x844 $rows setup_bar speed,depth,ships
+        dict set ::core::values ais.reports $reports
+        core::tell Boat; drive::Settle; ships::Look; drive::Settle
+        lappend out [string trim [join [says_now]]]
+    }
+    set out
+} -result {{Ships No AIS data} {Ships No AIS targets} {Ships AIS lost 4 min}}
+
+test ships.words-5 {when the reports stop, the old pass goes, but not while a ship at anchor is only between two of its reports} -body {
+    set out {}
+    foreach state {old ""} {
+        fleet 390x844 [list [ship 1 "BAY PILOT" 899000001 2600 741 720 ahead $state]]
+        dict set ::core::values ais.reports {value 1 age 200 state lost}
+        core::tell Boat; drive::Settle; ships::Look; drive::Settle
+        lappend out [lrange [says_now] 1 2]
+    }
+    set out
+} -result {{{AIS lost} {3 min}} {{Pass 0.40 nm} {12 min}}}
+
+test ships.words-6 {a buoy and a coast station are no ships, and an old ship has no pass} -body {
+    fleet 390x844 [list [ship 1 Buoy 993672001 100 "" "" ""] [ship 2 Coast 3669999 200 "" "" ""]]
+    set out [list [lindex [says_now] 1]]
+    fleet 390x844 [list [ship 1 OLD 899000001 100 50 60 ahead old] $::anne]
+    lappend out [says_now]
+} -result {{No AIS targets} {Ships {Pass 1.13 nm} {24 min} 2}}
+
+test ships.words-7 {with no position of the boat there is no distance, and with the plugin off it says so} -body {
+    fleet 390x844 [list [ship 1 A 899000001 "" "" "" unknown] [ship 2 B 899000002 "" "" "" unknown]]
+    set out [list [lrange [says_now] 1 2]]
+    set ::guest::judged {}
+    ships::Look
+    lappend out [lindex [says_now] 1]
+} -result {{{2 ships} {distance unknown}} {Ships are off}}
+
+test ships.words-8 {a list that opened a moment ago is empty, and that is not the news of an empty sea} -body {
+    fleet 390x844 {}
+    set ::ships::known wait
+    set ::ships::patience 100000
+    set ::ships::opened [clock milliseconds]
+    set ::guest::judged {}
+    ships::Ask
+    ships::Write; lindex [says_now] 1
+} -result {– –}
+
+test ships.shows-1 {it comes with the first report, and a person can take it out or add it before} -body {
+    set out {}
+    foreach {bar reports} [list {} {state none} {} $::live speed,noships $::live speed $::live speed,ships {state none}] {
+        fleet 1280x800 {} setup_bar $bar
+        dict set ::core::values ais.reports $reports
+        core::tell Boat; drive::Settle
+        lappend out [expr {[winfo manager .bar.ships] ne ""}]
+    }
+    set out
+} -result {0 1 0 1 1}
+
+test ships.press-1 {a press opens the list above it and lights it, and the next press closes it} -body {
+    set out {}
+    foreach size {390x844 320x568 852x393 1280x800} {
+        fleet $size [list $::pilot $::anne]
+        ships::Pressed; drive::Settle
+        lappend out [list [page::at] [expr {"chosen" in [ztk::class .bar.ships]}] [expr {abs([winfo y .page] + [winfo height .page] - [winfo y .bar]) <= 7}]]
+        ships::Pressed; drive::Settle
+        lappend out [list [page::shown] [expr {"chosen" in [ztk::class .bar.ships]}]]
+    }
+    lsort -unique $out
+} -result {{0 0} {Table 1 1}}
+
+test ships.press-3 {with no data a press opens the page where a person connects it} -body {
+    fleet 390x844 {} setup_bar speed,ships
+    dict set ::core::values ais.reports {state none}
+    core::tell Boat; drive::Settle
+    ships::Pressed
+    page::at
+} -result {Boat data}
+
+test ships.press-4 {the line of a phone takes a tap up to 8 points above it, and the chart has the rest} -body {
+    fleet 390x844 [list $::pilot]
+    set out {}
+    foreach up {5 12} { screen::Tap 300 [expr {[winfo y .bar] - $up}] touch; drive::Settle; lappend out [page::at]; page::close; drive::Settle }
+    set out
+} -result {Table {}}
+
+test ships.room-1 {nothing is cut at any size, also with larger text} -body {
+    set bad {}
+    foreach size {320x568 390x844 568x320 852x393 1280x800} {
+        foreach now {1.0 1.3} {
+            fleet $size [list [ship 1 A 899000001 60000 18000 82000 ahead alarm] {*}[lmap n [lseq 2 to 120] { ship $n S 8990001$n 90000 80000 90000 ahead }]]
+            set was $::letters::now; set ::letters::now $now; set ::screen::form ""; screen::layout; drive::Settle
+            foreach w {who text sub count} {
+                set w .bar.ships.$w
+                if {[winfo ismapped $w] && ([winfo x $w] + [winfo reqwidth $w] > [winfo width .bar.ships] || [winfo width $w] < [winfo reqwidth $w])} { lappend bad "$size $now $w" }
+            }
+            set ::letters::now $was
+        }
+    }
+    join $bad \n
+} -result {}
+
+# ---- The card "The bar"
+
+test bar.edit-1 {a right click on a number opens the card, and it can remove that number or open the drag} -body {
+    fleet 1280x800 [list $::pilot] setup_bar speed,depth
+    set f .bar.numbers.depth.value
+    event generate $f [expr {[tk windowingsystem] eq "aqua" ? "<Button-2>" : "<Button-3>"}] -x 4 -y 4
+    drive::Settle
+    set out [list [change::shown] [drive::sees "Remove from bar"]]
+    drive::click "Remove from bar"
+    lappend out $::core::setup_bar [change::shown]
+    change::menu "" 400; drive::Settle
+    lappend out [winfo exists .edit.less]
+    drive::click "Edit this bar"
+    lappend out [change::on] [change::shown]
+} -cleanup { change::done } -result {1 1 speed 0 0 1 0}
+
+test bar.edit-2 {a finger that rests on the bar opens it, and its release does nothing more} -body {
+    set out {}
+    foreach part {.bar.fix.text .bar.ships.text .bar.numbers.speed.value} {
+        fleet 390x844 [list $::pilot] setup_bar speed,depth
+        lassign [list [expr {[winfo rootx $part] - [winfo rootx .] + 5}] [expr {[winfo rooty $part] - [winfo rooty .] + 5}]] x y
+        ztk::inject . touch down 5 $x $y
+        after 700 {set ::go 1}; vwait ::go
+        ztk::inject . touch up 5 $x $y
+        drive::Settle
+        lappend out [list [change::shown] [page::shown] [goto::shown]]
+        change::shut
+    }
+    lsort -unique $out
+} -cleanup { set ::app::finger 0 } -result {{1 0 0}}
+
+test bar.edit-3 {Escape and a press beside it close it} -body {
+    fleet 1280x800 {}
+    change::menu speed 500; drive::Settle
+    drive::key Escape
+    set out [change::shown]
+    change::menu speed 500; drive::Settle
+    event generate .bar <Button-1> -x 3 -y 3
+    drive::Settle
+    lappend out [change::shown]
+} -result {0 0}
+
+test bar.page-1 {the settings have a switch for each part of the bar, and the last number stays} -body {
+    fleet 1280x800 [list $::pilot] setup_bar speed
+    page::open Settings; page::Choose "Boat bar"; drive::Settle
+    set out {}
+    foreach name {"Closest ship" Position "Speed over ground" Depth "Day and night"} { if {$name eq "Day and night"} { bar::Set light 1; drive::Settle; lappend out $::core::setup_bar; continue }; drive::click $name -role "check box"; drive::Settle; lappend out $::core::setup_bar }
+    bar::Auto; drive::Settle
+    lappend out $::core::setup_bar
+} -result {speed,noships speed,noships,nofix speed,noships,nofix speed,depth,noships,nofix speed,depth,light,noships,nofix {}}
+
+# ---- The other parts
+
+test bar.light-1 {a press on the colors goes from day to dusk to night} -body {
+    fleet 390x844 {} setup_bar speed,light
+    set out [.bar.numbers.light.value cget -text]
+    foreach n {1 2 3} { drive::click "Colors: [::lookout::mariner get scheme]"; drive::Settle; lappend out [.bar.numbers.light.value cget -text] }
+    set out
+} -result {Day Dusk Night Day}
+
+test bar.scale-1 {a tap on the scale asks for another one, and one beside it belongs to the chart} -body {
+    fleet 390x844 {} scale 24000.0
+    set out {}
+    foreach {x up} {60 30 60 60 200 30} { screen::Tap $x [expr {[winfo y .bar] - $up}] touch; drive::Settle; lappend out [expr {[winfo exists .goto] ? $::goto::kind : ""}]; goto::close; pick::close }
+    set out
+} -result {scale {} {}}
+
+test bar.goto-1 {the position opens "Go to a place" on the bar, and the search has all charts} -body {
+    set out {}
+    foreach size {320x568 390x844 1280x800} {
+        fleet $size {}
+        hud::Pressed; drive::Settle
+        lappend out [list [expr {[winfo y .goto] + [winfo height .goto] - [winfo y .bar]}] [winfo ismapped .goto.go] [winfo exists .goto.copy] [winfo exists .goto.fit]]
+        hud::Pressed; drive::Settle
+        goto::place; drive::Settle
+        lappend out [list [winfo exists .goto.copy] [winfo exists .goto.fit]]
+        goto::close
+    }
+    lsort -unique $out
+} -result {{0 0 1 0} {0 1}}
+
+test bar.alarm-1 {what opens on the bar never lies on an alarm at the foot} -body {
+    set bad {}
+    foreach size {390x844 1280x800} {
+        fleet $size [list $::pilot]
+        set ::core::danger [list vessel [list [expr {[winfo width .] / 2}] 100]]
+        set ::core::alerts {{id 1 severity alarm title {AIS CPA alarm} body {899000001 is closing inside your CPA limit} plugin org.beetlebug.ais raised 1 acknowledged 0 place 1}}
+        core::tell Alerts; drive::Settle
+        foreach {how w} {hud::Pressed .goto ships::Pressed .page {change::menu speed 600} .edit} {
+            # The banner goes from the ship to the foot.
+            after 3400 {set ::go 1}; vwait ::go; drive::Settle
+            {*}$how; drive::Settle
+            if {$w ne ".page" && ![alarm::low]} { lappend bad "$size: the alarm is not at the foot" }
+            set aside [expr {[winfo x $w] + [winfo width $w] <= [winfo x .alert] || [winfo x .alert] + [winfo width .alert] <= [winfo x $w]}]
+            set apart [expr {[winfo y $w] + [winfo height $w] <= [winfo y .alert] || [winfo y .alert] + [winfo height .alert] <= [winfo y $w]}]
+            if {!$aside && !$apart} { lappend bad "$size $how" }
+            goto::close; page::close; change::shut; drive::Settle
+        }
+    }
+    join $bad \n
+} -cleanup { set ::core::alerts {}; set ::core::danger {}; goto::close; page::close; change::shut } -result {}
+
+tcltest::cleanupTests

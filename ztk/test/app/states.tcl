@@ -94,21 +94,19 @@ proc hold {} { event generate .chart <<ChartMenu>> -x 200 -y 300 -data touch; dr
 proc start {source args} { set ::noaa::agreed 0; start::show; drive::Settle; if {$source ne ""} { setup::from $source }; foreach p $args { page::go {*}$p }; drive::Settle }
 
 # The chart and the bar
-state "the chart" Menu {}
-state "the chart with its menu" "Change this bar" { menu::Post .bar.turn }
-state "the position away" Menu { focus .chart; tuck::Now }
-state "the position large" "Close the position" { hud::Pressed }
+state "the chart" Settings {}
+state "the position large" "Close the position" here::show
 state "the choice of the numbers" Done { change::show }
-state "the chart at rest" "Change the scale" at_rest
+state "the chart at rest" Settings at_rest
 state "with no boat" "North is up" {} fix {state none}
-state "with a lost boat" "The place of the boat is not known" {} fix {state lost}
+state "with a lost boat" "Boat position unknown" {} fix {state lost}
 state "away from the boat" "Back to boat" {} follow off
 state "away from the boat, at rest" "Back to boat" { at_rest; core::tell Follow } follow off view {-76.4 38.9 14 40}
-state "that follows the boat" "Turn with the boat" { core::tell Follow } follow on
-state "a turned chart" "Turn north up" { core::tell View } view {-76.4 38.9 14 40}
-state "at night" Menu { core::tell Mariner } scheme night
-state "a picture under the chart" "The picture under the chart: Bing" { core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
-state "a picture that is off" "The picture under the chart: Bing, off" { core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
+state "that follows the boat" "North is up" { core::tell Follow } follow on
+state "a turned chart" "The chart is turned" { core::tell View } view {-76.4 38.9 14 40}
+state "at night" Settings { core::tell Mariner } scheme night
+state "a picture under the chart" "The picture under the chart: Bing" { change::Mark chart 0; core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
+state "a picture that is off" "The picture under the chart: Bing, off" { change::Mark chart 0; core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
 state "an online chart" "" { core::tell Online } online $::harbor
 state "a fault" "Close the message" { screen::note "The marker did not change." 1 }
 state "old charts" "" { core::tell Library } sets $::sets
@@ -137,7 +135,15 @@ state "a finger on a marker" "Copy the position" hold on {200 300} marks {{id 1 
 state "the menu of a place" "What is here?" { chart::menu 200 300; update }
 state "the menu of a marker" "Remove “Reef”" { chart::menu 200 300; update } on {200 300} marks {{id 1 name Reef lon -76.4 lat 38.9}}
 state "go to a place" "Close the place" goto::place
+state "go to a place, on the bar" "Close the place" {hud::Pressed}
+state "the card of the bar" "Edit this bar" {change::menu speed 180}
+state "the page of the bar" "Let Lookout choose" {page::open Settings; page::Choose "Boat bar"}
 state "the scale" "Close the scale" goto::scale
+proc facts {args} { set ::facts::cell ""; set ::choose::here US5MD1MC; choose::show; drive::Settle; {*}$args; drive::Settle }
+set ::known {name US5MD1MC edition 12 update 3 from list at 1766000000 hash ab title {Approaches to Annapolis Harbor and the Severn River} scale 12000 issued 20251114 loaded 1766000000 newer behind}
+state "the choice of the chart" "Close the choice of the chart" facts charts /n/US5MD1MC.pmtiles origin $::known layers {{name NOAA_RNC_1.kap here 1 shown 0 active 0}} sets {{path /m name Maps pictures 1}}
+state "the facts of a chart" "Close the facts of the chart" { facts facts::show } charts /n/US5MD1MC.pmtiles origin $::known scale 5000
+state "the facts of a person's own chart" "Close the facts of the chart" { facts facts::show } charts /n/US5MD1MC.pmtiles origin [dict replace $::known from person issued {} loaded 0 newer {} title {}]
 state "the name of a marker" "Close the name" { goto::name 1 Reef }
 
 # The pages
@@ -166,13 +172,25 @@ state "the charts" "NOAA ENC: more" { at Charts } sets $::sets
 state "the charts at work" Stop { at Charts } sets $::sets progress $::work
 state "a file that did not open" "Try again" { charts::Failed /d/bad.000 "it is cut off"; at Charts }
 state "a file that is not on the list" "one.pmtiles: add to the list" { set ::chart::loose /d/one.pmtiles; at Charts }
-state "a set of charts" "Remove from the list" { at Charts {Set "/d/The Bay.zip"} } sets $::sets
+state "a set of charts" "Remove" { at Charts {Set "/d/The Bay.zip"} } sets $::sets
 state "the online charts" "Harbor map: more" { at Charts Shown } online $::harbor
-state "one online chart" "Read it again" [list at Charts Shown [list Online $::map]] online $::harbor
+state "one online chart" "Reload" [list at Charts Shown [list Online $::map]] online $::harbor
 state "a new online chart" "Add it" { at Charts Shown {{Add online}} }
-state "the charts from NOAA" "Get all of them again" { at Charts Waters } here d5 sets $::sets
+state "the kept parts of online charts" "Remove them" { set ::kept::room 184000000; at Charts Kept }
+state "the charts from NOAA" "Download all again" { at Charts Waters } here d5 sets $::sets
 state "NOAA at work" Stop { at Charts Waters } noaa {work running loading 1 done 12 total 118 bytes 9800000 size 96000000}
 state "NOAA with no answer" "Try again" { at Charts Waters } noaa {catalog 0 problem "no connection"}
+
+# The charts from a store
+state "the store, up to date" "Get more charts" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds]]
+state "the store, with updates" "Download 3 updates, 2 MB" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] outdated 3 updatesize 2000000]
+state "the store, not checked for days" "Get more charts" { at Charts } sets $::sets noaa [list from store catalog 1 seen [expr {[clock seconds] - 12 * 86400}]]
+state "the store, behind NOAA" "2 of your charts are out of date" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] behind {US5MD1MC US5MD1ND}]
+state "the store, with charts that did not load" "1 chart did not load" { at Charts } sets $::sets noaa [list from store catalog 1 seen [clock seconds] unloaded US5MD1MC]
+state "the store, with a missing chart" "1 chart is missing here" { noaa::open; drive::Settle } here d5 sets $::sets noaa [list from store catalog 1 seen [clock seconds] waters [dict create {*}[concat {*}[lmap id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { list $id [dict create charts 118 here [expr {$id eq "d5" ? 118 : 0}] chosen [expr {$id eq "d5"}] ordered [expr {$id eq "d5"}] absent [expr {$id eq "d5" ? "US5MD1MD" : ""}] newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0] }]]]]
+state "the names of such charts" "" { at Charts {Names behind} } sets $::sets noaa [list from store catalog 1 seen [clock seconds] behind {US5MD1MC US5MD1ND}]
+state "the store of a test" "Get charts" { at Charts } noaa [list from tests catalog 1 seen [clock seconds]]
+state "the terms of the copies" "I agree" { start noaa Terms } noaa [list from store catalog 1 seen [clock seconds]]
 
 # The boat data
 state "the boat data" "Add connection" { page::open "Boat data"; drive::Settle }
@@ -191,7 +209,7 @@ state "the first page with charts" "Show my charts" { start "" } sets $::sets ch
 state "the first start, NOAA" Later { start noaa }
 state "the first start, the terms" "I agree" { start noaa Terms }
 state "the first start, the charts" Later { start device }
-state "the first start, an online chart" "Open Waters Seamap" { start online }
+state "the first start, an online chart" Seamap { start online }
 state "the first start, the boat" "Go on" { start noaa Boat }
 state "the first start, the work" "Show the chart" { start noaa Preparing } noaa {work running preparing 1 done 118 total 118 prepared 4 toprepare 118 bands {Harbor {done 4 total 118}}}
 

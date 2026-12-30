@@ -4,8 +4,8 @@
 #
 #   sh scripts/package-mac.sh VERSION ?BUILD?
 #
-# It needs Zig 0.17 (ZIG, or zig on the path) and Xcode. BUILD is the number of
-# the build (default 1).
+# It needs Xcode and Zig 0.17: ZIG, or the one that try-on-a-mac.sh got, or zig on
+# the path. BUILD is the number of the build (default 1).
 #
 # With nothing more, the app has an ad hoc signature: it runs on the Mac that
 # built it. A release also needs a "Developer ID Application" identity in an
@@ -21,13 +21,14 @@
 set -eu
 version=${1:?usage: sh scripts/package-mac.sh VERSION ?BUILD?}
 build=${2:-1}
-zig=${ZIG:-zig}
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo "This script needs a Mac with Apple silicon." >&2; exit 1; }
 if [ -n "${APPLE_TEAM_ID:-}" ]; then
   : "${NOTARY_KEY_FILE:?}" "${NOTARY_KEY_ID:?}" "${NOTARY_ISSUER_ID:?}"
 fi
 cd "$(dirname "$0")/.."
 top=$PWD
+zig=${ZIG:-$top/zig-out/tools/zig-aarch64-macos-0.17.0/zig}
+[ -n "${ZIG:-}" ] || [ -x "$zig" ] || zig=zig
 work=$top/zig-out/mac
 oldest=15.0
 app=$work/LookoutMarine.app
@@ -40,7 +41,8 @@ echo "==> build $version"
 # no older one. The core needs the SDK by name then, and ztk finds it alone.
 target=aarch64-macos.$oldest
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-"$zig" build lib -Doptimize=fast -Dtarget=$target --sysroot "$sdk" "-Dsysroot=$sdk"
+. "$top/scripts/chart-store.sh"
+"$zig" build lib -Doptimize=fast $store -Dtarget=$target --sysroot "$sdk" "-Dsysroot=$sdk"
 (cd ztk && "$zig" build -Doptimize=fast -Dtarget=$target "-Dversion=$version")
 
 echo "==> $app"

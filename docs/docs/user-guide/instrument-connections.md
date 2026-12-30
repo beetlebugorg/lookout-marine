@@ -15,7 +15,7 @@ also reads [Signal K servers](signal-k-servers.md).
 
 ## Adding a connection
 
-Join the WiFi of your boat first. Then press the three lines in the bar, then **Boat data**, and **Add
+Join the WiFi of your boat first. Then press **Settings** in the bar, then **Boat data**, and **Add
 connection**.
 
 ![The page Boat data](../img/settings-boat-data.webp)
@@ -82,11 +82,11 @@ use the address from the manual.
 | The line | What it means |
 |---|---|
 | **Connected** | Data arrives. |
-| **Connected. Nothing comes yet.** | The gateway answers, and nothing that Lookout can read arrives. Look at the instruments, and then at the port. |
+| **Connected. No data yet.** | The gateway answers, and nothing that Lookout can read arrives. Look at the instruments, and then at the port. |
 | **Connected. No data.** | The gateway was silent for the last seconds. |
 | **Connecting…** | Lookout waits for the first answer. |
-| **Not connected. The app tries again by itself.** | The connection broke, or the gateway sent nothing for 30 seconds. Lookout tries again every two seconds. |
-| **No answer. Is the address right, and is it switched on?** | Three tries had no answer. Lookout still tries again. |
+| **Not connected. Trying again…** | The connection broke, or the gateway sent nothing for 30 seconds. Lookout tries again every two seconds. |
+| **No answer. Check the address, and that it is turned on.** | Three tries had no answer. Lookout still tries again. |
 | **Refused. The address is outside what this plugin may dial.** | The address is not on the network of the boat. A name must end in `.local`. If yours does not, use the IP address. |
 | **Off** | You switched it off. |
 
@@ -126,11 +126,11 @@ bow (MWV with a T) gives no laylines.
 **No answer.** Look at the WiFi first: is this device on the network of the boat? Then
 look at the power of the gateway, the address, and the port.
 
-**Connected, and no boat.** The bar shows **Connect a position**. The gateway sends no
+**Connected, and no boat.** The bar shows **Connect a GPS**. The gateway sends no
 position. Look at the GPS, and at
 [what the gateway passes on](#checking-which-sentences-a-gateway-sends).
 
-**Connected. Nothing comes yet.** The port can belong to something else, such as the
+**Connected. No data yet.** The port can belong to something else, such as the
 web page of the gateway. It answers, but not with NMEA 0183.
 
 **Ships, and no boat.** The same: AIS comes, and your own position does not. Without

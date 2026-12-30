@@ -32,17 +32,19 @@ namespace eval plugin {
     variable live {Settings "Boat data" Ships Alarms Plugins Plugin Display}
 }
 
-page::define "Boat data" plugin::Boat
+page::define "Boat data" plugin::Boat {expr {[setup::on] ? "Connect" : "Boat data"}}
 page::define Ships plugin::Ships
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
 page::define Install plugin::Question plugin::Asks
-page::section "Boat data" plugin::Linked
-page::section Ships
-page::section Alarms
-page::section Plugins
+page::section "Boat data" plugin::Linked signal
+page::section Ships "" ships
+# Its page is in app/settings/bar.tcl.
+page::section "Boat bar" bar::Now list
+page::section Alarms plugin::Alarm alarm
+page::section Plugins plugin::Count plug
 
 # ---- What a plugin says for the mariner
 #
@@ -112,18 +114,19 @@ proc plugin::Set {id key value} { guest::Choose $id $key $value; page::refresh }
 # ---- The rows of a page
 
 proc plugin::Boat {} {
-    guest::Numbers
+    if {![setup::on]} guest::Numbers
     Section connections
 }
 
 proc plugin::Ships {} {
-    page::to "Ships around you" "A list, with the closest pass first" "" {page::go Table}
+    page::to "Ships around you" "The closest pass first" "" {page::go Table}
     Section vessels
 }
 
 proc plugin::Section {section} {
     variable all
     Watch
+    if {$section eq "connections" && [setup::on]} { connect::Page; return }
     set ::nearby::told 0
     set any 0
     foreach p $all {
@@ -137,14 +140,15 @@ proc plugin::Section {section} {
                 Reset $id $changed
                 set changed {}
                 set group [dict get $s group]
-                page::head $group
+                # A switch with the name of its group needs no heading above it.
+                if {$group ne [dict get $s label]} { page::head $group }
             }
             Row $p $s
             if {[dict get $s kind] in {number toggle} && [dict get $s value] != [dict get $s default]} { lappend changed [dict get $s key] }
         }
         Reset $id $changed
     }
-    if {!$any && $section ne "display"} { page::say "No plugin that is on has settings here." }
+    if {!$any && $section ne "display"} { page::say "Nothing to set here." }
 }
 
 proc plugin::Row {p s} {
@@ -235,12 +239,12 @@ proc plugin::State {p item on} {
         switch [dict get $i state] {
             connected {
                 # The rate changes each second, and a person needs to know only if nothing comes.
-                if {[string match "0 */s" $detail]} { return "Connected. Nothing comes yet." }
+                if {[string match "0 */s" $detail]} { return "Connected. No data yet." }
                 return [expr {$detail eq "" || [string match "* */s" $detail] ? "Connected" : "Connected. [Line $detail]"}]
             }
-            reconnecting { return "Not connected. The app tries again by itself." }
-            unreachable { return "No answer. Is the address right, and is it switched on?" }
-            no_address { return "No address yet. Put one in, and the app connects." }
+            reconnecting { return "Not connected. Trying again…" }
+            unreachable { return "No answer. Check the address, and that it is turned on." }
+            no_address { return "Enter an address to connect." }
             default { return [string trim "[Line [string map {_ { }} [dict get $i state]]] [Line $detail]"] }
         }
     }
@@ -252,7 +256,21 @@ proc plugin::Linked {} {
     variable all
     Watch
     foreach p $all { foreach i [dict get $p items] { if {[dict get $i state] eq "connected"} { return Connected } } }
-    return "Not connected"
+    return "No data"
+}
+
+proc plugin::Count {} { variable all; Watch; llength $all }
+# "On" when an alarm of a plugin is on
+proc plugin::Alarm {} {
+    variable all
+    Watch
+    set word ""
+    foreach p $all { foreach s [dict get $p settings] {
+        if {[dict get $s section] ne "alarms" || [dict get $s kind] ne "toggle"} continue
+        if {[dict get $s value]} { return On }
+        set word Off
+    } }
+    return $word
 }
 
 proc plugin::Switch {id key item on} {
@@ -351,7 +369,7 @@ proc plugin::Remove {id key item} {
 proc plugin::List {} {
     variable all
     Watch
-    page::say "A plugin adds something to the chart, or reads the instruments of the boat."
+    page::say "Plugins add things to the chart or read your instruments."
     if {$all eq ""} { page::say "This app has no plugins." }
     foreach p $all {
         lassign [Works $p] word sign why
@@ -363,7 +381,7 @@ proc plugin::List {} {
 proc plugin::From {p} {
     # The plugins of the app have no version of their own.
     set version [expr {[dict get $p version] eq "" || [dict get $p origin] eq "bundled" ? "" : "Version [dict get $p version]. "}]
-    return "$version[dict get {bundled "Part of the app." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
+    return "$version[dict get {bundled "Part of Lookout." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
 }
 
 proc plugin::Opens {id} { page::go [guest::Where $id] $id }
@@ -387,16 +405,16 @@ proc plugin::One {id} {
         Row $p $s
     }
     set rights [dict get $p rights]
-    page::head "What it may do"
-    if {$rights eq ""} { page::say "It asks for nothing." }
+    page::head "Permissions"
+    if {$rights eq ""} { page::say "None needed." }
     foreach r $rights {
         page::on [Line [dict get $r about]] "" [dict get $r on] [list plugin::Grant $id [dict get $r id]]
     }
-    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "The app needs these for the boat, the ships, and the alarms. Switch one off only if you know why." }
+    if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "Your boat, the ships, and the alarms need these. Turn one off only if you know why." }
     page::to "What it did" "" "" [list record::look $id]
     if {[dict get $p origin] ne "bundled"} {
         page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Uninstall $id]]]
-        page::say "What it drew and its settings go too."
+        page::say "Its drawings and settings go too."
     }
 }
 
@@ -442,20 +460,20 @@ proc plugin::Question {path} {
     set text [expr {$version eq "" ? "" : $update && [dict get $old version] ne "" ? "Version $version, in place of version [dict get $old version]." : "Version $version."}]
     # A plugin chooses its own name, so its id stands there too.
     page::state $name [string trim "Plugin [dict getdef $offer id ""]"][expr {$text eq "" ? "" : ". $text"}] "" none
-    if {$update && [dict get $old older]} { page::say "This version is older than the one that you have." }
+    if {$update && [dict get $old older]} { page::say "You have a newer version." }
     if {$update} {
         set adds [dict get $old adds]
         if {$adds ne ""} { page::head "New: it wants to" } else { page::say "It asks for nothing new." }
         foreach line $adds { page::state [Line $line] "" "" none }
         set off [dict get $old off]
-        if {$off ne ""} { page::head "You switched off, and it stays off" }
+        if {$off ne ""} { page::head "Stays off" }
         foreach line $off { page::state [Line $line] "" Off off }
         set rights [lmap line $rights { if {$line in $adds || $line in $off} continue; set line }]
         if {$rights ne ""} { page::head "It has already" }
     } else { page::head "It wants to" }
-    if {$rights eq "" && !$update} { page::say "It asks for nothing." }
+    if {$rights eq "" && !$update} { page::say "None needed." }
     foreach line $rights { page::state [Line $line] "" "" none }
-    page::say "Install only what you trust. You can switch each of these off later."
+    page::say "Install only what you trust. You can turn these off later."
     page::buttons [list {Cancel page::back} [list [expr {$update ? "Update" : "Install"}] [list plugin::Install $path $name] main]]
 }
 proc plugin::Asks {path} { variable offer; expr {[dict exists $offer installed] ? "Update" : "Install"} }

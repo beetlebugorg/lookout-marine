@@ -13,7 +13,7 @@
 # It rests only in a window that fills the screen, and only while the picture says
 # all that it must: the boat is on it, no alarm waits, and no work is under way. An
 # alarm, a lost position, and a lost source of boat data bring all back at once.
-# What the app says in the line at the top, such as "Old charts can miss a danger",
+# What the app says in the line at the top, such as "Old charts may be missing a danger",
 # stands on the card then: a person who comes to the wheel at night must still
 # read it.
 #
@@ -57,7 +57,9 @@ proc rest::watch {ms} {
     if {[info commands ::screen::PlaceBusy] eq ""} {
         rename ::screen::Place ::screen::PlaceBusy
         proc ::screen::Place {} { ::screen::PlaceBusy; ::rest::Place }
-        foreach event {<Button> <Key> <MouseWheel> <TouchpadScroll> <Motion> <<TouchBegan>> <<TouchMoved>> <<PinchMoved>>} { bind all $event +rest::Touch }
+        foreach event {<Button> <Key> <Motion> <<TouchBegan>> <<TouchMoved>> <<PinchMoved>>} { bind all $event +rest::Touch }
+        # The wheel only over the chart: a binding for all takes it from every page, which then does not scroll.
+        foreach event {<MouseWheel> <TouchpadScroll>} { bind LookoutChart $event +rest::Touch }
         # This one comes before a tap: see `caught` in app/chart/gestures.tcl.
         bind all <<ChartTouch>> { if {$::rest::on} { set ::chart::caught 1 }; rest::Touch }
     }
@@ -204,7 +206,7 @@ proc rest::Sources {} {
     foreach id $sources {
         if {$id in $now} continue
         Call
-        screen::note "The connection to a source of your boat data is lost.\nShips near you can be missing on the chart." 1
+        screen::note "A source of your boat data is lost.\nShips near you may be missing on the chart." 1
         return
     }
     set sources $now
@@ -242,18 +244,14 @@ proc rest::Place {} {
     if {!$on} { if {[winfo exists .rest]} { raise .rest }; return }
     if {[winfo exists .alert]} { Call; return }
     set n .bar.numbers
-    foreach w {.zoom .what .picture .follow} { if {[screen::Placed $w]} { place forget $w } }
-    grid forget .bar.turn $n.zoom
-    if {[winfo manager .follow] eq "grid"} { grid forget .follow }
-    if {[winfo exists $n.ruleend]} { grid forget $n.ruleend }
+    foreach w {.what .picture} { if {[screen::Placed $w]} { place forget $w } }
+    hud::away
+    grid forget $n.zoom
+    if {[winfo manager .bar.turn] ne ""} { [winfo manager .bar.turn] forget .bar.turn }
+    foreach w {.follow .compass} { if {[winfo manager $w] in {grid pack}} { [winfo manager $w] forget $w } }
+    foreach side {left mid right} { pack forget .bar.strip.$side }
+    foreach r {begin end boat} { if {[winfo exists $n.rule$r]} { grid forget $n.rule$r } }
     lassign [screen::Room [winfo width .chart] [winfo height .chart]] x0 y0 x1 y1
-    # The words of the app, which the line at the top has in use
-    set says [expr {$::screen::wide ? "" : [lindex [hud::Status] 0]}]
-    if {$says ne "" && ![winfo exists $n.says]} { label $n.says; ztk::class $n.says add word }
-    if {$says eq ""} { destroy $n.says } else {
-        $n.says configure -text $says
-        grid $n.says -row 30 -column 0 -columnspan 30 -sticky w -padx 14 -pady {0 7}
-    }
     # The bar keeps its form and all of its numbers, and it is only as wide as they
     # need, so it has room to go to and fro. On a phone it goes up and down.
     if {$::screen::tail} { grid columnconfigure $n $::screen::tail -minsize 0 }
@@ -261,8 +259,8 @@ proc rest::Place {} {
     update idletasks
     # The update can have ended the rest.
     if {!$on} return
-    set wide [expr {min($x1 - $x0, $x1 - $x0 >= $::screen::single - 12 ? max([winfo reqwidth $n] + 14, $::screen::wide ? [winfo reqwidth .scale] + 40 + [font measure [letters 13 bold] [.bar.strip.words cget -text]] : 0) : $x1 - $x0)}]
-    set bar [expr {[tuck::away] && [winfo exists $n.rulerow] ? [winfo y $n.rulerow] : [winfo reqheight .bar]}]
+    set wide [expr {min($x1 - $x0, $x1 - $x0 >= $::screen::single - 12 ? max([winfo reqwidth $n] + 14, 30 + [font measure [letters 13 bold] [.bar.words cget -text]]) : $x1 - $x0)}]
+    set bar [screen::High]
     set high $bar
     set above {}
     foreach w {.scale .credit} { if {[screen::Placed $w]} { lappend above $w; incr high [expr {[winfo reqheight $w] + 6}] } }

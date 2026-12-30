@@ -55,8 +55,10 @@ proc check {page command want} {
         until {$::said ne ""}
         set got $::said
     } else {
-        # The chart does an action some frames later.
+        # The chart does an action some frames later, and a slow computer takes
+        # longer for the new picture.
         wait 700
+        until {![lookout::chart building]}
     }
     if {![like [words $want] [words $got]]} {
         incr ::bad

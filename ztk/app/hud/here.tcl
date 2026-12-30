@@ -1,7 +1,8 @@
 # The panel of a position: large, to copy it, to send it, or to give it to the phone of
 # somebody beside you, whose camera reads the code.
 #
-#   here::show             opens it with the position that the bar shows
+#   here::show ?AT?        opens it with the position that the bar shows, or that it
+#                          showed when `here::Now` gave AT
 #   here::shown            1 while it is open
 #
 # The position in the panel stands still, with its time: a code that changed while a
@@ -21,15 +22,23 @@ proc here::Again {} {}
 proc here::Link {} { variable at; lassign $at - lon lat; format geo:%.6f,%.6f $lat $lon }
 proc here::Web {} { variable at; lassign $at - lon lat; format https://maps.google.com/?q=%.6f,%.6f $lat $lon }
 
-proc here::show {} {
-    variable at
-    if {[shown]} { goto::close; return }
+# {TEXT LON LAT CROSS} of the position that the bar shows, or nothing
+proc here::Now {} {
     set text [hud::written]
     if {$text eq ""} return
     set place [::lookout::parse position $text]
     set cross [expr {$::hud::where ne ""}]
     if {!$cross} { set now [::lookout::boat position]; set place [list [dict get $now lon] [dict get $now lat]] }
-    set at [list $text {*}$place]
+    list $text {*}$place $cross
+}
+
+proc here::show {{now ""}} {
+    variable at
+    if {[shown]} { goto::close; return }
+    if {$now eq ""} { set now [Now] }
+    if {$now eq ""} return
+    lassign $now text - - cross
+    set at [lrange $now 0 2]
     page::close
     goto::close
     set ::goto::kind here
@@ -54,8 +63,8 @@ proc here::show {} {
         set all [expr {$each * ($size + 8)}]
         canvas $w.code -width $all -height $all -highlightthickness 0 -borderwidth 0 -background white
         qr::draw $w.code 0 0 $each [Link] black white
-        ztk::accessible $w.code -role image -name "A code with this position for the camera of a phone"
-        label $w.how -text "The camera of another phone reads this and opens its map here." -justify left
+        ztk::accessible $w.code -role image -name "Code to open this place on a phone"
+        label $w.how -text "Scan it with a phone to open this place in its map." -justify left
         ztk::class $w.how add sub
         grid $w.code -row 3 -column 0 -columnspan 2 -sticky w -padx 8
         grid $w.how -row 4 -column 0 -columnspan 2 -sticky w -padx 20 -pady {8 2}

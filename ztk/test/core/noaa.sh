@@ -54,3 +54,15 @@ rm -f "$t/log" "$t/kill"
 "$app" "$here/noaa.tcl" "$t" looks
 rm -f "$t/log"
 "$app" "$here/noaa.tcl" "$t" looked
+
+# Another device, where a new edition comes while its chart is on the screen, with
+# prepared charts and with those that draw from their own files
+for live in false true; do
+    for end in stop fails; do
+        rm -rf "$t/home"
+        rm -f "$t/log" "$t/new" "$t/shoal"
+        mkdir -p "$t/home/config/lookout-marine"
+        echo "{\"chartsets\": {\"from-files\": $live}}" > "$t/home/config/lookout-marine/settings.json"
+        "$app" "$here/noaa.tcl" "$t" $end
+    done
+done

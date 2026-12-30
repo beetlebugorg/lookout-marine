@@ -21,7 +21,8 @@ else sdk=iphonesimulator target=aarch64-ios.26.0-simulator small=aarch64-ios-sim
 out=$top/zig-out/iphone
 
 sysroot=$(xcrun --sdk $sdk --show-sdk-path)
-"$zig" build -Doptimize=fast -Dtarget=$target --sysroot "$sysroot" "-Dsysroot=$sysroot" --prefix "$out/core"
+. scripts/chart-store.sh
+"$zig" build -Doptimize=fast $store -Dtarget=$target --sysroot "$sysroot" "-Dsysroot=$sysroot" --prefix "$out/core"
 
 set -- package -Dtarget=$small -Doptimize=fast "-Dcore=$out/core/lib" --prefix "$out"
 [ -z "$chart" ] || set -- "$@" "-Dfirst=$chart"

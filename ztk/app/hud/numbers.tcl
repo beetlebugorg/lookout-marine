@@ -4,13 +4,15 @@
 #   hud::numbers FRAME        makes them in FRAME, as .speed .depth ...
 #   hud::shows MOST           the ids to show, at most MOST when nobody chose
 #   hud::chosen ?IDS?         what a person chose, or "" for the choice of the app
+#   hud::marks                the words of the choice that are about parts with one place
+#   hud::fixes                0 when a person took the position out of the bar
 #   hud::title ID             the name of a number
 #
 # The buttons for the zoom are one of them, with the id `zoom`. A person who takes
 # them out has none.
 #
 # With no choice the bar has what the boat sends, in the order of `order`, as many as
-# it has room for. A choice is shown whole, in more lines when it needs them.
+# it has room for, and no number before the first one comes. A choice is shown whole, in more lines when it needs them.
 #
 # A number that the boat sent some time ago has a clock with its age, thin
 # digits, and a line below it, so nobody takes it for a new one. After `gone`
@@ -36,17 +38,46 @@ namespace eval hud {
         warmth {"Water temp." environment.water.temperature 1 warmth °C}
     }
     # Where a short name says too little: for a screen reader, and in the choice
-    variable long {speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" water "Speed through the water" warmth "Temperature of the water"}
+    variable long {fix "Position" chart "Chart" ships "Closest ship" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" light "Day and night" water "Speed through the water" warmth "Water temperature"}
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
-    variable order {speed depth wind apparent course heading water warmth zoom}
-    # These three are there also when the boat does not send them.
-    variable always {speed depth course}
+    variable order {speed depth wind apparent course heading water warmth zoom light}
+    # The parts with one place, between the position and the numbers, and in a narrow window
+    # in the line above the numbers. Each has its width there, and it is a namespace with
+    # `shows`, `form NARROW PAD`, `Fit`, and `Pressed`. Its widget is .bar.ID.
+    variable upper {chart {156 choose} ships {156 ships}}
+    # These have no number: the buttons for the zoom, and the colors for day and night
+    variable others {zoom light}
     # 1 when the choice of the app has the buttons for the zoom (app/screen.tcl)
     variable zooms 0
+    # 1 when the layout has room for the chart (hud/choose.tcl)
+    variable charts 0
+    # 1 when a small window has no room for the chart, and what else a person chose that waits
+    # for a wider window
+    variable nochart 0
+    variable waits {}
 }
 
 proc hud::title {id} { variable long; dict get $long $id }
+
+# The position is no number, and it is in the bar until a person takes it out: the choice
+# has the word `nofix` then. "No position" shows all the same (app/screen.tcl).
+proc hud::fixes {} { expr {"nofix" ni [marks]} }
+# So have the parts of `upper`, such as the ships: `noships` takes them out, and with
+# `ships` they show before the first one is heard.
+proc hud::marks {} {
+    variable upper
+    set all [concat nofix {*}[lmap id [dict keys $upper] { list $id no$id }]]
+    lmap word [split [::lookout::setup bar] ,] { if {$word ni $all} continue; set word }
+}
+# Those of them that the bar shows now
+proc hud::uppers {} { variable upper; lmap id [dict keys $upper] { if {![upper $id shows]} continue; set id } }
+proc hud::upper {id verb args} { variable upper; [lindex [dict get $upper $id] 1]::$verb {*}$args }
+proc hud::across {id} {
+    variable upper
+    # With a raster map the chart has its button too.
+    expr {[lindex [dict get $upper $id] 0] * min(1.25, $::letters::now) + ($id eq "chart" && ([choose::maps] || [hud::pictures] ne "") ? 44 : 0)}
+}
 
 proc hud::chosen {args} {
     variable order
@@ -59,7 +90,6 @@ proc hud::chosen {args} {
 
 proc hud::shows {most} {
     variable order
-    variable always
     variable states
     set mine [chosen]
     if {$mine ne ""} { return $mine }
@@ -67,12 +97,13 @@ proc hud::shows {most} {
     set sent [lmap id $order { if {[dict getdef $states $id none] eq "none"} continue; set id }]
     # One wind is enough for a choice of the app.
     if {"wind" in $sent} { set sent [lmap id $sent { if {$id eq "apparent"} continue; set id }] }
-    set most [expr {max(1, $most)}]
-    set all $sent
-    foreach id $always { if {[llength $all] < max(3, $most) && $id ni $all} { lappend all $id } }
-    set all [lmap id $order { if {$id ni $all} continue; set id }]
-    concat [lrange $all 0 $most-1] [expr {$zooms ? "zoom" : ""}]
+    concat [lrange $sent 0 [expr {max(1, $most) - 1}]] [expr {$zooms ? "zoom" : ""}]
 }
+
+# 1 while the bar has no number, and so more room for the position
+proc hud::bare {} { variable cells; expr {[Counted $cells] eq ""} }
+# The numbers among IDS
+proc hud::Counted {ids} { variable others; lmap id $ids { if {$id in $others} continue; set id } }
 
 proc hud::numbers {w} {
     variable numbers $w
@@ -85,6 +116,7 @@ proc hud::numbers {w} {
         ztk::accessible $f.value -name [title $id]
     }
     zoomcell $w.zoom
+    light $w.light
     app::on $w <<LookoutBoat>> hud::Numbers
     app::on $w <<LookoutMariner>> hud::Numbers
     Numbers
@@ -106,6 +138,29 @@ proc hud::Frame {f name} {
     grid configure $f.unit -padx {3 0} -pady {0 6}
     grid columnconfigure $f 2 -weight 1
     ztk::accessible $f.value -name $name
+}
+
+# Day, dusk, or night, and a press goes to the next one.
+proc hud::light {w} {
+    frame $w
+    ztk::class $w add clear
+    label $w.name -text Colors
+    label $w.value -compound left -padx 6 -takefocus 1
+    foreach {part class} {name name value place} { ztk::class $w.$part add $class; pack $w.$part -anchor w -pady [expr {$part eq "value" ? {3 0} : 0}] }
+    ztk::class $w.value add words
+    foreach p [list $w $w.name $w.value] { bindtags $p [linsert [bindtags $p] 1 HudLight]; $p configure -cursor hand2 }
+    app::on $w <<LookoutMariner>> [list hud::Light $w]
+    Light $w
+}
+bind HudLight <ButtonRelease-1> { if {[page::Inside %W %x %y] && [change::free]} commands::Scheme }
+bind HudLight <Key-space> { if {[change::free]} commands::Scheme }
+bind HudLight <Key-Return> { if {[change::free]} commands::Scheme }
+
+proc hud::Light {w} {
+    set now [::lookout::mariner get scheme]
+    if {$now ni {day dusk night}} { set now day }
+    $w.value configure -text [string totitle $now] -image icon-$now
+    ztk::accessible $w.value -role button -name "Colors: $now"
 }
 
 proc hud::Numbers {} {
@@ -226,6 +281,8 @@ proc hud::Fit {f} {
     if {[eval $tight]} { Set $f.age -image "" }
     if {[eval $tight]} { set gap 4 }
     if {[eval $tight] && $id eq "course"} { Set $f.name -text Crs }
+    # Such as "Speed 59 min" on the smallest phones
+    foreach less {2 0} { if {[eval $tight]} { set gap $less } }
     if {[dict get [place info $f.age] -x] != $gap} { place configure $f.age -x $gap }
 }
 

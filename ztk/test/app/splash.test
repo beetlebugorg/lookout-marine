@@ -39,6 +39,28 @@ test splash.touch-1 {a touch ends it at once, and it does not come back} -body {
     list $gone [winfo exists .splash]
 } -result {0 0}
 
+test splash.free-1 {when the navy is gone the chart takes the first press, but where the beetle is, and all of the beetle is drawn} -body {
+    begin
+    set bad {}
+    set free 0
+    foreach u [lsearch -all -inline -regexp [lmap n [lrepeat 70 x] { incr ::step_ 20 }] .] {
+        splash::At 2000 $u
+        if {![winfo exists .splash]} break
+        # With all of the beetle above the window, nothing is left to take a press.
+        if {[winfo y .splash] < 0 && [winfo y .splash] + [lindex [.splash bbox all] 3] <= 0} { lappend bad "$u: an empty box" }
+        update idletasks
+        set clear [expr {![llength [.splash find withtag all]] || [.splash type [lindex [.splash find withtag all] 0]] ne "rectangle"}]
+        # A place low in the window, where the beetle never is
+        set below [winfo containing [expr {[winfo rootx .] + 100}] [expr {[winfo rooty .] + [winfo height .] * 3 / 4}]]
+        if {$clear != ($below ne ".splash")} { lappend bad "$u: $below" }
+        if {!$clear} continue
+        incr free
+        lassign [.splash bbox all] x y r b
+        if {$x < 0 || $y < 0 || $r > [winfo width .splash] || $b > [winfo height .splash]} { lappend bad "$u: $x $y $r $b leaves [winfo width .splash]x[winfo height .splash]" }
+    }
+    list [join $bad \n] [expr {$free > 5}] [winfo exists .splash]
+} -setup { set ::step_ 0 } -cleanup { splash::End } -result {{} 1 0}
+
 test splash.wait-1 {with no chart to wait for, the app is there after a moment} -setup {
     rename ::splash::Whole ::splash::Whole1
     proc ::splash::Whole {} { return 1 }

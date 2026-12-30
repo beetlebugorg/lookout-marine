@@ -49,7 +49,7 @@ pub const Step = struct {
 };
 
 /// The gap since the last tick, capped. A `last_ms` of zero is the first tick
-/// back, which advances nothing.
+/// of a movement, which advances nothing.
 pub fn delta(last_ms: i64, now_ms: i64) f64 {
     if (last_ms == 0 or now_ms <= last_ms) return 0;
     const dt = @as(f64, @floatFromInt(now_ms - last_ms)) / 1000.0;

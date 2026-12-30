@@ -1,4 +1,4 @@
-# The online charts: the page "Shown now", the page of one chart, the page to add
+# The online charts: the page "All charts", the page of one chart, the page to add
 # one, and the credit. The core is a stand-in: test/core/online.sh has the real
 # one, with the loader of the network.
 
@@ -7,8 +7,8 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 proc gallery {device args} {
     screen_on $device {*}$args
     foreach {name value} {wanted "" begun 0 link "" pictures {} place {}} { set ::online::$name $value }
-    drive::choose Menu Charts
-    drive::click "Shown now: [expr {[dict exists $::core::online active] ? "Harbor map" : "Lookout chart"}]" -role button
+    page::open Charts; drive::Settle
+    drive::click "Shown now: [expr {[dict exists $::core::online active] ? "Harbor map" : "Normal"}]" -role button
 }
 # The core with one chart that a person added, and it shows
 set ::harbor {online {active https://maps.example.org/style.json credit "© The mappers" links {https://maps.example.org/style.json "Harbor map"}}}
@@ -19,9 +19,9 @@ proc word {w} { expr {[winfo viewable $w] ? [drive::Why $w] : "hidden"} }
 
 test online.gallery-1 {each chart has a row and a picture, and the one that shows has the mark} -body {
     gallery phone pictures [list $::seamap [list ready "P6 2 1 255\nabcdef"]]
-    set out [lmap n {"Lookout chart" "Open Waters Seamap" "Open Waters Seascape"} { chosen $n }]
+    set out [lmap n {Normal Seamap Seascape} { chosen $n }]
     lappend out [lmap c [core::calls {online picture *}] { lindex $c 2 }]
-    set w [winfo parent [drive::find "Open Waters Seamap" -role button]]
+    set w [winfo parent [drive::find Seamap -role button]]
     lappend out [image width [$w.picture cget -image]]
 } -result {Chosen {} {} {{} https://tiles.openwaters.io/seamap/style.json https://tiles.openwaters.io/seascape/style.json https://tiles.openwaters.io/seascape/style.json} 1}
 
@@ -40,11 +40,11 @@ test online.gallery-2 {a picture that is not ready comes later, and the work end
 
 test online.select-1 {a press shows a chart, and the other press shows the one of Lookout} -body {
     gallery phone
-    drive::click "Open Waters Seamap" -role button
-    set out [list [chosen "Open Waters Seamap"] [chosen "Lookout chart"]]
-    drive::click "Lookout chart" -role button
-    lappend out [chosen "Lookout chart"]
-    drive::click "Open Waters Seamap" -role button
+    drive::click Seamap -role button
+    set out [list [chosen Seamap] [chosen Normal]]
+    drive::click Normal -role button
+    lappend out [chosen Normal]
+    drive::click Seamap -role button
     # The core has it already, so it is not added again.
     lappend out {*}[lmap c [concat [core::calls {online add *}] [core::calls {online select*}]] { lrange $c 1 end }]
 } -result [list Chosen {} Chosen [list add $::seamap] {select} [list select $::seamap]]
@@ -55,8 +55,8 @@ test online.select-2 {the settings that do nothing now say so} -body {
         foreach page {Display Depths Text} {
             screen_on computer {*}$more
             page::open Settings
-            drive::click $page
-            lappend out [drive::sees "An online chart shows now. It looks as its maker drew it, so this page does not change it."]
+            drive::click $page -in .page.side
+            lappend out [drive::sees "These settings do not change online charts."]
         }
     }
     set out
@@ -91,7 +91,7 @@ test online.add-3 {a file of this device} -body {
     gallery computer
     drive::click "Add an online chart" -role button
     drive::click "From a file"
-    list [core::calls {online add *}] [chosen "my chart.json"] [drive::sees "From a file of this device"]
+    list [core::calls {online add *}] [chosen "my chart.json"] [drive::sees "From a file"]
 } -result {{{online add {/maps/my chart.json}}} Chosen 1}
 
 test online.add-4 {a state from before the link is no answer to it} -body {
@@ -114,16 +114,16 @@ test online.add-4 {a state from before the link is no answer to it} -body {
 test online.manage-1 {read it again, and remove it} -body {
     gallery phone {*}$::harbor
     drive::click "Harbor map: more"
-    set out [list [drive::sees "Not for navigation. The chart looks as its maker drew it. Depths and marks can be missing, old, or wrong, and Lookout does not change them."]]
-    drive::click "Read it again"
+    set out [list [drive::sees "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."]]
+    drive::click "Reload"
     lappend out [core::calls {online refresh *}]
     drive::click Remove
-    lappend out [core::calls {online remove *}] [page::at] [chosen "Lookout chart"] [drive::sees "Harbor map"]
+    lappend out [core::calls {online remove *}] [page::at] [chosen Normal] [drive::sees "Harbor map"]
 } -result {1 {{online refresh https://maps.example.org/style.json}} {{online remove https://maps.example.org/style.json}} Shown Chosen 0}
 
 test online.manage-2 {a chart that everybody has cannot go, and a press shows it} -body {
     gallery phone
-    drive::click "Open Waters Seamap: more"
+    drive::click "Seamap: more"
     set out [drive::sees Remove]
     drive::click "Show this chart"
     lappend out [core::calls {online add *}] [drive::sees Remove] [drive::sees "Show this chart"]
@@ -131,15 +131,15 @@ test online.manage-2 {a chart that everybody has cannot go, and a press shows it
 
 test online.gallery-3 {each control has a name and room for a finger} -body {
     gallery phone {*}$::harbor
-    set out [list [drive::unnamed] [drive::small]]
+    set out [list [drive::unnamed] [small]]
     drive::click "Harbor map: more"
-    lappend out [drive::unnamed] [drive::small]
+    lappend out [drive::unnamed] [small]
     drive::click Back
     drive::click "Add an online chart" -role button
-    lappend out [drive::unnamed] [drive::small]
+    lappend out [drive::unnamed] [small]
 } -result {{} {} {} {} {} {}}
 
-test hud.credit-1 {the credit is on the chart while it shows, also with a page or a report open} -body {
+test hud.credit-1 {the credit is on the chart while it shows, also with a report open, and with a page that leaves some of the chart in sight} -body {
     set out {}
     foreach device {phone computer} {
         screen_on $device {*}$::harbor
@@ -147,8 +147,9 @@ test hud.credit-1 {the credit is on the chart while it shows, also with a page o
         lappend out [.credit cget -text] [word .credit]
         page::open Charts
         drive::Settle
-        lappend out [word .credit]
+        lappend out [expr {$device eq "phone" ? [winfo manager .credit] : [word .credit]}]
         page::close
+        drive::Settle
         pick::Show {{class LIGHTS name "Thomas Point" rows {}}} -76.4663 38.9702
         drive::Settle
         lappend out [word .credit]
@@ -177,15 +178,38 @@ test hud.credit-2 {parts that do not come are missing on the chart, so the app s
     core::tell Online
     lappend out [.credit cget -text]
 } -result {{Parts of this chart are missing: no answer from its service.
-© The mappers} {} {© The mappers} {Parts of this chart are missing. Lookout tries again.} {} {}}
+© The mappers} {} {© The mappers} {Parts of this chart are missing. Trying again…} {} {}}
 
 test setup.online-1 {the first screen leads to the online charts} -body {
     screen_on phone
     start::show
     drive::Settle
     drive::click "Choose an online chart"
-    list [winfo exists .start] [page::at] [chosen "Lookout chart"]
+    list [winfo exists .start] [page::at] [chosen Normal]
 } -result {0 Shown Chosen}
+
+# The tests have no folder, so no thread counts the room.
+test online.kept-1 {the page "Charts" shows the room of the online charts, and leads to a button that empties it} -body {
+    screen_on phone
+    set ::kept::room 0
+    page::open Charts
+    drive::Settle
+    set out [drive::sees "Online charts"]
+    kept::Room 42000000
+    drive::Settle
+    lappend out [drive::sees "42 MB kept on this device"]
+    drive::click "Online charts" -role button
+    lappend out [page::at] [drive::sees "At most 500 MB. The oldest parts go first."] [drive::sees "42 MB"]
+    set tell [info body ::kept::Tell]
+    proc ::kept::Tell {args} { set ::sent $args }
+    drive::click "Remove them"
+    proc ::kept::Tell {args} $tell
+    kept::Room 0
+    drive::Settle
+    lappend out $::sent [drive::sees Nothing] [drive::sees "Remove them"]
+    set ::kept::room ""
+    set out
+} -result {0 1 Kept 1 1 empty 1 0}
 
 test online.network-1 {a file is read only when the core says so, and nothing else than http goes out} -body {
     screen_on computer

@@ -209,7 +209,7 @@ proc guest::Words {right {id ""} {plugin ""}} {
 proc guest::Question {id} {
     variable all
     page::head "It wants to"
-    if {[dict get $all $id rights] eq ""} { page::say "It asks for nothing." }
+    if {[dict get $all $id rights] eq ""} { page::say "None needed." }
     foreach right [dict get $all $id rights] { page::state [Words $right $id] "" "" none }
     page::say "It cannot read your files, and it reaches no other app. You can switch each of these off later."
     page::buttons [list {Cancel page::back} [list Allow [list guest::Answer $id] main]]
@@ -461,6 +461,8 @@ proc guest::Mend {id} {
     if {$now - $at > 300000} { set n 0 }
     dict set tries $id [list [expr {$n + 1}] $now]
     if {$n < [llength $pauses]} { after [lindex $pauses $n] [list guest::Return $id]; return 1 }
+    # Its open panel says so already, and the message would cover that.
+    if {[page::at] eq "Panel" && [dict exists $::guest::running $id]} { return 0 }
     screen::note "[Name $id] stopped and does not start again. You can start it on the page \"Plugins\"." 1
     return 0
 }

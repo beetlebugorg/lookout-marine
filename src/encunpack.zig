@@ -4,6 +4,90 @@
 
 const std = @import("std");
 const noaa = @import("noaa.zig");
+const clock = @import("clock.zig");
+
+/// How well the chart at a `.000` reads, with the updates beside it. The engine that
+/// draws the chart answers.
+pub const Reads = enum { not, part, whole };
+pub const Reader = *const fn (path: [*:0]const u8) Reads;
+
+/// What a signed list says of the one chart in an archive.
+pub const Want = struct {
+    /// The names of S-57 have 8 letters.
+    room: [8]u8,
+    edition: Edition,
+    /// The hash of its archive on the signed list, and the key that signed the list.
+    hash: [32]u8 = @splat(0),
+    root: [32]u8 = @splat(0),
+
+    pub fn name(w: *const Want) []const u8 {
+        return &w.room;
+    }
+};
+pub const Edition = struct { edition: u32, update: u32 };
+/// The edition of the chart at a `.000` with the last update beside it, or null when the
+/// files are of another chart or of two editions. The engine that draws answers.
+pub const Editions = *const fn (path: [*:0]const u8) ?Edition;
+
+/// Where a chart came from: a small file beside it. It moves into place together with the
+/// chart, so a chart that came another way has none, and an old one goes with its chart.
+pub const Origin = struct {
+    /// The archive that the signed list named
+    hash: [32]u8,
+    root: [32]u8,
+    edition: Edition,
+    /// When this device compared the archive with the list, in seconds since 1970
+    at: i64,
+
+    const file = "checked.txt";
+    const most = 256;
+
+    fn write(alloc: std.mem.Allocator, stage: std.Io.Dir, cell: []const u8, w: *const Want, now_ms: i64) !void {
+        const path = try std.fmt.allocPrint(alloc, "{s}/" ++ file, .{cell});
+        defer alloc.free(path);
+        var buf: [most]u8 = undefined;
+        const text = try std.fmt.bufPrint(&buf, "1 {x} {x} {d} {d} {d}\n", .{ &w.hash, &w.root, w.edition.edition, w.edition.update, @divFloor(now_ms, 1000) });
+        try stage.writeFile(std.Io.Threaded.global_single_threaded.io(), .{ .sub_path = path, .data = text });
+    }
+
+    /// The one in the directory of a chart, or null with none or a broken one.
+    pub fn read(dir: []const u8) ?Origin {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        var d = std.Io.Dir.cwd().openDir(io, dir, .{}) catch return null;
+        defer d.close(io);
+        var buf: [most]u8 = undefined;
+        const text = d.readFile(io, file, &buf) catch return null;
+        if (text.len == most or !std.mem.endsWith(u8, text, "\n")) return null;
+        var it = std.mem.splitScalar(u8, text[0 .. text.len - 1], ' ');
+        if (!std.mem.eql(u8, it.first(), "1")) return null;
+        var o: Origin = undefined;
+        for ([_]*[32]u8{ &o.hash, &o.root }) |h| {
+            const hex = it.next() orelse return null;
+            if (hex.len != 64) return null;
+            _ = std.fmt.hexToBytes(h, hex) catch return null;
+        }
+        o.edition.edition = std.fmt.parseInt(u32, it.next() orelse return null, 10) catch return null;
+        o.edition.update = std.fmt.parseInt(u32, it.next() orelse return null, 10) catch return null;
+        o.at = std.fmt.parseInt(i64, it.next() orelse return null, 10) catch return null;
+        return if (it.next() == null) o else null;
+    }
+};
+
+/// A file of 16 MB can hold thousands of times that. A chart of NOAA has some megabytes.
+const most_unpacked = 512 << 20;
+const most_entries = 2000;
+
+/// The cells of one archive that did not replace those on the disk
+pub const Stayed = struct {
+    n: u32 = 0,
+    /// The first one of them
+    room: [16]u8 = undefined,
+    len: u8 = 0,
+
+    pub fn name(s: *const Stayed) []const u8 {
+        return s.room[0..s.len];
+    }
+};
 
 /// Unpack the exchange set in the zip at `zip_path` into `dest`.
 ///
@@ -20,7 +104,23 @@ const noaa = @import("noaa.zig");
 /// beside a base they do not apply to.
 ///
 /// An entry in the directory of a cell named in `skip` is left out.
-pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, skip: []const []const u8) !void {
+///
+/// A cell that came without an update that is on the disk leaves the disk as it
+/// is, and so does one that reads worse than the one on the disk.
+///
+/// With `want` the archive must hold that chart alone, whole and in that edition. Else
+/// nothing in `dest` changes, and the error is WrongChart.
+pub fn unpackWanted(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, want: *const Want, reader: Reader, editions: Editions) !Stayed {
+    return unpackAll(alloc, zip_path, dest, &.{}, reader, .{ .chart = want, .editions = editions });
+}
+
+pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, skip: []const []const u8, reader: ?Reader) !Stayed {
+    return unpackAll(alloc, zip_path, dest, skip, reader, null);
+}
+
+const Wanted = struct { chart: *const Want, editions: Editions };
+
+fn unpackAll(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, skip: []const []const u8, reader: ?Reader, wanted: ?Wanted) !Stayed {
     const io = std.Io.Threaded.global_single_threaded.io();
     const cwd = std.Io.Dir.cwd();
     var dir = try cwd.openDir(io, dest, .{});
@@ -49,7 +149,14 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
     // and an archive may hold one name twice.
     var iter = try std.zip.Iterator.init(&fr);
     var name_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var entries: usize = 0;
+    var unpacked: u64 = 0;
     while (try iter.next()) |entry| {
+        if (wanted != null) {
+            entries += 1;
+            unpacked +|= entry.uncompressed_size;
+            if (entries > most_entries or unpacked > most_unpacked) return error.WrongChart;
+        }
         if (skip.len != 0) {
             const path = try entryName(&fr, entry, &name_buf) orelse continue;
             if (inSkippedCell(path, skip)) continue;
@@ -59,14 +166,32 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
             else => return e,
         };
     }
-    try reachDisk(alloc, stage);
-
     var cells = try cellDirs(alloc, &fr, skip);
     defer {
         for (cells.items) |c| alloc.free(c);
         cells.deinit(alloc);
     }
+    if (wanted) |w| {
+        if (cells.items.len != 1 or !std.mem.eql(u8, std.fs.path.basename(cells.items[0]), w.chart.name())) return error.WrongChart;
+        const base = try std.fmt.allocPrintSentinel(alloc, "{s}/{s}/{s}.000", .{ own, cells.items[0], w.chart.name() }, 0);
+        defer alloc.free(base);
+        const has = w.editions(base.ptr) orelse return error.WrongChart;
+        if (!std.meta.eql(has, w.chart.edition)) return error.WrongChart;
+        if (reader) |ask| if (ask(base.ptr) != .whole) return error.WrongChart;
+        try Origin.write(alloc, stage, cells.items[0], w.chart, clock.wallMs());
+    }
+    try reachDisk(alloc, stage);
+    var stayed: Stayed = .{};
     for (cells.items) |c| {
+        if (try lacksUpdate(alloc, dir, stage, c) or try isWorse(alloc, reader, dest, own, c)) {
+            if (stayed.n == 0) {
+                const base = std.fs.path.basename(c);
+                stayed.len = @intCast(@min(base.len, stayed.room.len));
+                @memcpy(stayed.room[0..stayed.len], base[0..stayed.len]);
+            }
+            stayed.n += 1;
+            continue;
+        }
         if (std.fs.path.dirname(c)) |up| try dir.createDirPath(io, up);
         // The old edition leaves by a rename too, so the cell is gone for one
         // step and not for the length of a delete. clearLeftovers brings it
@@ -96,6 +221,70 @@ pub fn unpack(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, 
             error.FileNotFound => {},
             else => return e,
         };
+    }
+    return stayed;
+}
+
+/// True when `cell` of `new` is the same edition as the one in `old`, and lacks an
+/// update that is there. The base file never changes within an edition, and NOAA
+/// never takes an update back, so the archive is an old or a broken one.
+fn lacksUpdate(alloc: std.mem.Allocator, old: std.Io.Dir, new: std.Io.Dir, cell: []const u8) !bool {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var was = old.openDir(io, cell, .{ .iterate = true }) catch return false;
+    defer was.close(io);
+    var now = try new.openDir(io, cell, .{});
+    defer now.close(io);
+    const base = try std.fmt.allocPrint(alloc, "{s}.000", .{std.fs.path.basename(cell)});
+    defer alloc.free(base);
+    // An archive of updates alone has no base, and the chart would lose its own.
+    const same = sameFile(was, now, base) catch |e| switch (e) {
+        error.FileNotFound => if (was.access(io, base, .{})) |_| true else |_| false,
+        else => return e,
+    };
+    if (!same) return false;
+    var it = was.iterate();
+    while (try it.next(io)) |e| {
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        const path = std.fmt.bufPrint(&buf, "{s}/{s}", .{ std.fs.path.basename(cell), e.name }) catch continue;
+        if (cellDirOf(path) == null) continue;
+        now.access(io, e.name, .{}) catch return true;
+    }
+    return false;
+}
+
+/// True when `cell` reads worse in `new` than in `old`: a file is cut or empty, or an
+/// update of a new edition is missing.
+fn isWorse(alloc: std.mem.Allocator, reader: ?Reader, old: []const u8, new: []const u8, cell: []const u8) !bool {
+    const ask = reader orelse return false;
+    const base = try std.fmt.allocPrint(alloc, "{s}.000", .{std.fs.path.basename(cell)});
+    defer alloc.free(base);
+    const now = try std.fs.path.joinZ(alloc, &.{ new, cell, base });
+    defer alloc.free(now);
+    const reads = ask(now.ptr);
+    if (reads == .whole) return false;
+    const was = try std.fs.path.joinZ(alloc, &.{ old, cell, base });
+    defer alloc.free(was);
+    return @backingInt(reads) < @backingInt(ask(was.ptr));
+}
+
+fn sameFile(a: std.Io.Dir, b: std.Io.Dir, name: []const u8) !bool {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var fa = try a.openFile(io, name, .{});
+    defer fa.close(io);
+    var fb = try b.openFile(io, name, .{});
+    defer fb.close(io);
+    if ((try fa.stat(io)).size != (try fb.stat(io)).size) return false;
+    var room_a: [16 * 1024]u8 = undefined;
+    var room_b: [16 * 1024]u8 = undefined;
+    var ra = fa.reader(io, &room_a);
+    var rb = fb.reader(io, &room_b);
+    while (true) {
+        var ba: [4096]u8 = undefined;
+        var bb: [4096]u8 = undefined;
+        const n = try ra.interface.readSliceShort(&ba);
+        if (n != try rb.interface.readSliceShort(&bb)) return false;
+        if (n == 0) return true;
+        if (!std.mem.eql(u8, ba[0..n], bb[0..n])) return false;
     }
 }
 
@@ -371,7 +560,7 @@ test "a reissued cell replaces the edition already unpacked" {
     });
     defer alloc.free(first);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest ++ "/a.zip", .data = first });
-    try unpack(alloc, dest ++ "/a.zip", dest, &.{});
+    _ = try unpack(alloc, dest ++ "/a.zip", dest, &.{}, null);
 
     // The reissue has a new base and no update files.
     const second = try testZip(alloc, &.{
@@ -380,7 +569,7 @@ test "a reissued cell replaces the edition already unpacked" {
     });
     defer alloc.free(second);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest ++ "/b.zip", .data = second });
-    try unpack(alloc, dest ++ "/b.zip", dest, &.{});
+    _ = try unpack(alloc, dest ++ "/b.zip", dest, &.{}, null);
 
     const base = try std.Io.Dir.cwd().readFileAlloc(io, dest ++ "/ENC_ROOT/US5MD1MC/US5MD1MC.000", alloc, .limited(1 << 20));
     defer alloc.free(base);
@@ -389,6 +578,96 @@ test "a reissued cell replaces the edition already unpacked" {
     try testing.expect(!exists(dest ++ "/ENC_ROOT/US5MD1MC/US5MD1MC.001"));
     // A cell missing from the reissue is untouched.
     try testing.expect(exists(dest ++ "/ENC_ROOT/US5MD1MD/US5MD1MD.000"));
+}
+
+test "a cell that comes without an update leaves the one on the disk" {
+    const alloc = testing.allocator;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const dest = "/tmp/lookout-noaa-lacks";
+    std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    try makeDir(dest);
+    const base = "ENC_ROOT/US5MD1MC/US5MD1MC.";
+    const other: TestEntry = .{ .name = "ENC_ROOT/US5MD1MD/US5MD1MD.000", .data = "neighbour" };
+    const one: TestEntry = .{ .name = base ++ "000", .data = "edition 27" };
+    const up1: TestEntry = .{ .name = base ++ "001", .data = "update 1" };
+    const up2: TestEntry = .{ .name = base ++ "002", .data = "update 2" };
+    const up3: TestEntry = .{ .name = base ++ "003", .data = "update 3" };
+    const next: TestEntry = .{ .name = base ++ "000", .data = "edition 28" };
+    // What comes, how many of its cells lack an update, and the updates after it.
+    const steps = [_]struct { []const TestEntry, u32, *const [3]u8 }{
+        .{ &.{ one, up2 }, 0, "-2-" }, // the first one: a chart with a gap is better than none
+        .{ &.{ one, up1, up2 }, 0, "12-" },
+        .{ &.{ one, up2, other }, 1, "12-" }, // a gap
+        .{ &.{ one, up1 }, 1, "12-" }, // an older one
+        .{ &.{ up1, up2 }, 1, "12-" }, // no base
+        .{ &.{ one, up1, up2, up3 }, 0, "123" },
+        .{ &.{next}, 0, "---" },
+    };
+    for (steps) |s| {
+        const zip = try testZip(alloc, s[0]);
+        defer alloc.free(zip);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest ++ "/a.zip", .data = zip });
+        try testing.expectEqual(s[1], (try unpack(alloc, dest ++ "/a.zip", dest, &.{}, null)).n);
+        var have = "---".*;
+        for (&have, [_][]const u8{ "001", "002", "003" }, "123") |*h, ext, n| {
+            const path = try std.mem.concat(alloc, u8, &.{ dest, "/", base, ext });
+            defer alloc.free(path);
+            if (exists(path)) h.* = n;
+        }
+        try testing.expectEqualStrings(s[2], &have);
+        try testing.expect(exists(dest ++ "/" ++ base ++ "000"));
+    }
+    // The neighbour in the archive with the gap came in.
+    try testing.expect(exists(dest ++ "/ENC_ROOT/US5MD1MD/US5MD1MD.000"));
+}
+
+/// A stand-in for the engine: a base with BAD in it does not open, and an update with it
+/// is left out.
+fn withoutBad(path: [*:0]const u8) Reads {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const base = std.mem.span(path);
+    std.Io.Dir.cwd().access(io, base, .{}) catch return .not;
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    for ([_][]const u8{ "000", "001" }, [_]Reads{ .not, .part }) |ext, bad| {
+        const file = std.fmt.bufPrint(&buf, "{s}{s}", .{ base[0 .. base.len - 3], ext }) catch return .not;
+        const text = std.Io.Dir.cwd().readFileAlloc(io, file, testing.allocator, .limited(1 << 20)) catch continue;
+        defer testing.allocator.free(text);
+        if (std.mem.indexOf(u8, text, "BAD") != null) return bad;
+    }
+    return .whole;
+}
+
+test "a cell that reads worse than the one on the disk never replaces it" {
+    const alloc = testing.allocator;
+    const io = std.Io.Threaded.global_single_threaded.io();
+    const dest = "/tmp/lookout-noaa-worse";
+    std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    defer std.Io.Dir.cwd().deleteTree(io, dest) catch {};
+    try makeDir(dest);
+    const base = "ENC_ROOT/US5MD1MC/US5MD1MC.";
+    // The base, the update, how many stay behind, and the base after it.
+    for ([_]struct { []const u8, []const u8, u32, []const u8 }{
+        .{ "BAD first", "one", 0, "BAD first" }, // a bad chart is all there is
+        .{ "BAD again", "one", 0, "BAD again" },
+        .{ "edition 26", "BAD", 0, "edition 26" }, // it opens, so it is better
+        .{ "BAD cut", "one", 1, "edition 26" },
+        .{ "edition 27", "one", 0, "edition 27" },
+        .{ "edition 27", "BAD", 1, "edition 27" },
+        .{ "BAD cut", "one", 1, "edition 27" },
+        .{ "edition 28", "BAD", 1, "edition 27" },
+        .{ "edition 28", "one", 0, "edition 28" },
+    }) |s| {
+        const zip = try testZip(alloc, &.{ .{ .name = base ++ "000", .data = s[0] }, .{ .name = base ++ "001", .data = s[1] } });
+        defer alloc.free(zip);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest ++ "/a.zip", .data = zip });
+        const stayed = try unpack(alloc, dest ++ "/a.zip", dest, &.{}, withoutBad);
+        try testing.expectEqual(s[2], stayed.n);
+        try testing.expectEqualStrings(if (s[2] > 0) "US5MD1MC" else "", stayed.name());
+        const there = try std.Io.Dir.cwd().readFileAlloc(io, dest ++ "/" ++ base ++ "000", alloc, .limited(1 << 20));
+        defer alloc.free(there);
+        try testing.expectEqualStrings(s[3], there);
+    }
 }
 
 test "an archive that breaks off leaves the edition on the disk whole" {
@@ -409,7 +688,7 @@ test "an archive that breaks off leaves the edition on the disk whole" {
     });
     defer alloc.free(first);
     try cwd.writeFile(io, .{ .sub_path = path, .data = first });
-    try unpack(alloc, path, dest, &.{});
+    _ = try unpack(alloc, path, dest, &.{}, null);
 
     // The second file of the reissue has a local header that is no header.
     const second = try testZip(alloc, &.{
@@ -419,7 +698,7 @@ test "an archive that breaks off leaves the edition on the disk whole" {
     defer alloc.free(second);
     second[std.mem.indexOfPos(u8, second, 4, "PK\x03\x04").?] = 'x';
     try cwd.writeFile(io, .{ .sub_path = path, .data = second });
-    if (unpack(alloc, path, dest, &.{})) |_| return error.TestUnexpectedResult else |_| {}
+    if (unpack(alloc, path, dest, &.{}, null)) |_| return error.TestUnexpectedResult else |_| {}
 
     var buf: [32]u8 = undefined;
     try testing.expectEqualStrings("edition 27", try tmp.dir.readFile(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.000", &buf));
@@ -475,4 +754,30 @@ test "a cell that ended between its two editions gets the old one back" {
     try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.001", .{}));
     try testing.expectEqualStrings("old", try tmp.dir.readFile(io, "NOAA/ENC_ROOT/US5MD1BC/US5MD1BC.000", &buf));
     try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA.new", .{}));
+}
+
+test "a broken note of where a chart came from counts as none" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var room: [128]u8 = undefined;
+    const dir = try std.fmt.bufPrint(&room, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const h = comptime std.fmt.bytesToHex(@as([32]u8, @splat(0xab)), .lower);
+    const good = "1 " ++ h ++ " " ++ h ++ " 8 1 1767000000\n";
+    try std.testing.expect(Origin.read(dir) == null);
+    try tmp.dir.writeFile(io, .{ .sub_path = Origin.file, .data = good });
+    try std.testing.expectEqual(Origin{ .hash = @splat(0xab), .root = @splat(0xab), .edition = .{ .edition = 8, .update = 1 }, .at = 1767000000 }, Origin.read(dir).?);
+    for ([_][]const u8{
+        "",
+        "2" ++ good[1..],
+        good[0 .. good.len - 1],
+        good[0 .. good.len - 1] ++ " 5\n",
+        "1 " ++ h ++ " " ++ h ++ " 8 1\n",
+        "1 " ++ h ++ " " ++ h[2..] ++ " 8 1 1767000000\n",
+        "1 " ++ h ++ " " ++ h ++ " 8 -1 1767000000\n",
+        good ++ @as([300]u8, @splat('x')) ++ "\n",
+    }) |bad| {
+        try tmp.dir.writeFile(io, .{ .sub_path = Origin.file, .data = bad });
+        try std.testing.expect(Origin.read(dir) == null);
+    }
 }

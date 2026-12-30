@@ -160,6 +160,8 @@ pub const storage_max_keys = storage.storage_max_keys;
 pub const storage_max_total = storage.storage_max_total;
 
 pub const local_token = natives.local_token;
+pub const ais_reports = natives.ais_reports;
+pub const ais_silent_ms = natives.ais_silent_ms;
 pub const isLocalHost = natives.isLocalHost;
 
 // The parts the Broker itself works in, which stay inside the plugin layer.

@@ -85,6 +85,7 @@ pub fn value(path: []const u8) f64 {
 }
 
 /// LAT LON of one source, never a mix of two.
+/// An old one comes too, so look at `age` or `health-of` first.
 pub fn position(out: []f64) []f64 {
     return out[0..@min(out.len, @as(usize, @intCast(imp.position(out.ptr, out.len))))];
 }

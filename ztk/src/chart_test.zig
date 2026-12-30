@@ -55,7 +55,10 @@ const Service = struct {
         .region_state = regionState,
         .apply = apply,
         .gives_back = givesBack,
+        .origin_of = originOf,
         .outdated = outdated,
+        .update_size = updateSize,
+        .names = names,
         .withdrawn = withdrawn,
         .update = update,
         .@"resume" = goOn,
@@ -137,6 +140,11 @@ const Service = struct {
         defer x.order_mu.unlock(testing.io);
         return std.mem.eql(u8, want, x.order[0..x.order_len]);
     }
+    fn ended(x: *@This(), want: []const u8) bool {
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
+        return std.mem.endsWith(u8, x.order[0..x.order_len], want);
+    }
     fn apply(n: *c.Noaa, ids: [*:0]const u8, folder: [*:0]const u8, again: c_int) callconv(.c) u32 {
         did(n, "apply {s} {s} {d}", .{ ids, folder, again });
         of(n).state.outcome = .running;
@@ -144,6 +152,32 @@ const Service = struct {
     }
     fn givesBack(_: *c.Noaa, _: [*:0]const u8, out: ?[*]c.Text, _: usize) callconv(.c) usize {
         out.?[0] = "d17";
+        return 1;
+    }
+    /// One chart of the signed list, one that the app loaded without it, one of a person,
+    /// and nothing at each other path.
+    fn originOf(_: *c.Noaa, path: [*:0]const u8, out: *c.NoaaOrigin) callconv(.c) c_int {
+        const p = std.mem.span(path);
+        const kind = std.mem.findScalar(u8, "lap", p[p.len - 1]) orelse return 0;
+        out.* = .{ .edition = 28, .update = 4, .managed = @intFromBool(kind < 2) };
+        @memcpy(out.name[0..8], "US5MD1MC");
+        if (kind == 0) out.* = .{ .name = out.name, .edition = 28, .update = 4, .managed = 1, .checked = 1, .checked_at = 1767000000, .hash = @splat(0xab), .newer = 3, .scale = 12000, .loaded_at = 1767000000 };
+        if (kind == 0) {
+            @memcpy(out.title[0..16], "Annapolis Harbor");
+            @memcpy(out.issued[0..8], "20251114");
+        }
+        return 1;
+    }
+    fn updateSize(_: *c.Noaa) callconv(.c) u64 {
+        return 2_000_000;
+    }
+    fn names(_: *c.Noaa, of_what: c.NoaaNames, region: [*:0]const u8, out: ?[*]c.NoaaName, cap: usize) callconv(.c) usize {
+        const name = switch (of_what) {
+            .behind => "US5MD1MC",
+            .absent => if (std.mem.eql(u8, std.mem.span(region), "d5")) "US5MD1ND" else return 0,
+            .unloaded, .cancelled => return 0,
+        };
+        if (cap > 0) @memcpy(out.?[0].text[0..name.len], name);
         return 1;
     }
     fn outdated(_: *c.Noaa) callconv(.c) u32 {
@@ -201,6 +235,7 @@ const Sets = struct {
     files: [1]*const c.File = undefined,
     baking: bool = false,
     cancelled: bool = false,
+    from_files: bool = false,
     looks: u32 = 0,
     freed: u32 = 0,
     noted: u32 = 0,
@@ -209,6 +244,10 @@ const Sets = struct {
     orders: [4][160:0]u8 = @splat(@splat(0)),
     order_ptrs: [4]c.Text = @splat(null),
     order_count: usize = 0,
+    /// The library that has these sets, and true when it named the folder as read with no
+    /// charts beside it
+    beside: ?*const @import("library.zig").Library = null,
+    early: bool = false,
 
     fn of(p: anytype) *Sets {
         return @ptrCast(@alignCast(@constCast(p)));
@@ -226,7 +265,9 @@ const Sets = struct {
         .rescan = rescan,
         .remove = remove,
         .set_on = turn,
+        .set_from_files = fromFiles,
         .compose = compose,
+        .compose_boxes = composeBoxes,
         .bake_start = start,
         .bake_cancel = cancel,
         .bake_poll = poll,
@@ -281,6 +322,7 @@ const Sets = struct {
         x.reads += 1;
         if (x.reads % 2 == 1) return 0;
         x.set.scanned = 1;
+        if (x.beside != null) x.set.charts = 1;
         return 1;
     }
     fn all(s: *c.Sets, n: *usize) callconv(.c) c.List(c.Set) {
@@ -336,12 +378,25 @@ const Sets = struct {
         of(s).set.on = on;
         return 1;
     }
+    fn fromFiles(s: *c.Sets, on: c_int) callconv(.c) void {
+        of(s).from_files = on != 0;
+    }
     fn compose(s: *c.Sets, n: *usize) callconv(.c) ?[*]const c.Text {
         const one = struct {
             const list = [_]c.Text{"/p/US5.pmtiles"};
         };
-        n.* = of(s).set.charts;
+        const x = of(s);
+        // The list of the sets that the app has now
+        if (x.beside) |l| for (l.sets_list.list) |set| for (set.dict) |f| {
+            if (std.mem.eql(u8, f[0], "read") and f[1].int == 1 and l.paths_list.list.len == 0) x.early = true;
+        };
+        n.* = x.set.charts;
         return &one.list;
+    }
+    fn composeBoxes(s: *c.Sets, n: *usize) callconv(.c) ?[*]const [4]f64 {
+        const one = [_][4]f64{.{ -76.5, 38.9, -76.4, 39.0 }};
+        n.* = of(s).set.charts;
+        return &one;
     }
     var working: ?*Sets = null;
     fn start(_: [*:0]const u8, _: [*]const [*:0]const u8, outs: [*]const [*:0]const u8, cells: usize, sheets: usize, lifts: usize, archive: c_int) callconv(.c) ?*c.Bake {
@@ -389,6 +444,7 @@ const Core = struct {
     view: c.View = .{},
     follow: c_int = 0,
     courseup: c_int = 0,
+    foot: f32 = -1,
     dirty: bool = true,
     density: f32 = 1,
     /// What the chart says is not ready
@@ -397,6 +453,9 @@ const Core = struct {
     betters: usize = 0,
     wait: c.Area = undefined,
     withdrawn: bool = false,
+    refuses: bool = false,
+    waiting: u32 = 0,
+    later: usize = 0,
     /// The colors of the picture, or -1 for those of the settings
     shown: c_int = -1,
     w: u32 = 0,
@@ -406,6 +465,7 @@ const Core = struct {
     closed: u32 = 0,
     zoom_at: [2]f32 = .{ 0, 0 },
     eased: bool = false,
+    on_symbol: bool = false,
     glided: c.View = .{},
     glide: f64 = 0,
     paths: usize = 0,
@@ -428,6 +488,7 @@ const Core = struct {
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
     bar: [200:0]u8 = @splat(0),
+    favorites: [4000:0]u8 = @splat(0),
     kept: bool = false,
     /// The place of the vessel of the alert, when it is not beside the view
     vessel: ?[2]f64 = null,
@@ -488,15 +549,18 @@ const Core = struct {
         .fit_all = fitAll,
         .scale_denominator = scale,
         .overscale = one,
+        .finer_zoom = finerZoom,
         .withdrawn = isWithdrawn,
         .scheme_shown = schemeShown,
         .atlas_cache_ready = symbolsReady,
+        .online_cache_dir = onlineFolder,
         .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
         .pan_logical = pan,
         .fling_start = fling,
         .zoom_at_logical = zoomAt,
         .zoom_about_logical = zoomAbout,
+        .zoom_on_symbol = zoomOn,
         .rotate_drag_logical = rotate,
         .reset_rotation = northup,
         .screen_to_geo = toGeo,
@@ -506,6 +570,7 @@ const Core = struct {
         .geo_to_screen = toScreen,
         .follow_set = followSet,
         .follow_active = followActive,
+        .follow_foot = followFoot,
         .course_up_set = courseupSet,
         .course_up_active = courseupActive,
         .own_ship = ownShip,
@@ -529,7 +594,15 @@ const Core = struct {
         .set_wake = setWake,
         .charts_count = count,
         .charts_add = addCharts,
+        .charts_add_behind = addBehind,
         .chart_outdated = isOutdated,
+        .charts_refused = refusals,
+        .charts_sooner = sooner,
+        .charts_coming = coming,
+        .charts_waiting = stillOpen,
+        .chart_refused = refusal,
+        .chart_lacking = lacks,
+        .chart_faults = faults,
         .boat_value = boatValue,
         .picks_at_spot = picksAt,
         .picks_free = picksFree,
@@ -611,6 +684,7 @@ const Core = struct {
     }
     fn storeText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8) callconv(.c) c.Text {
         if (std.mem.eql(u8, std.mem.span(key), "bar")) return &of(@ptrCast(s)).bar;
+        if (std.mem.eql(u8, std.mem.span(key), "favorites")) return &of(@ptrCast(s)).favorites;
         if (std.mem.eql(u8, std.mem.span(key), "by")) return if (of(@ptrCast(s)).by_hand) "hand" else "boat";
         if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
@@ -619,6 +693,10 @@ const Core = struct {
         const t = std.mem.span(text);
         if (std.mem.eql(u8, std.mem.span(key), "bar")) {
             @memcpy(of(@ptrCast(s)).bar[0 .. t.len + 1], t[0 .. t.len + 1]);
+            return;
+        }
+        if (std.mem.eql(u8, std.mem.span(key), "favorites")) {
+            @memcpy(of(@ptrCast(s)).favorites[0 .. t.len + 1], t[0 .. t.len + 1]);
             return;
         }
         if (std.mem.eql(u8, std.mem.span(key), "by")) {
@@ -912,6 +990,23 @@ const Core = struct {
         return of(h).charts;
     }
     /// The second chart is an old one.
+    fn refusals(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).refuses);
+    }
+    fn stillOpen(h: *c.Handle) callconv(.c) u32 {
+        return of(h).waiting;
+    }
+    fn refusal(h: *c.Handle, i: u32, reason: *[*:0]const u8) callconv(.c) ?[*:0]const u8 {
+        if (!of(h).refuses or i > 0) return null;
+        reason.* = "it is no chart";
+        return "/c/b.000";
+    }
+    fn lacks(h: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
+        return if (of(h).refuses and i == 0) "/c/a.000" else null;
+    }
+    fn faults(h: *c.Handle) callconv(.c) u32 {
+        return @intFromBool(of(h).refuses);
+    }
     fn isOutdated(_: *c.Handle, i: u32) callconv(.c) ?[*:0]const u8 {
         return if (i == 1) "/c/b.pmtiles" else null;
     }
@@ -960,12 +1055,21 @@ const Core = struct {
     fn symbolsReady() callconv(.c) c_int {
         return symbols;
     }
+    fn onlineFolder(out: [*]u8, cap: usize) callconv(.c) usize {
+        const dir = "/cache/lookout/online";
+        if (cap <= dir.len) return 0;
+        @memcpy(out[0..dir.len], dir);
+        return dir.len;
+    }
     fn isWithdrawn(h: *c.Handle) callconv(.c) c_int {
         return @intFromBool(of(h).withdrawn);
     }
     fn schemeShown(h: *c.Handle) callconv(.c) c_int {
         const now = @atomicLoad(c_int, &of(h).shown, .acquire);
         return if (now < 0) @intCast(of(h).mariner.scheme) else now;
+    }
+    fn finerZoom(_: *c.Handle) callconv(.c) f64 {
+        return 0;
     }
     fn one(_: *c.Handle) callconv(.c) f64 {
         return 1;
@@ -984,6 +1088,11 @@ const Core = struct {
     fn zoomAt(h: *c.Handle, n: f64, x: f32, y: f32) callconv(.c) void {
         zoomAbout(h, n, x, y);
         of(h).eased = true;
+    }
+    fn zoomOn(h: *c.Handle, n: f64, x: f32, y: f32, eases: c_int) callconv(.c) void {
+        zoomAbout(h, n, x, y);
+        of(h).eased = eases != 0;
+        of(h).on_symbol = true;
     }
     fn zoomAbout(h: *c.Handle, n: f64, x: f32, y: f32) callconv(.c) void {
         of(h).view.zoom += n;
@@ -1030,6 +1139,11 @@ const Core = struct {
     }
     fn followActive(h: *c.Handle) callconv(.c) c_int {
         return of(h).follow;
+    }
+    /// With a boat to follow, the view moves by the points.
+    fn followFoot(h: *c.Handle, points: f32) callconv(.c) void {
+        of(h).foot = points;
+        if (of(h).follow != 0) of(h).view.lat += points;
     }
     fn courseupSet(h: *c.Handle, on: c_int) callconv(.c) void {
         of(h).courseup = on;
@@ -1128,6 +1242,19 @@ const Core = struct {
     fn writeMariner(s: *c.Store, m: *const c.Mariner) callconv(.c) void {
         of(@ptrCast(s)).stored = m.*;
     }
+    fn addBehind(h: *c.Handle, _: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        of(h).later += n;
+        return 0;
+    }
+    fn sooner(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        for (paths[0..n]) |p| {
+            if (std.mem.eql(u8, std.mem.span(p), "/c/away.000")) of(h).later += 100;
+        }
+        return 0;
+    }
+    fn coming(h: *c.Handle) callconv(.c) c_int {
+        return @intFromBool(of(h).later > 100);
+    }
     fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
         const x = of(h);
         x.adds += 1;
@@ -1217,6 +1344,7 @@ const Rig = struct {
                 .api = &Sets.api,
                 .sets_list = .{ .gpa = gpa, .io = testing.io },
                 .paths_list = .{ .gpa = gpa, .io = testing.io },
+                .boxes_list = .{ .gpa = gpa, .io = testing.io },
                 .progress = .{ .gpa = gpa, .io = testing.io },
             },
             .noaa = .{ .api = &Service.api, .folder = "/d/NOAA", .state = .{ .gpa = gpa, .io = testing.io } },
@@ -1316,6 +1444,11 @@ test "the state is the one after the last frame, and an action changes it later"
     try r.until("lindex [lookout::chart view] 2", "10.0");
     try testing.expectEqual([2]f32{ 10, 20 }, r.core.zoom_at);
     try testing.expect(!r.core.eased);
+    try testing.expect(!r.core.on_symbol);
+    try r.expect("lookout::chart zoom 1 -at {30 40} -symbol 1", "");
+    try r.until("lindex [lookout::chart view] 2", "11.0");
+    try testing.expect(r.core.on_symbol and r.core.eased);
+    try testing.expectEqual([2]f32{ 30, 40 }, r.core.zoom_at);
     try r.expect("lookout::chart rotate 0 0 1 1; lookout::chart courseup on", "");
     try r.until("list [lindex [lookout::chart view] 3] [lookout::chart courseup]", "90.0 on");
     try r.expect("lookout::chart northup; lookout::chart fit", "");
@@ -1358,6 +1491,23 @@ test "a move glides from the view of before, and with no time for it each move i
     try testing.expect(!r.core.eased);
 }
 
+test "a covered foot moves only a chart that follows, in a glide, and a new chart keeps it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try testing.expectEqual(0, r.core.foot);
+    _ = try r.it.eval("lookout::chart glide 0.4; lookout::chart go 1 2 -zoom 7 -ease 0; lookout::chart foot 120");
+    try r.until("lookout::chart view", "1.0 2.0 7.0 0.0");
+    try testing.expectEqual(120, r.core.foot);
+    try testing.expectEqual(0, r.core.glide);
+    _ = try r.it.eval("lookout::chart follow 1; lookout::chart foot 80");
+    try r.until("lindex [lookout::chart view] 1", "82.0");
+    try testing.expectEqual(80, r.core.foot);
+    try testing.expectEqual(0.4, r.core.glide);
+    try testing.expectEqual(2, r.core.glided.lat);
+    try r.expect("catch {lookout::chart foot -1} e; set e", "expected a number of points from 0 up but got \"-1\"");
+}
+
 test "a long way goes to the widget, with the place of the old view in the new one" {
     var r: Rig = undefined;
     try rig(&r);
@@ -1394,6 +1544,22 @@ test "a long way goes to the widget, with the place of the old view in the new o
     try testing.expectEqual(0, Got.last.?.seconds);
 }
 
+test "the chart is away from the order to go until the thread has done it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.expect("lookout::chart trip", "0");
+    r.core.hold.store(true, .release);
+    _ = try r.it.eval("lookout::chart pan 1 0");
+    while (!r.core.drawing.load(.acquire)) std.Thread.yield() catch {};
+    // The frame stands, so the thread cannot take the order.
+    _ = try r.it.eval("lookout::chart go 12 2 -zoom 12");
+    try r.expect("lookout::chart trip", "away");
+    r.core.hold.store(false, .release);
+    try r.until("lookout::chart view", "12.0 2.0 12.0 0.0");
+    try r.until("lookout::chart trip", "0");
+}
+
 test "a slow frame does not hold the main thread, and the moves that wait become one" {
     var r: Rig = undefined;
     try rig(&r);
@@ -1423,6 +1589,48 @@ test "a chart at rest draws no frame" {
     r.core.view.lon = 5;
     r.core.wake.?(r.core.user);
     try r.until("lindex [lookout::chart view] 0", "5.0");
+}
+
+test "the charts far from the view open behind those near it" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    _ = try r.it.eval("lookout::chart open {/c/near.000} -behind {/c/far.000 /c/away.000}");
+    try laterIs(&r, 2);
+    // The next list has the same charts and one more.
+    _ = try r.it.eval("lookout::chart open {/c/near.000 /c/far.000 /c/away.000} -behind /c/new.000");
+    try laterIs(&r, 3);
+    _ = try r.it.eval("lookout::chart sooner {/c/far.000 /c/away.000}");
+    try laterIs(&r, 103);
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart coming -command told");
+    try r.until("set told", "ok 1");
+}
+
+/// The chart before this one was open too, so the state says nothing about the new one.
+fn laterIs(r: *Rig, n: usize) !void {
+    for (0..2000) |_| {
+        if (r.core.later == n) return;
+        testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+    }
+    try testing.expectEqual(n, r.core.later);
+}
+
+test "the app hears which file did not open, and why" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    try r.until("lookout::chart refused", "0");
+    try r.until("lookout::chart waiting", "0");
+    r.core.waiting = 7;
+    r.core.refuses = true;
+    _ = try r.it.eval("lookout::chart northup");
+    try r.until("lookout::chart refused", "1");
+    try r.until("lookout::chart waiting", "7");
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart refused -command told");
+    try r.until("set told", "ok {/c/b.000 {it is no chart}}");
+    try r.until("lookout::chart faults", "1");
+    _ = try r.it.eval("lookout::chart lacking -command told");
+    try r.until("set told", "ok /c/a.000");
 }
 
 test "the app hears that the producer withdrew the chart" {
@@ -1656,7 +1864,7 @@ test "a wrong word is an error at once, with a code" {
         .{ "pan 1 1e999", "NUMBER", "expected a number but got \"1e999\"" },
         .{ "follow maybe", "BOOL", "expected a boolean but got \"maybe\"" },
         .{ "zoom 1 -at 3", "POINT", "expected a point \"x y\" but got \"3\"" },
-        .{ "zoom 1 -to 3", "OPTION", "unknown option \"-to\": must be -at or -ease" },
+        .{ "zoom 1 -to 3", "OPTION", "unknown option \"-to\": must be -at, -ease, or -symbol" },
         .{ "zoom 1 -at", "ARGS", "value for \"-at\" missing" },
         .{ "go 39 -176", "PLACE", "expected a longitude and a latitude but got \"39 -176\"" },
         .{ "go 1 1 -zoom 1 -scale 1", "OPTION", "-zoom and -scale do not go together" },
@@ -1903,7 +2111,8 @@ test "a chart is made of a file, with progress" {
     try r.expect("dict get [lookout::library progress] path", "/a/US5.000");
     try r.until("lookout::library progress", "state done path /a/US5.000 done 1 total 1 chart {} reason {}");
     try r.expect("lookout::library charts", "/p/US5.pmtiles");
-    try r.expect("lookout::library list", "{path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 incomplete {} noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}}");
+    try r.expect("dict remove [lindex [lookout::library list] 0] made", "path /a/US5.000 name NOAA on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 unknown 0 incomplete {} noaa 0 size 0 bands {Other 0 Other 0 Other 0 Other 0 Harbor 1 Other 0}");
+    try r.expect("string match */set [string map {\\\\ /} [dict get [lindex [lookout::library list] 0] made]]", "1");
     try r.until("expr {\"LookoutLibrary\" in $events}", "1");
     try testing.expect(std.mem.endsWith(u8, std.mem.span(@as([*:0]const u8, &sets.out)), std.fs.path.sep_str ++ "set/US5/US5.pmtiles"));
     try tmp.dir.access(testing.io, "set/US5", .{});
@@ -1955,6 +2164,18 @@ test "the pictures of the library come under the chart, and the choice of the pe
     try r.until("names", "{Bing 0 0 0} {Esri 0 0 0}");
     try testing.expectEqual(0, r.core.hidden_count);
     try r.expect("catch {lookout::raster select 2} e; set e", "no picture \"2\"");
+}
+
+test "a folder that is read has its charts on the list" {
+    var sets: Sets = .{};
+    var r: Rig = undefined;
+    r.library = .{ .root = "/none", .store = @ptrCast(&sets) };
+    try r.start();
+    defer r.deinit();
+    sets.beside = &r.ch.library;
+    _ = try r.it.eval("lookout::library add /a/empty");
+    try r.until("lmap s [lookout::library list] {dict get $s read}", "1");
+    try testing.expect(!sets.early);
 }
 
 test "a file with no chart leaves the list, and a stop ends the work" {
@@ -2104,6 +2325,14 @@ test "the chart says where one of the library is not ready" {
     try testing.expectEqual(c.Area{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, r.core.wait);
     _ = try r.it.eval("lookout::library switch /a/US5.000 0");
     try r.waits(0);
+    _ = try r.it.eval("lookout::library switch /a/US5.000 1");
+    try r.waits(1);
+    _ = try r.it.eval("lookout::library from-files 1");
+    try r.expect("catch {lookout::library from-files}; lrange $::errorCode 0 2", "LOOKOUT library ARGS");
+    // The next order comes after it.
+    _ = try r.it.eval("lookout::library switch /a/US5.000 0");
+    try r.waits(0);
+    try testing.expect(sets.from_files);
     _ = try r.it.eval("lookout::library switch /a/US5.000 1");
     try r.waits(1);
     // A new chart knows it from its start.
@@ -2338,6 +2567,23 @@ test "the numbers of the bar stay as a person chose them, and an empty text give
     try r.expect("lookout::setup bar", "wind");
 }
 
+test "the charts with a star stay for the next start, also with long links" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup favorites", "");
+    try r.expect("set l [list own [list online https://a.example/[string repeat x 1000]]]; expr {[lookout::setup favorites $l] eq $l}", "1");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("list [expr {[lookout::setup favorites] eq $l}] [lookout::setup bar]", "1 {}");
+    // Too long: it says so, and what was there stays.
+    try r.expect("list [catch {lookout::setup favorites [string repeat a 4000]}] [llength [lookout::setup favorites]]", "1 2");
+}
+
 test "each setting has a type, a value, a default, and its limits" {
     var r: Rig = undefined;
     try r.init();
@@ -2529,7 +2775,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "62");
+        try r.until("dict size [lookout::noaa state]", "37");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2540,6 +2786,16 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");
         _ = try r.it.eval("lookout::noaa cost d5 -command answer");
         try r.until("lindex $got 0", "error {there is no catalogue yet}");
+
+        // Where a chart came from: only one of the signed list has a time and a hash.
+        _ = try r.it.eval("set got {}; lookout::noaa origin {/charts/l /charts/a /charts/p /charts/none} -command answer");
+        try r.until("lindex $got 0 0", "ok");
+        try r.expect("lmap d [lindex $got 0 1] {if {[dict exists $d from]} {dict get $d from} else {set d none}}", "list app person none");
+        try r.expect("lmap k {name edition update at} {dict get [lindex $got 0 1 0] $k}", "US5MD1MC 28 4 1767000000");
+        try r.expect("list [expr {[dict get [lindex $got 0 1 0] hash] eq [string repeat ab 32]}] [dict get [lindex $got 0 1 1] hash]", "1 {}");
+        try r.expect("lmap k {title scale issued loaded newer} {dict get [lindex $got 0 1 0] $k}", "{Annapolis Harbor} 12000 20251114 1767000000 behind");
+        try r.expect("lmap k {title scale issued loaded newer} {dict get [lindex $got 0 1 2] $k}", "{} 0 {} 0 {}");
+        _ = try r.it.eval("set got {}");
 
         // The id comes back as the number that went out.
         _ = try r.it.eval("lookout::noaa refresh");
@@ -2563,7 +2819,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
 
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
-        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
+        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 ordered 0 absent {} newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 ordered 0 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
         // On a network that can cost money no list comes by itself.
         const asked = x.dues;
         _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");
@@ -2595,6 +2851,12 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         }
         try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .coming = 1 }, r.core.better);
         x.lacks = &.{};
+        // The overview needs no switch, and a view closer in asks for no more detail.
+        _ = try r.it.eval("lookout::noaa looks 0; lookout::chart go -76.5 38.9 -zoom 12 -ease 0; lookout::noaa look 1; lookout::noaa look overview");
+        for (0..10_000) |_| {
+            if (x.ended(" at 6.0")) break;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        } else try testing.expectEqualStrings("look ... at 6.0", x.order[0..x.order_len]);
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

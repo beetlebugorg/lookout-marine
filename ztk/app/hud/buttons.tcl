@@ -1,7 +1,7 @@
 # The buttons above the chart.
 #
 #   hud::round W ICON NAME COMMAND ?CLASS ...?    a round button with an icon
-#   hud::compass W          shows north, and turns the chart back to it
+#   hud::compass W          shows north and which way is up. A press opens the choice (hud/top.tcl)
 #   hud::zoom W             a frame with plus and minus
 #   hud::zoomcell W         the same two in a cell of the bar (hud/numbers.tcl)
 #   hud::follow W           the boat in the chart: on, or "Back to boat"
@@ -31,23 +31,16 @@ proc hud::round {w icon name command args} {
 proc hud::compass {w} {
     variable compass $w
     variable angle 0
-    round $w north "North up" hud::North north
-    $w configure -text N -compound top
+    button $w -image icon-north -text North -compound top -command turn::open
+    ztk::class $w add end
+    ztk::accessible $w -name "North is up"
     app::on $w <<LookoutView>> hud::Needle
     app::on $w <<LookoutFollow>> hud::Needle
     app::on $w <<LookoutBoat>> hud::Needle
     Needle
 }
 
-# A turned chart goes back to north. From there a press turns the chart with
-# the course of the boat, when there is one.
-proc hud::North {} {
-    if {[::lookout::chart courseup] ne "off"} { ::lookout::chart courseup 0; ::lookout::chart northup; return }
-    if {[Turned]} { ::lookout::chart northup; return }
-    if {[dict get [::lookout::boat position] state] eq "live"} { ::lookout::chart courseup 1 }
-}
-
-# Only north up, from the keys and the menu
+# North up, also from the keys and the menu
 proc hud::north {} {
     ::lookout::chart courseup 0
     ::lookout::chart northup
@@ -72,33 +65,18 @@ proc hud::Needle {} {
         }]]
         icon-north configure -data "M[lrange $points 0 1]L[lrange $points 2 end]z"
     }
-    set turned [expr {[::lookout::chart courseup] ne "off" || [Turned]}]
-    # With no live position a press does nothing, so the name has only the state.
-    set live [expr {[dict get [::lookout::boat position] state] eq "live"}]
-    set name [expr {$turned ? "Turn north up" : $live ? "Turn with the boat" : "North is up"}]
+    # The word under the needle says which way is up.
+    lassign [dict get {north {North "North is up"} course {Course "The course is up"} heading {Heading "The heading is up"} "" {Turned "The chart is turned"}} [turn::now]] word name
+    variable narrow
+    Set $compass -text [expr {$narrow ? "" : $word}]
     if {[dict get [ztk::accessible $compass] -name] ne $name} { ztk::accessible $compass -name $name }
-}
-
-proc hud::zoom {w} {
-    frame $w
-    ztk::class $w add round
-    foreach {id icon name steps} {in plus "Zoom in" 1 out minus "Zoom out" -1} {
-        button $w.$id -image icon-$icon -width 36 -height 44 -command [list ::lookout::chart zoom $steps]
-        ztk::class $w.$id add half
-        ztk::accessible $w.$id -name $name
-    }
-    frame $w.line -height 1
-    ztk::class $w.line add rule
-    pack $w.in -padx 1 -pady {1 0}
-    pack $w.line -fill x -padx 12
-    pack $w.out -padx 1 -pady {0 1}
 }
 
 proc hud::zoomcell {w} {
     frame $w
     ztk::class $w add clear
     foreach {id icon name steps} {out minus "Zoom out" -1 in plus "Zoom in" 1} {
-        button $w.$id -image icon-$icon -width 36 -height 44 -command [list ::lookout::chart zoom $steps]
+        button $w.$id -image icon-$icon -width 36 -height 44 -command [list hud::Zoom $steps]
         foreach class {half cell} { ztk::class $w.$id add $class }
         ztk::accessible $w.$id -name $name
         pack $w.$id -side left -expand 1
@@ -110,8 +88,8 @@ proc hud::follow {w formed_} {
     variable form ""
     variable known ""
     variable formed $formed_
-    button $w -image icon-boat -width 46 -height 46 -command {::lookout::chart follow 1}
-    ztk::class $w add round
+    button $w -image icon-boat -text Boat -command {::lookout::chart follow 1}
+    ztk::class $w add end
     foreach e {<<LookoutFollow>> <<LookoutBoat>>} { app::on $w $e hud::Follow }
     Follow
 }
@@ -146,7 +124,7 @@ proc hud::Follow {} {
     if {$new eq "none"} { ztk::accessible $follow -name "No position of the boat" }
     if {$lost} {
         $follow configure -command { screen::note [hud::lost]; after 4000 { if {[winfo exists .note] && [string match "No position*" [.note.text cget -text]]} { screen::note "" } } }
-        ztk::accessible $follow -name "The place of the boat is not known"
+        ztk::accessible $follow -name "Boat position unknown"
     }
     if {$same} return
     {*}$formed

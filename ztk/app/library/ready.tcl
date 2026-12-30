@@ -181,9 +181,12 @@ proc ready::open {} {
     Read
 }
 
+# Until the map of the world is open nobody knows the last place either: chart::State
+# calls again then.
 proc ready::finding {} {
     variable opening
     if {!$opening} { return 0 }
+    if {[::lookout::chart remembered] && [lindex [::lookout::chart state] 0] eq "opening"} { return 1 }
     foreach s [::lookout::library list] { if {![dict get $s read]} { return 1 } }
     return 0
 }
@@ -286,9 +289,10 @@ proc ready::Read {} {
             if {$new eq ""} { set new [New] }
             if {$new eq "" && $from eq "noaa"} {
                 # The set can come to the list after the end of the work. And a
-                # new edition of a chart has the name of the old one.
+                # new edition of a chart has the name of the old one. Those that came
+                # before a stop are here too.
                 set late 1
-                if {$state eq "done" && $had ne ""} { set ::ready::turned 1 }
+                if {$had ne "" && ($state eq "done" || [dict getdef [::lookout::noaa state] done 0] > 0)} { set ::ready::turned 1 }
             } else {
                 if {$new eq "" && [Only [dict get $p path]]} { Pictures 1 } else { Came $new }
                 page::refresh
@@ -320,7 +324,7 @@ proc ready::Read {} {
 # An older Lookout did not mark each danger, and a new file can have a new one.
 # So can a chart that lacks an update. Such charts draw until they are made again, and as long as one of them is on, the line at the top says so.
 proc ready::Old {} {
-    set n [llength $::chart::old]
+    set n [expr {[llength $::chart::old] + [llength $::chart::lacking]}]
     # New editions from NOAA are here some seconds before their charts are ready,
     # and a person has nothing to do then.
     set noaa [::lookout::noaa state]
@@ -331,7 +335,7 @@ proc ready::Old {} {
         incr n [llength [dict getdef $s incomplete ""]]
         if {!($busy && [dict get $s noaa])} { incr n [dict get $s outdated] }
     }
-    hud::status old [expr {$n ? "Old charts can miss a danger" : ""}] {page::open Charts}
+    hud::status old [expr {$n ? "Old charts may be missing a danger" : ""}] {page::open Charts}
 }
 
 # Opens the charts of this device at a start. 0 when there are none, or when the
@@ -339,9 +343,11 @@ proc ready::Old {} {
 proc ready::First {} {
     variable opening
     if {!$opening || [finding] || [::lookout::library charts] eq ""} { return 0 }
-    All
-    # The core goes to the last place by itself.
-    if {[::lookout::chart remembered]} { set ::chart::fitting 0 }
+    if {![::lookout::chart remembered]} { All; return 1 }
+    # The map of the world is at the last place already, so the charts there open first.
+    set opening 0
+    start::charts
+    chart::Reload
     return 1
 }
 

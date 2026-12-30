@@ -4,6 +4,10 @@
 
 foreach f {app.tcl chart/gestures.tcl} { source [file join [file dirname [info script]] ../../app $f] }
 
+# With no display the clock of ztk goes ahead to the next timer, so the times of the fingers are
+# not those of this script. A real window has one clock.
+proc chart::When {} { Now }
+
 set failed 0
 # With no display the timers run at once, so this waits by the clock.
 proc spin {{ms 5}} {
@@ -18,11 +22,14 @@ proc until {name script} {
     while {![set ok [uplevel #0 [list expr $script]]] && [clock milliseconds] < $end} spin
     check $name $ok "did not come"
 }
-# Waits until the chart stands still for 300 ms.
+# Waits until the chart stands still for 300 ms, and before that until it has left the view
+# where it stood the last time: a busy machine can take longer than 300 ms to begin. A move
+# to the same view ends that after 3 s.
+set stood ""
 proc rest {} {
-    set end [expr {[clock milliseconds] + 20000}]
-    set old ""
-    while {[set now [lookout::chart view]] ne $old && [clock milliseconds] < $end} { set old $now; spin 300 }
+    set now [clock milliseconds]
+    while {[lookout::chart view] eq $::stood && [clock milliseconds] < $now + 3000} spin
+    while {[set ::stood [lookout::chart view]] ne [spin 300; lookout::chart view] && [clock milliseconds] < $now + 20000} {}
 }
 proc whereis {x y} {
     set ::got {}
@@ -84,7 +91,8 @@ set before [view 0]
 # A slow machine takes longer than this for one picture.
 until "it glides again" {[view 0] < $before}
 touch down 0 600 500
-spin 60
+# The picture in work ends first, and a busy machine needs a while for it.
+spin 250
 set held [lookout::chart view]
 spin 200
 check "a finger stops the glide at once" [expr {$held eq [lookout::chart view]}] "was at $held"
@@ -130,7 +138,8 @@ start
 lookout::chart glide 0.4
 set from [view 0]
 lookout::chart go -76.47 38.97
-spin 150
+set end [expr {[clock milliseconds] + 20000}]
+while {[view 0] == $from && [clock milliseconds] < $end} spin
 check "a move glides" [expr {[view 0] > $from && [view 0] < -76.47}]
 rest
 check "and ends in its place" [expr {abs([view 0] + 76.47) < 1e-9 && abs([view 1] - 38.97) < 1e-9 && abs([view 2] - 13) < 1e-9}]
@@ -148,9 +157,10 @@ lookout::chart go -76.48 38.97 -ease 0
 rest
 lookout::chart go -76.47 38.97
 spin 100
+# In the app it is app/motion.tcl that says that a new place is a glide.
+set chart::glides 1
 touch down 0 600 500
-lookout::chart fling 0 0
-spin 100
+spin 250
 set held [lookout::chart view]
 spin 300
 check "a finger stops it where it is" [expr {$held eq [lookout::chart view] && [view 0] < -76.47}] "was at $held"

@@ -1,0 +1,164 @@
+# The pictures of the guide, taken with the real app and no window
+# (ztk/design/guide.sh), as one set outside of git: a file in the pre-release
+# `pictures` of this repository. docs/pictures.tsv names the set that the
+# guide uses; this job writes a new list, and a person commits it.
+#
+# A push to ztk/ on main only makes the set, and keeps it for seven days at
+# the run: a red run says that the app makes its pictures no more. It starts
+# once docs/pictures.tsv is in git. Only a start by hand publishes, so a person
+# looks at the pictures before they are online.
+#
+# Only `publish` has `contents: write`, which reaches the code and each release.
+# By what it runs, it writes only to the release `pictures`: it adds a file and
+# never replaces one, so a list in git always finds its set unchanged.
+name: Pictures
+
+on:
+  workflow_dispatch:
+    inputs:
+      charts:
+        description: "list: the charts that docs/pictures.tsv names. noaa: the charts of Maryland from NOAA today, kept as a new fixed set"
+        type: choice
+        options: [list, noaa]
+        default: list
+  push:
+    branches: [main]
+    paths: ["ztk/**"]
+
+permissions: {}
+
+concurrency:
+  group: pictures
+  cancel-in-progress: false
+
+env:
+  ZIG_VERSION: "0.17.0"
+
+jobs:
+  # A push stops here while there is no list in git.
+  plan:
+    name: Is there a list
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.list.outputs.go }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/pictures.tsv
+          sparse-checkout-cone-mode: false
+      - id: list
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] || [ -f docs/pictures.tsv ]; then echo go=true; else echo go=false; fi >> "$GITHUB_OUTPUT"
+
+  take:
+    name: Take the pictures
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+      - name: The keys of the caches
+        run: echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-global" >> "$GITHUB_ENV"
+      # Read only: the packages that CI saves.
+      - name: Restore the packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            zig-pkg
+            ztk/zig-pkg
+            ${{ runner.temp }}/zig-global
+          key: zig-pkg-${{ hashFiles('build.zig.zon', 'ztk/build.zig.zon') }}
+      - name: Fetch the packages
+        run: |
+          zig build --fetch=all || zig build --fetch=all
+          cd ztk
+          zig build --fetch=all || zig build --fetch=all
+          cd zig-pkg/ztk-*/
+          zig build --fetch=all || zig build --fetch=all
+      - name: Install the libraries and ImageMagick
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers imagemagick unzip
+      - name: Test the script of the pictures
+        run: sh docs/test/pictures.sh
+      - name: Build the app
+        run: |
+          zig build lib -Doptimize=fast
+          cd ztk && zig build -Doptimize=safe
+      - name: The charts
+        env:
+          CHARTS: ${{ inputs.charts || 'list' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          if [ "$CHARTS" = noaa ]; then
+            sh docs/pictures.sh noaa "$RUNNER_TEMP/out" > "$RUNNER_TEMP/cells.line"
+            zip=$RUNNER_TEMP/out/$(cut -f2 "$RUNNER_TEMP/cells.line")
+            mkdir -p "$RUNNER_TEMP/charts" && (cd "$RUNNER_TEMP/charts" && unzip -q "$zip")
+            echo "CELLS=$zip" >> "$GITHUB_ENV"
+          else
+            sh docs/pictures.sh cells "$RUNNER_TEMP/charts"
+          fi
+      - name: Take the pictures
+        working-directory: ztk
+        env:
+          ZTK_HEADLESS: "1"
+        run: |
+          start=$(date +%s)
+          CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png" prepare
+          CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png"
+          echo "The pictures took $(( $(date +%s) - start )) s." >> "$GITHUB_STEP_SUMMARY"
+      - name: Make the set
+        run: sh docs/pictures.sh pack "$RUNNER_TEMP/png" "$RUNNER_TEMP/out" "$(echo "$GITHUB_SHA" | cut -c1-12)"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/out/*
+          retention-days: 7
+
+  publish:
+    name: Add the set to the release
+    needs: take
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pictures
+          path: out
+      - name: Add the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          gh release view pictures > /dev/null || { echo "::error::no release pictures: the owner makes it once (docs/README.md)"; exit 1; }
+          have=$(gh release view pictures --json assets --jq '.assets[].name')
+          for f in out/*.tar out/*.zip; do
+            [ -f "$f" ] || continue
+            if printf '%s\n' "$have" | grep -qx "$(basename "$f")"; then echo "::error::$(basename "$f") is in the release already: a set never changes"; exit 1; fi
+          done
+          for f in out/*.tar out/*.zip; do [ -f "$f" ] && gh release upload pictures "$f"; done
+          {
+            echo "The new list. Commit it as docs/pictures.tsv after a look at the pictures:"
+            echo '```'
+            cat out/pictures.tsv
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

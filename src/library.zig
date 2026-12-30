@@ -218,12 +218,21 @@ pub const InventoryRow = struct {
     incomplete: bool = false,
 };
 
+/// What a scan wants to know of a path.
+pub const Look = struct {
+    /// The charts of a .zip draw from there, so each has to state its edition, its
+    /// scale, and its bounds. That reads all of them. Else their names are enough.
+    into_zip: bool = false,
+};
+
 /// What a path holds. Appends a row per file that looks like a chart and
 /// returns true. False when the path cannot be read.
 ///
 /// root.zig binds this to tile57_inventory_open. A null function reads names
 /// instead, which is what the archive listing does: an entry inflates before
 /// it can be read.
+///
+/// `ctx` is a `*const Look`, or null for one with nothing set.
 pub const TakeInventory = *const fn (
     ctx: ?*anyopaque,
     alloc: std.mem.Allocator,
@@ -411,7 +420,7 @@ pub fn scanWith(
             rows.deinit(alloc);
         }
         if (ask(inventory_ctx, alloc, root, &rows)) {
-            // The highest update file beside each base cell, keyed by the
+            // The update files beside each base cell, keyed by the
             // path without its extension: the folder and the stem. A base
             // cell states UPDN 0 however many updates have been written beside
             // it, and NOAA's catalog states the number of the last one, so a
@@ -419,17 +428,21 @@ pub fn scanWith(
             // it had. An update file in another folder is for another copy of
             // the cell, except in a numbered one (`family`): there it counts
             // when it is of the same edition.
+            //
+            // The engine stops at the first update that is missing, so the ones after
+            // it do not count: a whole copy of the chart is newer than that one.
             var keys = std.heap.ArenaAllocator.init(alloc);
             defer keys.deinit();
             const ka = keys.allocator();
-            var applied = std.StringHashMap(u32).init(ka);
+            const Numbers = std.StaticBitSet(1000);
+            var beside = std.StringHashMap(Numbers).init(ka);
             for (rows.items) |r| {
                 if (r.kind != .update) continue;
                 const p = split(r.path);
                 const n = std.fmt.parseInt(u32, p.ext, 10) catch continue;
                 for ([_][]const u8{ p.stem, try ofEdition(ka, r) }) |key| {
-                    const slot = try applied.getOrPutValue(key, 0);
-                    slot.value_ptr.* = @max(slot.value_ptr.*, n);
+                    const slot = try beside.getOrPutValue(key, .empty);
+                    if (n < Numbers.bit_length) slot.value_ptr.set(n);
                 }
             }
             for (rows.items) |r| {
@@ -475,6 +488,12 @@ pub fn scanWith(
                     path[at + off ..][0..r.name.len]
                 else
                     base[0 .. base.len - std.fs.path.extension(base).len];
+                var update = r.update;
+                if (r.kind == .source) {
+                    var there = beside.get(split(path).stem) orelse Numbers.empty;
+                    if (beside.get(try ofEdition(ka, r))) |more| there.setUnion(more);
+                    while (update + 1 < Numbers.bit_length and there.isSet(update + 1)) update += 1;
+                }
                 const cell: Cell = .{
                     .path = path,
                     .name = name,
@@ -493,10 +512,7 @@ pub fn scanWith(
                         .scale = r.scale,
                         .bounds = r.bounds,
                         .edition = r.edition,
-                        .update = if (r.kind == .source)
-                            @max(r.update, applied.get(split(path).stem) orelse 0, applied.get(try ofEdition(ka, r)) orelse 0)
-                        else
-                            r.update,
+                        .update = update,
                         .outdated = r.outdated,
                         .incomplete = r.incomplete,
                     },
@@ -624,7 +640,7 @@ pub fn scanEntries(alloc: std.mem.Allocator, root: []const u8, entries: []const 
 }
 
 /// True for an entry name that leads out of the folder it is unpacked into.
-fn climbs(name: []const u8) bool {
+pub fn climbs(name: []const u8) bool {
     var parts = std.mem.tokenizeAny(u8, name, "/\\");
     while (parts.next()) |p| if (std.mem.eql(u8, p, "..")) return true;
     return false;
@@ -1185,8 +1201,7 @@ test "a cell's update number is the last update written beside it" {
     try t.expectEqual(@as(usize, 3), s.updates);
 }
 
-/// Two copies of one cell in two folders, and three updates beside only the
-/// first.
+/// Two copies of one cell in two folders, and an update beside only the first.
 fn twoCopiesOneUpdated(
     _: ?*anyopaque,
     alloc: std.mem.Allocator,
@@ -1204,7 +1219,7 @@ fn twoCopiesOneUpdated(
         }) catch return false;
     }
     out.append(alloc, .{
-        .path = alloc.dupe(u8, "/Charts/old/US1GC09M/US1GC09M.003") catch return false,
+        .path = alloc.dupe(u8, "/Charts/old/US1GC09M/US1GC09M.001") catch return false,
         .name = alloc.dupe(u8, "US1GC09M") catch return false,
         .kind = .update,
         .bytes = 90,
@@ -1219,7 +1234,7 @@ test "an update file counts only for the cell in its own folder" {
 
     try t.expectEqual(@as(usize, 2), s.cells.len);
     for (s.cells) |c| {
-        const want: u32 = if (std.mem.startsWith(u8, c.path, "/Charts/old/")) 3 else 0;
+        const want: u32 = if (std.mem.startsWith(u8, c.path, "/Charts/old/")) 1 else 0;
         try t.expectEqual(want, c.facts.update);
     }
 }
@@ -1235,7 +1250,7 @@ test "an update in a numbered folder counts for the base of its edition" {
                 .{ "/c/GB5X01SW/2/1/GB5X01SW.001", 2 },
                 // A folder for each edition.
                 .{ "/c/GB5X01SE/1/GB5X01SE.000", 1 },
-                .{ "/c/GB5X01SE/1/GB5X01SE.004", 1 },
+                .{ "/c/GB5X01SE/1/GB5X01SE.001", 1 },
                 .{ "/c/GB5X01SE/2/GB5X01SE.000", 2 },
             }) |row| {
                 const update = !std.mem.endsWith(u8, row[0], ".000");
@@ -1253,10 +1268,39 @@ test "an update in a numbered folder counts for the base of its edition" {
     var s = try scanWith(t.allocator, t.io, "/c", null, null, engine.take, null);
     defer s.deinit();
     try t.expectEqual(@as(usize, 4), s.updates);
-    for ([_]u32{ 2, 1, 4, 0 }, s.cells) |want, c| try t.expectEqual(want, c.facts.update);
+    for ([_]u32{ 2, 1, 1, 0 }, s.cells) |want, c| try t.expectEqual(want, c.facts.update);
     // The edition decides, and not the number of the update.
     try t.expect(isLater(s.cells[1], s.cells[0]) and !isLater(s.cells[0], s.cells[1]));
     try t.expect(isLater(s.cells[3], s.cells[2]) and !isLater(s.cells[2], s.cells[3]));
+}
+
+test "an update after a missing one does not count" {
+    const engine = struct {
+        fn take(_: ?*anyopaque, a: std.mem.Allocator, _: []const u8, out: *std.ArrayList(InventoryRow)) bool {
+            for ([_]struct { []const u8, u32 }{
+                .{ "/gap/US3WA1EF.000", 0 },
+                .{ "/gap/US3WA1EF.001", 1 },
+                .{ "/gap/US3WA1EF.002", 2 },
+                .{ "/gap/US3WA1EF.004", 4 },
+                .{ "/gap/US3WA1EF.005", 5 },
+                // The office writes the base again with the updates in it.
+                .{ "/new/US3WA1EF.000", 3 },
+                .{ "/new/US3WA1EF.004", 4 },
+            }) |row| out.append(a, .{
+                .path = a.dupe(u8, row[0]) catch return false,
+                .name = a.dupe(u8, "US3WA1EF") catch return false,
+                .kind = if (std.mem.endsWith(u8, row[0], ".000")) .source else .update,
+                .bytes = 9,
+                .edition = 7,
+                .update = row[1],
+            }) catch return false;
+            return true;
+        }
+    };
+    var s = try scanWith(t.allocator, t.io, "/c", null, null, engine.take, null);
+    defer s.deinit();
+    for ([_]u32{ 2, 4 }, s.cells) |want, c| try t.expectEqual(want, c.facts.update);
+    try t.expect(isLater(s.cells[1], s.cells[0]));
 }
 
 test "a file that states no identity reports edition 0" {

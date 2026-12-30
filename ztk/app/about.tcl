@@ -2,10 +2,10 @@
 
 proc about {} {
     page::head "Lookout Marine"
-    page::say "Not for navigation. Lookout is a prototype, and no certified navigation system. Always have official charts aboard."
+    page::say "Not for navigation. Lookout is a prototype, not a certified navigation system. Always carry official charts."
     if {$::start::version ne ""} { page::state Version $::start::version "" none }
     page::state "Chart engine" "" "tile57 [licenses::version [licenses::part tile57]]" none
     page::to Licenses "The parts of this app, and their terms" "" {page::go Licenses}
 }
 page::define About about
-page::section About
+page::section About "" notice

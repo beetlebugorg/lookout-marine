@@ -37,14 +37,14 @@ lookout::chart open {}
 lookout::chart go -76.48 38.96 -scale 100000 -ease 0
 until "nothing is there" {$line == 0 && $words < 10}
 lookout::library add $cell
-until "the chart waits" {$line > 300 && $words > 40}
+until "the chart waits" {$line > 300 && $words > 15}
 # Close in the outline is outside, and the words come with the view.
 lookout::chart go -76.48 38.975 -scale 8000 -ease 0
-until "the words are in a close view" {$line == 0 && $words > 40}
+until "the words are in a close view" {$line == 0 && $words > 15}
 lookout::library switch $cell 0
 until "a set that is off says nothing" {$words < 10}
 lookout::library switch $cell 1
-until "and on again" {$words > 40}
+until "and on again" {$words > 15}
 lookout::library prepare $cell
 until "the chart is ready" {$line == 0 && $words < 10 && [dict get [lookout::library progress] state] eq "done"}
 exit

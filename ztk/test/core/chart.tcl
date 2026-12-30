@@ -42,7 +42,14 @@ until "[lindex [concat $argv 1] 0] pixels for each point" {$wide == [winfo width
 lookout::chart open {}
 until "open with no charts" {[lookout::chart state] eq "open" && [lookout::chart scale] > 0}
 lookout::chart go -124.4 42.8 -scale 50000
-until "go to a scale" {[near [view 0] -124.4] && [near [lookout::chart scale] 50000 1]}
+until "go to a scale" {[near [view 0] -124.4] && [near [view 1] 42.8] && [near [lookout::chart scale] 50000 1]}
+#: test chart.go-9 {from a view of the whole world, a place far north with a scale is the right place}
+lookout::chart go 0 0 -zoom 1 -ease no
+until "the whole world" {[near [view 0] 0] && [view 2] < 3}
+lookout::chart go -20 78 -scale 50000 -ease no
+until "a place far north, from there" {[near [view 0] -20] && [near [view 1] 78] && [near [lookout::chart scale] 50000 1]}
+lookout::chart go -124.4 42.8 -scale 50000
+until "and back" {[near [view 0] -124.4] && [near [view 1] 42.8] && [near [lookout::chart scale] 50000 1]}
 lookout::chart pin me -124.4 42.8
 until "a pin in the middle" {[near [lindex [lookout::chart pins] 1 0] 512 1] && [near [lindex [lookout::chart pins] 1 1] 384 1]}
 set got {}

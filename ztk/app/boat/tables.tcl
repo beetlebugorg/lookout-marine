@@ -10,8 +10,9 @@
 #   table::text TYPE VALUE   a value for a person
 
 namespace eval table {
-    # The rows: {id MMSI at {LON LAT} name NAME range M bearing DEG speed MPS cpa M tcpa S flag WORD},
-    # and "" for what nobody knows
+    # The rows: {id MMSI at {LON LAT} name NAME range M bearing DEG speed MPS cpa M tcpa S
+    # pass WORD flag WORD heard S}, and "" for what nobody knows. `pass` is ahead, away,
+    # steady, or unknown. `heard` is the time since the last report of one that went silent.
     variable rows {}
     # What the rows are sorted by, and which way
     variable sort cpa
@@ -26,7 +27,9 @@ namespace eval table {
     variable watched 0
     # What a person can sort by, and the words of each value in a row
     variable choices {name Name range Distance cpa Passes tcpa Time}
-    variable phrases {range distance "%s away" bearing bearing "at %s" speed speed "%s" cpa distance "passes at %s" tcpa duration "in %s"}
+    variable phrases {range distance "%s away" bearing bearing "bearing %s" speed speed "%s" heard duration "heard %s ago"}
+    # Why a ship passes at no distance
+    variable passes {away "moves away" steady "keeps its distance" unknown "pass not known"}
 }
 
 page::define Table table::Page table::Title
@@ -75,7 +78,7 @@ proc table::Ask {} {
     variable watched
     variable early
     set was [list $rows $watched $early]
-    set rows [Read]
+    set rows [Sorted [Read]]
     set early [expr {[clock milliseconds] - $opened < $patience}]
     # The first ships show as soon as they are here.
     if {$early && ($rows eq "" || !$watched)} { after cancel $next; set next [after 60 table::Ask] }
@@ -102,27 +105,52 @@ proc table::Read {} {
         lassign [dict getdef $judged $mmsi {NaN NaN 0}] cpa tcpa state
         # The plugin leaves out what is gone for long, and what the person hides.
         if {$watched && ![dict exists $judged $mmsi]} continue
-        set row [dict create id $mmsi at "" name [dict getdef $names $mmsi ""] range "" bearing "" speed [Known $speed] cpa "" tcpa "" flag [lindex {"" Old Warning Alarm} [expr {int($state)}]]]
+        set flag [lindex {"" Old Warning Alarm} [expr {int($state)}]]
+        set row [dict create id $mmsi at "" name [dict getdef $names $mmsi ""] range "" bearing "" speed [Known $speed] cpa "" tcpa "" pass "" flag $flag heard ""]
+        # Silence ends no alarm, so an old alarm is still an alarm, and its line says the age.
+        if {$flag eq "Old" || ($flag ne "" && [Silent $mmsi $aid $speed $age])} { dict set row heard $age }
         if {$distress == 1} { dict set row name [Kind $mmsi][expr {$test == 1 ? ", only a test" : ""}] }
         if {$lat == $lat && $lon == $lon} {
             dict set row at [list $lon $lat]
             if {$here ne ""} { lassign [hud::Range {*}$here $lon $lat] range bearing; dict set row range $range; dict set row bearing $bearing }
         }
+        if {$watched && [Passes $mmsi $aid]} { dict set row pass [Pass $cpa $tcpa] }
         # A pass that is over is no news.
-        if {$tcpa >= 0} { dict set row cpa [Known $cpa]; dict set row tcpa $tcpa }
+        if {[dict get $row pass] eq "ahead"} { dict set row cpa $cpa; dict set row tcpa $tcpa }
         lappend all $row
     }
-    return [Sorted $all]
+    return $all
+}
+
+# A ship passes. A buoy and a coast station do not, nor does somebody in need: the boat
+# goes there.
+proc table::Passes {mmsi aid} { expr {$aid != 1 && $mmsi >= 10000000 && ![Distress [Kind $mmsi]]} }
+
+# The word for the two numbers of `ships-judge`
+proc table::Pass {cpa tcpa} {
+    if {[Known $cpa] eq ""} { return unknown }
+    expr {[Known $tcpa] eq "" ? "steady" : $tcpa >= 0 ? "ahead" : "away"}
+}
+
+# Nobody heard it for longer than such a one is silent. The limits are those of
+# plugins/ais/age.zig: 2 knots or less can be a ship at anchor, which sends each 3 minutes.
+proc table::Silent {mmsi aid speed age} {
+    expr {$age > ([Distress [Kind $mmsi]] ? 120 : $aid == 1 || $speed <= 1.029 ? 360 : 60)}
 }
 proc table::Known {value} { expr {$value == $value && $value ni {Inf -Inf} ? $value : ""} }
 
-# What nobody knows is at the end, whichever way the list goes.
+# What nobody knows is at the end, whichever way the list goes. Sorted by the pass, a ship
+# whose pass nobody knows stands above those that move away: it can still come close.
 proc table::Sorted {all} {
     variable sort
     variable down
     set with {}
     set without {}
     foreach row $all { if {[dict get $row $sort] eq ""} { lappend without $row } else { lappend with $row } }
+    if {$sort in {cpa tcpa}} {
+        set unknown [lmap row $without { if {[dict get $row pass] ne "unknown"} continue; set row }]
+        set without [concat $unknown [lmap row $without { if {[dict get $row pass] eq "unknown"} continue; set row }]]
+    }
     set how [expr {$sort eq "name" ? "-dictionary" : "-real"}]
     set all [concat [lmap pair [lsort $how [expr {$down ? "-decreasing" : "-increasing"}] -index 0 [lmap row $with { list [dict get $row $sort] $row }]] { lindex $pair 1 }] $without]
     set first {}
@@ -149,7 +177,7 @@ proc table::Page {} {
         page::to Plugins "" "" {page::go Plugins}
     }
     if {$rows eq ""} {
-        page::say "Nothing to show yet. The ships come from the AIS of your boat, see \"Boat data\"."
+        page::say "No ships yet. They come from the AIS of your boat. Connect it in \"Boat data\"."
         page::to "Boat data" "" [plugin::Linked] {page::go "Boat data"}
         return
     }
@@ -169,18 +197,42 @@ proc table::Sort {key} {
     page::refresh Table
 }
 
+# What the list is sorted by stands at the right side, and not in the line once more. The
+# pass needs more words, so it begins the line, and the distance is at the right.
 proc table::Row {row} {
     variable phrases
+    variable passes
     variable sort
+    set side [expr {$sort in {cpa tcpa} ? "range" : $sort}]
     set number [dict get $row id]
     set name [Called [expr {[dict get $row name] eq "" ? $number : [dict get $row name]}]]
+    set flag [dict get $row flag]
+    set right $flag
     set parts {}
-    foreach {key type form} $phrases { if {[dict get $row $key] ne ""} { lappend parts [format $form [text $type [dict get $row $key]]] } }
-    if {[string first [format %09d $number] $name] < 0} { lappend parts "MMSI $number" }
-    set right [dict get $row flag]
-    if {$right eq "" && $sort ne "name" && [dict get $row $sort] ne ""} { set right [text [dict get {range distance cpa distance tcpa duration} $sort] [dict get $row $sort]] }
+    foreach {key type form} $phrases {
+        set value [dict get $row $key]
+        if {$value eq ""} continue
+        # An alarm takes the right side.
+        if {$key eq $side && $flag eq ""} { set right [text $type $value]; continue }
+        lappend parts [format $form [text $type $value]]
+    }
+    # Two ships with one name have their numbers here. The page of a ship always has it.
+    if {[Alike $row] > 1} { lappend parts "MMSI $number" }
+    set pass [dict get $row pass]
+    if {$pass eq "ahead"} { set pass "passes at [text distance [dict get $row cpa]], in [text duration [dict get $row tcpa]]" } elseif {$pass ne ""} { set pass [dict get $passes $pass] }
+    if {$pass ne ""} { set parts [linsert $parts [expr {$sort in {cpa tcpa} ? 0 : "end"}] $pass] }
+    # A line breaks between two parts, and never between a number and its unit.
+    set line [string map [list ", " ", " " " \u00a0] [join $parts ", "]]
+    set line [string toupper [string index $line 0]][string range $line 1 end]
     set at [dict get $row at]
-    page::to $name [join $parts ", "] $right [expr {$at eq "" ? "" : [list table::Go $number {*}$at]}] [expr {[dict get $row flag] ne ""}]
+    page::to $name $line $right [expr {$at eq "" ? "" : [list table::Go $number {*}$at]}] [expr {$flag ne ""}]
+}
+
+# How many rows have the name of this one
+proc table::Alike {row} {
+    variable rows
+    set name [dict get $row name]
+    expr {$name eq "" ? 1 : [llength [lmap r $rows { if {[dict get $r name] ne $name} continue; set r }]]}
 }
 
 # Shows it on the chart, with its card. The page goes on a narrow window, where it covers

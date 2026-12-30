@@ -118,7 +118,7 @@ An event means that something changed. It has no data: read the state again. Sev
 
 | Event of `.` | Read again |
 |---|---|
-| `<<LookoutView>>` | `chart view`, `chart scale`, `chart overscale`, `chart pins` |
+| `<<LookoutView>>` | `chart view`, `chart scale`, `chart overscale`, `chart finer`, `chart pins` |
 | `<<LookoutFollow>>` | `chart follow`, `chart courseup` |
 | `<<LookoutChart>>` | `chart state`, `chart building`, `chart withdrawn`, `mariner languages` |
 | `<<LookoutBoat>>` | `boat position`, `boat value` |

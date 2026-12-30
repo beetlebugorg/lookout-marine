@@ -57,20 +57,6 @@ zig() {
 ZIG=${ZIG:-$(zig 0.17.0)}
 export ZIG
 PATH=$(dirname "$ZIG"):$PATH
-# Zig compiles the build file of a tile57 or a charttable beside this folder,
-# also when the pinned one is used. The core needs Zig 0.17, and a neighbour for
-# an older Zig stops it. Then all is built in a copy with no neighbours.
-for near in ../tile57 ../charttable; do
-  if [ -f $near/build.zig.zon ] && grep -q 'minimum_zig_version = "0\.1[0-6]\.' $near/build.zig.zon; then
-    copy=$top/zig-out/alone/lookout
-    echo "$near needs an older Zig than the core, so this builds in $copy, from your last commit" >&2
-    if [ -e "$copy/.git" ]; then git -C "$copy" checkout -q --detach "$(git rev-parse HEAD)"; else
-      git worktree prune
-      git worktree add -q --detach "$copy" HEAD
-    fi
-    exec sh "$copy/scripts/try-on-a-mac.sh" $what "$@"
-  fi
-done
 # All packages first. Else the first build prints "invalid option: -Dcpu" for a
 # package that it does not have yet, and then goes on.
 "$ZIG" build --fetch=all

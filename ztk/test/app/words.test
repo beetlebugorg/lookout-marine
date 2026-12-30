@@ -48,6 +48,8 @@ proc cut {} {
         }
         set x [winfo rootx $w]
         for {set p [winfo parent $w]} {$p ne ""} {set p [winfo parent $p]} {
+            # A finger pulls this row to its other parts.
+            if {[winfo class $p] eq "Frame" && "across" in [ztk::class $p]} break
             if {$x < [winfo rootx $p] - 1 || $x + [winfo width $w] > [winfo rootx $p] + [winfo width $p] + 1} { lappend out "$w \"$text\" goes past the side of $p"; break }
         }
     }
@@ -69,7 +71,7 @@ proc under {} {
     drive::Settle
     set out {}
     foreach w [shown] {
-        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w] || ([string match .bar.* $w] && [tuck::away])} continue
+        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w] || [string match .goto.view.* $w]} continue
         if {[winfo rooty $w] + [winfo height $w] > [winfo rooty .] + [winfo height .] + 1 || [winfo rooty $w] < [winfo rooty .] - 1} { lappend out "$w leaves the window" }
     }
     if {[winfo exists .page.view.rows]} { foreach row [winfo children .page.view.rows] {
@@ -82,15 +84,34 @@ proc under {} {
     return $out
 }
 test app.words-9 {with the largest text no part lies on another one, and none is below the window} -setup { textsize 3.12 } -body { unseen [walk $::states under {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
-test app.words-10 {with the largest text a page has the room of the bar, and with a normal one it has not} -body {
-    lmap scale {1.0 3.12} {
+test app.words-10 {a page stands above the bar, and has its room only where it would be too low} -body {
+    lmap {scale size} {1.0 390x844 3.12 390x844 1.0 820x1180 3.12 568x320} {
         textsize $scale
         screen_on phone
-        wm geometry . 390x844
+        wm geometry . $size
         at Settings
         expr {[winfo rooty .page] + [winfo height .page] > [winfo rooty .bar] + 40}
     }
-} -cleanup { textsize 1.0 } -result {0 1}
+} -cleanup { textsize 1.0 } -result {0 0 0 1}
+
+test app.words-12 {a number that changes while its page is open stays whole, also with feet} -body {
+    textsize 3.12
+    screen_on phone
+    wm geometry . 320x568
+    at Depths
+    set out {}
+    foreach name {Feet "Safety line: more" Meters "Deep water: more" Feet} {
+        # A person scrolls to it.
+        for {set y 0} {$y < 4000} {incr y 100} {
+            flex scroll .page.view 0 $y
+            drive::Settle
+            if {![set far [catch { drive::click $name -in .page } why]]} break
+        }
+        if {$far} { lappend out $why }
+        foreach y {0 400 800} { flex scroll .page.view 0 $y; lappend out {*}[cut] }
+    }
+    lappend out [lmap w [dict values $::page::rows] { if {![winfo exists $w.c.now]} continue; $w.c.now cget -text }]
+} -cleanup { textsize 1.0 } -result {{{17 ft} {6.6 ft} {36.1 ft} {16.4 ft}}}
 
 # A person can change the size in the system while the app is open. After the largest
 # text and back, each part is where it was.
@@ -123,7 +144,7 @@ proc moved {} {
 # "Copied" is there for a moment only. A report with its data lays itself out again, as
 # at each change, and then it can show more than before.
 proc still {faults} { join [lsearch -all -inline -regexp -not [split $faults \n] { copied: |, a report with its data: }] \n }
-test app.words-11 {after the largest text and back each part has its place and its size} -setup { set ::tuck::wait 600000 } -body { still [walk $::states moved {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
+test app.words-11 {after the largest text and back each part has its place and its size} -body { still [walk $::states moved {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
 
 # The line at the top has the name of a danger, and no word of it may go away. The
 # largest size here is one of those for people who see little.
@@ -180,9 +201,6 @@ proc ok_at {} { set w .alert.r1.ok; list [winfo rootx $w] [winfo rooty $w] }
 proc ok_middle {} { set w .alert.r1.ok; list [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}] }
 # An alarm over a chart in the smallest window, with a short name under the cross
 proc alarm_on {scale} {
-    # With the line of the position away there is more room, and the next alarm begins at
-    # another place. This test can last longer than the line waits.
-    set ::tuck::wait 600000
     textsize $scale
     screen_on phone objects [list [thing "Light 1"]] follow off
     wm geometry . 320x568

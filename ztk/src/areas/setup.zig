@@ -7,6 +7,7 @@
 //! `guests` is one text: what the person allows each plugin with a panel
 //! (`app/guest.tcl`). `old ID` gives the settings that a plugin had with version 1 of the
 //! interface, as JSON, or nothing. A plugin that moved takes them over one time.
+//! `favorites` is a text of the app too: the charts that a person marked with a star.
 
 const std = @import("std");
 const ztcl = @import("ztcl");
@@ -14,7 +15,7 @@ const c_api = @import("../c.zig");
 const command = @import("../command.zig");
 const Chart = @import("../chart.zig").Chart;
 
-pub const run = command.area("setup", .{ .done = done, .full = full, .bar = bar, .damaged = damaged, .guests = guests, .old = old });
+pub const run = command.area("setup", .{ .done = done, .full = full, .bar = bar, .favorites = favorites, .damaged = damaged, .guests = guests, .old = old });
 
 const Flag = struct { name: [:0]const u8, on: bool = false };
 
@@ -22,25 +23,14 @@ const Flag = struct { name: [:0]const u8, on: bool = false };
 var went_through: Flag = .{ .name = "done" };
 var fills: Flag = .{ .name = "full" };
 /// The names in the bar, with a comma between them.
-const Names = [160:0]u8;
-var chosen: Names = @splat(0);
+var chosen: Text("bar", 160) = .{};
+/// The charts with a star. An online chart has its link here.
+var starred: Text("favorites", 4000) = .{};
 /// The path of a damaged settings file that the core set aside. The store has it.
 var aside: []const u8 = "";
 
-/// A text with room for some hundred rights.
-const Text = struct {
-    const name = "guests";
-    room: [16 * 1024:0]u8 = @splat(0),
-    len: usize = 0,
-
-    fn set(t: *Text, new: []const u8) void {
-        // Half of a list would say something else than the person did.
-        t.len = if (new.len <= t.room.len) new.len else 0;
-        @memcpy(t.room[0..t.len], new[0..t.len]);
-        t.room[t.len] = 0;
-    }
-};
-var allowed: Text = .{};
+/// The rights that the person gave to plugins, with their settings: some hundred rights.
+var allowed: Text("guests", 16 * 1024) = .{};
 
 /// The settings of version 1: the ID of a plugin and its JSON
 const Old = struct { id: []const u8, json: []const u8 };
@@ -50,13 +40,10 @@ var olds: std.ArrayList(Old) = .empty;
 pub fn recall(ch: *Chart) void {
     aside = "";
     const s = ch.store orelse return;
-    if (ch.api.store_text(s, c_api.store_setup, Text.name)) |t| allowed.set(std.mem.span(t));
     if (ch.api.store_aside(s)) |p| aside = std.mem.span(p);
-    chosen = @splat(0);
-    if (ch.api.store_text(s, c_api.store_setup, "bar")) |t| {
-        const text = std.mem.span(t);
-        if (text.len < chosen.len) @memcpy(chosen[0..text.len], text);
-    }
+    chosen.recall(ch, s);
+    starred.recall(ch, s);
+    allowed.recall(ch, s);
     for ([_]*Flag{ &went_through, &fills }) |f| f.on = ch.api.store_flag(s, c_api.store_setup, f.name, 0) != 0;
     forget(ch);
     var n: usize = 0;
@@ -120,17 +107,50 @@ fn flag(c: command.Call, f: *Flag) ztcl.Error!ztcl.Value {
 
 /// The names of the numbers in the bar, and with one more word new ones.
 fn bar(c: command.Call) ztcl.Error!ztcl.Value {
-    try c.count(0, 1, "?names?");
-    if (c.args.len == 1) {
-        const text = try c.text(0);
-        if (text.len >= chosen.len or std.mem.findScalar(u8, text, 0) != null)
-            return c.fail("ARGS", "bad names \"{s}\": they must have at most {d} bytes", .{ text, chosen.len - 1 });
-        var new: Names = @splat(0);
-        @memcpy(new[0..text.len], text);
-        if (!std.mem.eql(u8, &new, &chosen)) try command.app.chart.keep(saveNames, new);
-        chosen = new;
-    }
-    return .{ .str = std.mem.sliceTo(&chosen, 0) };
+    return chosen.verb(c, "?names?", "names");
+}
+
+fn favorites(c: command.Call) ztcl.Error!ztcl.Value {
+    return starred.verb(c, "?charts?", "charts");
+}
+
+fn guests(c: command.Call) ztcl.Error!ztcl.Value {
+    return allowed.verb(c, "?rights?", "rights");
+}
+
+/// A text of the app under the key `name`, of less than `most` bytes.
+fn Text(comptime name: [:0]const u8, comptime most: usize) type {
+    return struct {
+        const Self = @This();
+        const Bytes = [most:0]u8;
+        is: Bytes = @splat(0),
+
+        fn recall(t: *Self, ch: *Chart, s: anytype) void {
+            t.is = @splat(0);
+            const text = std.mem.span(ch.api.store_text(s, c_api.store_setup, name) orelse return);
+            if (text.len < most) @memcpy(t.is[0..text.len], text);
+        }
+
+        fn verb(t: *Self, c: command.Call, comptime usage: []const u8, comptime what: []const u8) ztcl.Error!ztcl.Value {
+            try c.count(0, 1, usage);
+            if (c.args.len == 1) {
+                const text = try c.text(0);
+                if (text.len >= most or std.mem.findScalar(u8, text, 0) != null)
+                    return c.fail("ARGS", "bad " ++ what ++ " \"{s}\": they must have at most {d} bytes", .{ text, most - 1 });
+                var new: Bytes = @splat(0);
+                @memcpy(new[0..text.len], text);
+                if (!std.mem.eql(u8, &new, &t.is)) try command.app.chart.keep(saveText, new);
+                t.is = new;
+            }
+            return .{ .str = try c.it.alloc().dupe(u8, std.mem.sliceTo(&t.is, 0)) };
+        }
+
+        fn saveText(x: *Chart, new: Bytes) void {
+            const store = x.store orelse return;
+            x.api.store_set_text(store, c_api.store_setup, name, &new);
+            x.api.store_flush(store);
+        }
+    };
 }
 
 /// The path of the settings file that would not read at this start, else empty.
@@ -139,33 +159,8 @@ fn damaged(c: command.Call) ztcl.Error!ztcl.Value {
     return .{ .str = aside };
 }
 
-fn saveNames(x: *Chart, names: Names) void {
-    const store = x.store orelse return;
-    x.api.store_set_text(store, c_api.store_setup, "bar", &names);
-    x.api.store_flush(store);
-}
-
 fn save(x: *Chart, f: Flag) void {
     const store = x.store orelse return;
     x.api.store_set_flag(store, c_api.store_setup, f.name, @intFromBool(f.on));
-    x.api.store_flush(store);
-}
-
-/// The text, and with one more word a new one, which the next start has too.
-fn guests(c: command.Call) ztcl.Error!ztcl.Value {
-    try c.count(0, 1, "?text?");
-    if (c.args.len == 1) {
-        const new = try c.text(0);
-        if (new.len > allowed.room.len) return c.fail("ARGS", "the text has {d} bytes, and {d} fit", .{ new.len, allowed.room.len });
-        if (std.mem.findScalar(u8, new, 0) != null) return c.fail("ARGS", "the text has a zero in it", .{});
-        allowed.set(new);
-        try command.app.chart.keep(saveText, allowed);
-    }
-    return .{ .str = try c.it.alloc().dupe(u8, allowed.room[0..allowed.len]) };
-}
-
-fn saveText(x: *Chart, t: Text) void {
-    const store = x.store orelse return;
-    x.api.store_set_text(store, c_api.store_setup, Text.name, &t.room);
     x.api.store_flush(store);
 }

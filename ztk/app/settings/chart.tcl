@@ -10,9 +10,9 @@ page::define Display settings::Display
 page::define Depths settings::Depths
 page::define Text settings::Text
 page::define Language settings::Languages {string cat "Language of the names"}
-page::section Display settings::Scheme
-page::section Depths settings::Safety
-page::section Text
+page::section Display settings::Scheme day
+page::section Depths settings::Safety depth
+page::section Text "" text
 
 proc settings::get {name} { ::lookout::mariner get $name }
 proc settings::Set {name value} { ::lookout::mariner set $name $value }
@@ -32,16 +32,19 @@ proc settings::Display {} {
     page::head "How much the chart shows"
     Pick "" "" category {base Base standard Standard other All}
     page::say [dict get {
-        base "Base is not enough to find your way. Many marks and dangers are not on it."
-        standard "Standard is right for most trips."
-        other "All has everything that the chart knows."
+        base "Not enough to navigate. Many marks and dangers are hidden."
+        standard "Right for most trips."
+        other "Everything in the chart."
     } [get category]]
-    On "Small things from far away" "They hide until you zoom in. The chart can get very full." far-out
+    On "Small details when zoomed out" "The chart can get crowded" far-out
+    Size "Symbols and text" "How large they are" size
     page::head Symbols
     On "Simple symbols" "Easy to see from far away" simple-symbols
-    On "Full lines of the lights" "To the end of their range" sectors
-    page::on "Symbols on boundaries" "Not only a line" [expr {[get boundaries] eq "symbolized"}] settings::Boundaries
-    Size "All symbols and text" size
+    On "Long light sectors" "Drawn to the range of the light" sectors
+    page::on "Symbols along boundaries" "" [expr {[get boundaries] eq "symbolized"}] settings::Boundaries
+    page::head "This view"
+    page::buttons {{"Scale…" {commands::run scale}} {"Add a picture…" {commands::run pictures}}}
+    if {[commands::can forget]} { page::buttons {{"Remove all pictures…" {commands::run forget}}} }
     plugin::Section display
 }
 
@@ -58,18 +61,26 @@ proc settings::Schemes {} {
                 $w.$key create polygon 0 0 0 0 0 0 -outline {} -tags $token -fill [::lookout::mariner color $token $key]
                 bind $w.$key <Configure> +[list settings::Stretch %W %w %h $token $points]
             }
+            # The picture and its name are one tile, with one border.
+            frame $w.t$key
+            ztk::class $w.t$key add tile
             button $w.b$key -text $text -command [list settings::Set scheme $key]
-            ztk::class $w.b$key add choice press
+            ztk::class $w.b$key add name
             ztk::accessible $w.$key -role image -name "$text colors"
             bind $w.$key <ButtonRelease-1> [list $w.b$key invoke]
             set side [lindex {{20 4} {12 12} {4 20}} $n]
-            grid $w.$key -row 0 -column $n -sticky ew -padx $side -pady {8 4}
-            grid $w.b$key -row 1 -column $n -sticky ew -padx $side -pady {0 8}
+            grid $w.t$key -row 0 -rowspan 2 -column $n -sticky nsew -padx $side -pady 8
+            lassign $side left right
+            set in [list [expr {$left + 3}] [expr {$right + 3}]]
+            grid $w.$key -row 0 -column $n -sticky ew -padx $in -pady {11 0}
+            grid $w.b$key -row 1 -column $n -sticky ew -padx $in -pady {0 11}
+            raise $w.$key
+            raise $w.b$key
             grid columnconfigure $w $n -weight 1 -uniform one
         }
         incr n
         set is [expr {[get scheme] eq $key}]
-        ztk::class $w.b$key [expr {$is ? "add" : "remove"}] main
+        foreach part [list $w.t$key $w.b$key] { ztk::class $part [expr {$is ? "add" : "remove"}] chosen }
         ztk::accessible $w.b$key -description [expr {$is ? "Chosen" : ""}]
     }
 }
@@ -80,8 +91,8 @@ proc settings::Stretch {c w h tag points} {
 }
 
 # A size in percent. The steps are those of the core.
-proc settings::Size {text name} {
-    page::step $text "" "[expr {round([get $name] * 100)}] %" [list settings::Step $name]
+proc settings::Size {text sub name} {
+    page::step $text $sub "[expr {round([get $name] * 100)}] %" [list settings::Step $name]
 }
 
 # One step up or down, to a whole step, inside the limits
@@ -127,23 +138,23 @@ proc settings::Depths {} {
     online::Note
     set four [expr {[get shades] == 4}]
     Water $four
-    page::to "Your boat" "The depths for its draft" [depths::Short] {page::go Boat}
+    page::to "Your boat" "Sets all depths from its draft" [depths::Short] {page::go Boat}
     foreach {text sub name} {
-        "Safety line" "Less is not safe" safety-contour
+        "Safety line" "Shallower is not safe" safety-contour
         "Shallow water" "Up to this depth" shallow-contour
         "Deep water" "From this depth" deep-contour
-        "Bold depth numbers" "Up to this depth" safety-depth
+        "Bold numbers" "Up to this depth" safety-depth
     } {
         # With two colors the chart does not use these two.
         if {!$four && $name in {shallow-contour deep-contour}} continue
         page::step $text $sub [Depth [get $name]] [list settings::Step $name]
     }
-    page::say "A chart has lines only at some depths. With none at your number, it draws the next deeper one."
-    Pick "Colors of the water" "" shades {2 Two 4 Four}
+    page::say "Charts have lines only at some depths. If yours has no line at your number, Lookout uses the next deeper one."
     Pick Unit "" depth-unit {meters Meters feet Feet}
+    Pick "Colors of the water" "" shades {2 Two 4 Four}
     page::head "Depth numbers"
-    Pick "" "" soundings {category "With All" on Always off Never}
-    if {[get soundings] eq "category"} { page::say "They show when the page Display is at All." }
+    Pick "" "" soundings {category "In All" on Always off Never}
+    if {[get soundings] eq "category"} { page::say "Shown when the page Display has All." }
 }
 
 # The picture of the water, with the colors and the numbers of now
@@ -200,7 +211,6 @@ proc settings::Ink {color} {
 
 proc settings::Text {} {
     online::Note
-    page::head "On the chart"
     On "Names of places" "" names
     On Lights "Such as Fl G 4s" light-descriptions
     On "Other text" "" other-text

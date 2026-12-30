@@ -123,6 +123,11 @@ int lookout_atlas_cache_ready(void);
  * platform default under HOME apply); Android must call it, having no cache path in its environment. */
 void lookout_set_cache_dir(const char *path);
 
+/* The folder where the shell can keep the files of online charts, in the same cache.
+ * The answer is the length, or 0 with no cache or with too little room in `out`. The
+ * core makes no folder and reads nothing there. */
+size_t lookout_online_cache_dir(char *out, size_t cap);
+
 /* ---- view -------------------------------------------------------------- */
 void lookout_fit_chart(lookout *h, lookout_view *out); /* fit the chart with the most detail */
 void lookout_fit_all(lookout *h, lookout_view *out); /* fit all open charts */
@@ -161,6 +166,12 @@ void lookout_zoom_at_logical(lookout *h, double dzoom, float x_pt, float y_pt);
  * such as a pinch. The chart holds the point under the fingers and follows
  * them frame for frame. Clears an ease already running. */
 void lookout_zoom_about_logical(lookout *h, double dzoom, float x_pt, float y_pt);
+/* A zoom about a point that can be on a symbol of the chart, for a wheel, a touchpad, and a
+ * double click. On a symbol the chart grows about the true place of that symbol, so it
+ * stands still. The symbol is looked up when the zoom begins. Beside a symbol, and while
+ * the chart follows the boat, it is one of the two calls above: with an ease, or with
+ * none when `eases` is 0. */
+void lookout_zoom_on_symbol(lookout *h, double dzoom, float x_pt, float y_pt, int eases);
 void lookout_screen_to_geo(lookout *h, float x_pt, float y_pt, double *lon, double *lat);
 void lookout_geo_to_screen(lookout *h, double lon, double lat, float *x_pt, float *y_pt);
 /* How far the charted water goes from a point of the screen, in points, for an
@@ -177,7 +188,7 @@ void lookout_water_logical(lookout *h, float x_pt, float y_pt, float most, float
  * The fields are for the core. */
 typedef struct {
     double lon, lat, zoom, up_deg;
-    int feet, hidden, level;
+    int feet, hidden, step;
 } lookout_spot;
 void lookout_spot_at(lookout *h, double lon, double lat, lookout_spot *out);
 void lookout_spot_at_logical(lookout *h, float x_pt, float y_pt, lookout_spot *out);
@@ -204,6 +215,12 @@ void lookout_follow_set(lookout *h, int on);
  * draws two states. Poll it on your render tick: the core turns follow off on
  * a pan, so a button that tracks only its own taps goes wrong. */
 int lookout_follow_active(lookout *h);
+
+/* How much of the foot of the view something covers, such as a bar, in the points of
+ * lookout_resize. The chart holds own ship above it, at three quarters of the free
+ * height. 0 at the start. While the chart follows, the new place counts at once: call
+ * lookout_glide_from after it to glide there. */
+void lookout_follow_foot(lookout *h, float points);
 
 /* Course up: turn the chart so own ship's heading points up the screen, and
  * keep turning it as the ship turns. Heading when the compass is fresh, else
@@ -642,6 +659,10 @@ int  lookout_scheme_shown(lookout *h);
 /* Live overscale factor (>=1), of the chart in view that is enlarged the most;
  * indicate when > ~1.05. */
 double lookout_overscale(lookout *h);
+/* About the zoom at which a more detailed chart of this view comes on the screen, or 0 when
+ * none waits. Between the scales of two charts the wider one stays, larger than its survey,
+ * and it can lack a danger that the finer one has: tell the person to zoom in. */
+double lookout_finer_zoom(lookout *h);
 double lookout_scale_denominator(lookout *h);
 
 /* The rest of the surface. Including lookout.h includes all four headers. */

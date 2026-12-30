@@ -1,14 +1,12 @@
-# All commands in one menu.
+# The menus of the app: the one of a right click on the chart, and the bar of a Mac.
 #
-#   menu::open      on a Mac the menu bar of the system. The button in the bar at the
-#                   foot is there on each system
-#   menu::Post W    opens the menu of the button W
-#   menu::fill M    writes the menu as it is now
+#   menu::open      on a Mac the menu bar of the system
+#   menu::Chart M   writes the menu for the chart as it is now
 #   menu::new M     an empty menu. Its rows are high after the first touch of a
 #                   finger.
 #
-# The four that a person needs most stand first: Charts, Boat data, the colors, and
-# Settings. What the menu bar of a Mac has already is not in the menu of the button.
+# No button opens a menu. The button at the left end of the bar opens the settings
+# (screen::Settings).
 #
 # The texts, the keys, and what is off come from app/commands.tcl.
 
@@ -29,42 +27,6 @@ proc menu::new {m} {
     ::menu $m -tearoff 0
     if {$::app::finger} { ztk::class $m add finger }
     return $m
-}
-
-proc menu::Post {w} {
-    destroy $w.m
-    new $w.m
-    fill $w.m
-    # A low window has no room for the high rows of a finger.
-    foreach {how class} {add low remove finger} {
-        update idletasks
-        if {[winfo reqheight $w.m] > [winfo height .]} { ztk::class $w.m $how $class }
-    }
-    # Very large words need the room of the keys.
-    if {[letters::huge]} { for {set i 0} {$i <= [$w.m index end]} {incr i} { if {[$w.m type $i] eq "command"} { $w.m entryconfigure $i -accelerator "" } } }
-    letters::menu $w.m [expr {[winfo width .] - 12}] [expr {[winfo height .] - 12}]
-    # Above the button, with its right edge at that of the bar
-    tk_popup $w.m [expr {[winfo rootx .bar] + [winfo width .bar] - [winfo reqwidth $w.m]}] [expr {max([winfo rooty .], [winfo rooty .bar] - [winfo reqheight $w.m] - 6)}]
-}
-
-proc menu::fill {m} {
-    set night [expr {[::lookout::mariner get scheme] ne "day"}]
-    Items $m {charts boat}
-    $m add command -label [expr {$night ? "Day" : "Night"}] -command screen::toggle
-    Items $m {settings}
-    $m add separator
-    Items $m {vessels goto fit}
-    set phone [expr {[tk windowingsystem] in {uikit android}}]
-    if {!$phone} { Items $m full }
-    # A low window has no room for all of them. The pages of the charts and of the
-    # settings have them too.
-    if {!$phone && [tk windowingsystem] ne "aqua" && [winfo height .] >= 480} {
-        $m add cascade -label "More for the chart" -menu [new $m.chart]
-        Chart $m.chart
-        Items $m {folder file about}
-    }
-    $m add separator
-    $m add command -label "Change this bar" -command change::show
 }
 
 proc menu::Chart {m} {
@@ -106,7 +68,8 @@ proc menu::Items {m ids} {
 }
 
 proc menu::Rest {id} {
-    list -accelerator [commands::label $id] -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
+    # A finger has no keys.
+    list -accelerator [expr {$::app::finger ? "" : [commands::label $id]}] -command [list commands::run $id] -state [expr {[commands::can $id] ? "normal" : "disabled"}]
 }
 
 # The bar of a Mac. Its first menu has About, and the system adds the settings
@@ -116,7 +79,7 @@ proc menu::Bar {} {
     ::menu .menubar -tearoff 0
     .menubar add cascade -menu [::menu .menubar.apple -tearoff 0]
     Items .menubar.apple about
-    foreach {name label ids} {file File {charts folder file - boat} chart Chart {}} {
+    foreach {name label ids} {file File {charts folder file - boat} chart Chart {} view View full} {
         set m [::menu .menubar.$name -tearoff 0]
         $m configure -postcommand [list menu::Again $m $ids]
         .menubar add cascade -label $label -menu $m

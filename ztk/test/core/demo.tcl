@@ -53,15 +53,21 @@ proc signed {} {
         set w
     }
 }
+# On a slow computer that tenth of a second is longer. So a window counts when the sign
+# lies on it for 200 milliseconds, and had three turns to go away in that time.
 set covered {}
-set before {}
-proc watch {} {
-    set now [signed]
-    foreach w $now { if {$w in $::before && $w ni $::covered} { lappend ::covered $w } }
-    set ::before $now
-    after 200 watch
+set lies {}
+proc watch {args} {
+    set now [clock milliseconds]
+    set still {}
+    foreach w [signed] {
+        lassign [dict getdef $::lies $w [list $now 0]] since turns
+        dict set still $w [list $since [incr turns]]
+        if {$now - $since >= 200 && $turns > 3 && $w ni $::covered} { lappend ::covered $w }
+    }
+    set ::lies $still
 }
-watch
+trace add execution demo::Sign enter watch
 check "the boat sails" [until {$demo::server ne ""}]
 set c [socket 127.0.0.1 10110]
 fconfigure $c -blocking 0 -buffering line
@@ -93,14 +99,19 @@ set last $demo::line
 check "only the chart, its scale, and the numbers are there" [until {![pick::shown] && [winfo ismapped .bar] && ![winfo ismapped .bar.turn]} 2]
 check "the chart follows the boat" [until {[lookout::chart follow]} 5]
 set was [lookout::boat position]
+# The sign has a second for the way to its place at the card. From there on it goes with it.
+until 0 1
 set sign [list [winfo x .demomark] [winfo y .demomark]]
 until 0 8
-check "the sign goes along with the card" [expr {[list [winfo x .demomark] [winfo y .demomark]] ne $sign && [signed] eq ""}]
+check "the sign goes along with the card" [until {[list [winfo x .demomark] [winfo y .demomark]] ne $::sign && [signed] eq ""} 5]
 check "the boat sails on, and no finger is on the glass" [expr {[rest::state] eq "rest" && $demo::line == $last && ![dict size $demo::down] && [lookout::boat position] ne $was}]
+set round $demo::round
 rest::watch 0
-check "after the rest it begins again" [until {$demo::line < $last && [rest::state] eq "chart"} 10]
+# The rest can come in one of the first lines, so the line does not show the new round.
+check "after the rest it begins again" [until {$demo::round > $round && [rest::state] eq "chart"} 20]
 lookout::mariner set soundings on
-until {[dict size $demo::down]}
+# A report or a card would take the touch, and not the chart.
+until {[dict size $demo::down] && [winfo containing [expr {[winfo rootx .] + 100}] [expr {[winfo rooty .] + 150}]] eq ".chart"} 60
 
 ztk::inject . touch down 0 100 150
 check "a real touch ends the demo" [expr {!$demo::playing && ![winfo exists .demomark] && ![winfo exists .demofinger90]}]
@@ -117,13 +128,18 @@ check "the same touch moves the chart" [until {[lookout::chart view] ne $was} 3]
 wm geometry . 360x640
 until 0 1
 lassign [lookout::chart view] lon lat zoom
-set moved 0
 set menus 0
 bind .chart <<ChartMenu>> {+incr menus}
 set to [expr {$lat + 240 * 360 / (256 * 2 ** $zoom) * cos($lat * acos(-1) / 180)}]
-coroutine mover apply {{lat lon} { demo::do-move $lat $lon 6; set ::moved 1 }} $to $lon
-until {$moved} 10
-lassign [demo::Away $to $lon] x y
+# The glide after a lift has the speed of the last pictures, and a slow computer draws
+# few of them. So the hand has three moves.
+foreach try {1 2 3} {
+    set moved 0
+    coroutine mover apply {{lat lon} { demo::do-move $lat $lon 6; set ::moved 1 }} $to $lon
+    until {$moved} 20
+    lassign [demo::Away $to $lon] x y
+    if {hypot($x, $y) < 30} break
+}
 check "a slow move brings the place to the middle, [format %.0f [expr {hypot($x, $y)}]] points beside it" [expr {hypot($x, $y) < 30}]
 check "and opens no menu" [expr {$menus == 0}]
 

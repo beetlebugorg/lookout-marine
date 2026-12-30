@@ -261,11 +261,11 @@ fn draw() void {
         d.seen = true;
         if (t.aton) aid(d, t) else ship(d, t, g);
         card(d, t, g);
-        const sol = g.sol;
+        const pass = judge.found(t, g, own());
         found[n..][0..4].* = .{
             @floatFromInt(t.mmsi),
-            if (sol) |s| s.cpa_m else std.math.nan(f64),
-            if (sol) |s| s.tcpa_s orelse std.math.nan(f64) else std.math.nan(f64),
+            pass[0],
+            pass[1],
             @floatFromInt(@backingInt(state(t, g))),
         };
         n += 4;
@@ -338,7 +338,7 @@ var lines: [8][]const u8 = undefined;
 
 fn card(d: *Drawn, t: *const Target, g: *const judge.Gate) void {
     pick = .{};
-    if (t.aton) pick.aid(t) else pick.vessel(t, g.sol);
+    if (t.aton) pick.aid(t) else pick.vessel(t, g, own());
     const title = pick.title(t);
     var hash = std.hash.Wyhash.init(1);
     hash.update(title);

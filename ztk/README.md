@@ -353,11 +353,11 @@ I take 1. The search for servers on the network of the boat can use the DNS-SD c
 ## Build it and add an area
 
 ```sh
-zig build lib plugins                       # in the root of the repository
+zig build lib                       # in the root of the repository
 cd ztk
 zig build test                              # about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
-ztk test                                    # the screens, with a stand-in for the core
+ztk test --allow thread,file,channels,package  # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
 test/core/all.sh zig-out/bin/lookout CELL.000             # all scripts with the real core, or those you name after it
 ```

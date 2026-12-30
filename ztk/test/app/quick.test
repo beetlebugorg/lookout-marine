@@ -1,0 +1,35 @@
+# Quick presses on the button of the settings: a person opens, closes, and opens again
+# while the page is still on its way.
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+set less 1
+proc motion::less {} { return $::less }
+proc moving {device args} { screen_on $device {*}$args; set ::motion::slow 0; set ::less 0; set ::motion::way grow }
+proc rest {} { set ::less 1; motion::end .page }
+set now 0
+proc motion::Now {} { incr ::now 4 }
+proc wait {ms} { incr ::now $ms; after $ms {set ::waited 1}; vwait ::waited; update }
+foreach early {0 20 60 120 200 340} {
+    test quick.close-$early "the button again $early ms later: the page goes, and nothing of it stays" -setup { moving phone } -body {
+        .bar.turn invoke; wait $early
+        .bar.turn invoke; wait 900
+        list [page::shown] [winfo exists .page] [expr {"on" in [ztk::class .bar.turn]}]
+    } -cleanup rest -result {0 0 0}
+    test quick.open-$early "closed, and open again $early ms later: the page stands in its place" -setup { moving phone } -body {
+        .bar.turn invoke; wait 900
+        .bar.turn invoke; wait $early
+        .bar.turn invoke; wait 900
+        list [page::at] [winfo exists .page.cover] [winfo width .page] [expr {[winfo y .page] + [winfo height .page] <= [winfo y .bar]}]
+    } -cleanup rest -result {Settings 0 378 1}
+    test quick.key-$early "closed, and another page by its key $early ms later: it stands in its place" -setup { moving phone } -body {
+        .bar.turn invoke; wait 900
+        .bar.turn invoke; wait $early
+        page::open Charts; wait 900
+        list [page::at] [winfo exists .page.cover] [winfo width .page]
+    } -cleanup rest -result {Charts 0 378}
+    test quick.goto-$early "closed, and Go to a place $early ms later: the page does not come over it" -setup { moving phone } -body {
+        .bar.turn invoke; wait 900
+        .bar.turn invoke; wait $early
+        commands::run goto; wait 900
+        list [winfo exists .goto] [winfo exists .page]
+    } -cleanup { goto::close; rest } -result {1 0}
+}

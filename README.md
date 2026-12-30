@@ -43,13 +43,20 @@ cd lookout-marine
 sh scripts/try-on-a-mac.sh mac
 ```
 
+The script gets Zig, builds Lookout, and starts it. The same line starts it the next time, much faster. For an app to put into your Applications folder:
+
+```sh
+sh scripts/package-mac.sh 1.0.0-mine
+open LookoutMarine-1.0.0-mine-macos-arm64.dmg
+```
+
 On Ubuntu 24.04 or Debian 13, with [Zig 0.17.0](https://ziglang.org/download/):
 
 ```sh
 sudo apt install libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 git clone https://github.com/beetlebugorg/lookout-marine
 cd lookout-marine
-zig build lib plugins -Doptimize=ReleaseFast
+zig build lib -Doptimize=ReleaseFast
 cd ztk
 zig build -Doptimize=ReleaseFast
 zig-out/bin/lookout

@@ -19,7 +19,7 @@ in [android/](android/).
 The S-57, S-101 and raster chart engine.
 
 - License: MIT
-- Commit: `07b66840f4ef6632f6cf3ba45b93d55bfd287bbb`
+- Commit: `5c2a8f183f2946bdc393122f22097857b93d7429`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/tile57>
@@ -30,7 +30,7 @@ The S-57, S-101 and raster chart engine.
 Renders the chart.
 
 - License: MIT
-- Commit: `4feaf09a0d46eef8bfc54a03692e8068a282a1bd`
+- Commit: `7db1076e6363ffb4414b0d63faed47ea568a85f5`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/charttable>
@@ -166,8 +166,8 @@ The text has the patent grant of Google too.
 The toolkit of the app: its windows, its controls, and its input.
 
 - License: BSD 2-Clause
-- Version: 1.0.0-beta.29
-- Commit: `b0b568c1462ca541b84236309563c3ac4708ceeb`
+- Version: 1.0.0-beta.30
+- Commit: `6ad6e6d92eeb249450572f33c6b3193d9c9f1349`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `ztk/build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/ztk>
@@ -178,8 +178,8 @@ The toolkit of the app: its windows, its controls, and its input.
 The language of the screens.
 
 - License: BSD 2-Clause
-- Version: 1.0.0-beta.29
-- Commit: `754d77044696fb10e352595dd2c37c0317b42a4f`
+- Version: 1.0.0-beta.30
+- Commit: `8772aead9a14c0135e9232cdf425c2cc4d67062b`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `ztk's build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/ztcl>
@@ -190,7 +190,7 @@ The language of the screens.
 The tables of the text encodings in ztcl.
 
 - License: Tcl/Tk License
-- Version: as in ztcl 1.0.0-beta.29
+- Version: as in ztcl 1.0.0-beta.30
 - Copyright: © Regents of the University of California, Sun Microsystems, Inc., Scriptics Corporation, ActiveState Corporation and others
 - Pinned in: `ztcl's src/encdata.zig`
 - Upstream: <https://www.tcl-lang.org>
@@ -212,7 +212,7 @@ The base of ztk, ztcl, tile57, and the app.
 The math functions of ztcl and of the Zig standard library.
 
 - License: MIT
-- Version: as in ztcl 1.0.0-beta.29
+- Version: as in ztcl 1.0.0-beta.30
 - Copyright: © 2005-2020 Rich Felker and others
 - Pinned in: `ztcl's src/libm/NOTICE`
 - Upstream: <https://musl.libc.org>
@@ -269,7 +269,7 @@ The Unicode tables of libghostty-vt.
 The case, the classes, and the forms of letters, and the pinyin of the keyboard of ztk.
 
 - License: Unicode License V3
-- Version: as in ztcl 1.0.0-beta.29
+- Version: as in ztcl 1.0.0-beta.30
 - Copyright: © 1991-2026 Unicode, Inc.
 - Pinned in: `ztcl's src/ucd_case.zig`
 - Upstream: <https://www.unicode.org>
@@ -280,7 +280,7 @@ The case, the classes, and the forms of letters, and the pinyin of the keyboard 
 The widths of the standard fonts of a PDF.
 
 - License: Adobe terms, and BSD 3-Clause
-- Version: as in ztcl 1.0.0-beta.29
+- Version: as in ztcl 1.0.0-beta.30
 - Copyright: © 1985-1997, 2002-2019 Adobe
 - Pinned in: `ztcl's src/pdf/fontdata.zig`
 - Upstream: <https://github.com/adobe-type-tools/agl-aglfn>
@@ -291,7 +291,7 @@ The widths of the standard fonts of a PDF.
 The interface to a web view, which the app does not show. The framework itself is not in the app.
 
 - License: BSD 3-Clause
-- Version: as in ztk 1.0.0-beta.29
+- Version: as in ztk 1.0.0-beta.30
 - Copyright: © 2008-2020 Marshall A. Greenblatt, 2006-2009 Google Inc.
 - Pinned in: `ztk's src/webview/`
 - Upstream: <https://github.com/chromiumembedded/cef>
@@ -389,6 +389,17 @@ The font of the app where the system has none.
 - Upstream: <https://github.com/rsms/inter>
 - Ships on: Linux, macOS, Windows, iOS, Android
 
+### Noto Symbols
+
+Signs in the texts of the app that Inter lacks.
+
+- License: SIL Open Font License 1.1
+- Version: as in ztk 1.0.0-beta.30
+- Copyright: © 2022 The Noto Project Authors
+- Pinned in: `ztk's assets/fonts/`
+- Upstream: <https://github.com/notofonts/symbols>
+- Ships on: Linux, macOS, Windows, iOS, Android
+
 ### JetBrains Mono
 
 The font for text of one width.
@@ -398,6 +409,17 @@ The font for text of one width.
 - Copyright: © 2020 The JetBrains Mono Project Authors
 - Pinned in: `ztk's assets/fonts/`
 - Upstream: <https://github.com/JetBrains/JetBrainsMono>
+- Ships on: Linux, macOS, Windows, iOS, Android
+
+### Noto Symbols
+
+The font for signs that the other fonts lack.
+
+- License: SIL Open Font License 1.1
+- Version: as in ztk 1.0.0-beta.30
+- Copyright: © 2022 The Noto Project Authors
+- Pinned in: `ztk's assets/fonts/`
+- Upstream: <https://github.com/notofonts/symbols>
 - Ships on: Linux, macOS, Windows, iOS, Android
 
 ### Liberation
@@ -416,7 +438,7 @@ The fonts of the older themes of ztk.
 The font of the theme Pixel of ztk.
 
 - License: SIL Open Font License 1.1
-- Version: as in ztk 1.0.0-beta.29
+- Version: as in ztk 1.0.0-beta.30
 - Copyright: © 2012 The Press Start 2P Project Authors
 - Pinned in: `ztk's assets/fonts/`
 - Upstream: <https://github.com/google/fonts/tree/main/ofl/pressstart2p>

@@ -234,10 +234,15 @@ fn placesOf(m: Mark, b: Box, v: Box, hw: f64, hh: f64, out: *[3]Said) usize {
 
 /// The words of a better chart on their plate, with the middle at `mid`.
 fn plate(a: std.mem.Allocator, json: *std.ArrayList(u8), kind: Kind, mid: camera.Vec2, inks: Inks) !void {
-    const l = mid.x - kind.plateHalf();
-    const r = mid.x + kind.plateHalf();
-    const top = mid.y - plate_hh;
-    const low = mid.y + plate_hh;
+    return plateOf(a, json, kind.words(), .{ .w = kind.plateHalf(), .h = plate_hh }, 13, mid, inks);
+}
+
+/// Words in bold on a plate of twice `half`.
+pub fn plateOf(a: std.mem.Allocator, json: *std.ArrayList(u8), words: []const u8, half: struct { w: f64, h: f64 }, size: f64, mid: camera.Vec2, inks: Inks) !void {
+    const l = mid.x - half.w;
+    const r = mid.x + half.w;
+    const top = mid.y - half.h;
+    const low = mid.y + half.h;
     const c = 6.0;
     try json.print(a, ",[\"P\"],[\"M\",{d},{d}],[\"L\",{d},{d}],[\"Q\",{d},{d},{d},{d}],[\"L\",{d},{d}],[\"Q\",{d},{d},{d},{d}]", .{
         l + c, top, r - c, top, r, top, r, top + c, r, low - c, r, low, r - c, low,
@@ -248,9 +253,9 @@ fn plate(a: std.mem.Allocator, json: *std.ArrayList(u8), kind: Kind, mid: camera
     try quad(a, json, inks.plate);
     try json.appendSlice(a, "],[\"F\"],[\"lw\",1.5],[\"ss\",");
     try quad(a, json, inks.edge);
-    try json.appendSlice(a, "],[\"S\"],[\"font\",13,\"bold\"],[\"fs\",");
+    try json.print(a, "],[\"S\"],[\"font\",{d},\"bold\"],[\"fs\",", .{size});
     try quad(a, json, inks.better);
-    try json.print(a, "],[\"T\",{d},{d},\"{s}\"]", .{ mid.x, mid.y + 4.5, kind.words() });
+    try json.print(a, "],[\"T\",{d},{d},\"{s}\"]", .{ mid.x, mid.y + size * 4.5 / 13, words });
 }
 
 fn quad(a: std.mem.Allocator, json: *std.ArrayList(u8), c: [4]f64) !void {

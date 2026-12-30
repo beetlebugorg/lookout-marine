@@ -10,21 +10,19 @@
 # `press WORDS` puts a finger on the control with these words, `gone` closes what
 # is open, and `inpage N` is the control number N of the open page.
 
-act bar-away      {The position goes, and the numbers stay}              { gone; tuck::back; wait 700 } { focus .chart; tuck::Now }
-act bar-back      {A finger on the bar brings the position back}         { gone; focus .chart; tuck::Now; wait 700 } { press .bar.numbers.depth.value }
-act settings-open {The page Settings opens from the menu}                 { gone } { page::open Settings }
+act settings-open {The settings open out of their button}                 { gone } { screen::Settings }
 act settings-close {The page Settings closes}                             { gone; page::open Settings; wait 800 } { page::close }
-act charts-open   {The page Charts opens from the menu}                   { gone } { page::open Charts }
-act boat-open     {The page Boat data opens from the menu}                { gone } { page::open "Boat data" }
+act charts-open   {The page Charts opens}                                 { gone } { page::open Charts }
+act boat-open     {The page Boat data opens}                              { gone } { page::open "Boat data" }
 act page-to-page  {From Settings to Charts with one page open}            { gone; page::open Settings; wait 800 } { page::open Charts }
-act night         {Night: the colors change, and no part moves}           { gone; screen::scheme day; wait 700 } { screen::toggle }
-act day           {Day again}                                             { gone; screen::scheme night; wait 700 } { screen::toggle }
+act night         {Night: the colors change, and no part moves}           { gone; screen::scheme day; wait 700 } { screen::scheme night }
+act day           {Day again}                                             { gone; screen::scheme night; wait 700 } { screen::scheme day }
 act zoom-in       {Plus: the chart comes nearer, and no part moves}       { gone } { ::lookout::chart zoom 1 } 900 .scale*
 act north         {A finger on the compass}                               { gone } { press .compass } 900 .scale*
 act alarm-ok      {An alarm is answered with OK}                          { gone; alarm 8000 } { press OK } 900 {.scale* .follow*}
 
 act zoom-out      {Minus: the chart goes away, and no part moves}         { gone } { ::lookout::chart zoom -1 } 900 .scale*
-act place-format  {A finger on the place of the boat}                     { gone } { press .bar.numbers.fix.text } 900 {.scale* .follow*}
+act place-format  {A finger on the place of the boat}                     { gone } { press .bar.fix.text } 900 {.scale* .follow*}
 act cross-close   {The cross of a page closes it}                         { gone; page::open Settings; wait 800 } { press .page.top.close }
 act settings-row  {The first row of Settings opens its page}              { gone; page::open Settings; wait 800 } { press [inpage 1] }
 act waters-open   {Charts from NOAA opens from the page Charts}           { gone; page::open Charts; wait 800 } { page::open Waters }
@@ -40,5 +38,5 @@ act boat-add      {Add connection opens its page}                         { gone
 # The report of the place under the cross. The finger moves the chart first, so that
 # the chart lets the boat go and the cross is there. These come last, as the chart
 # stays where the finger left it. The text of the position changes as the boat sails on.
-act report-open   {A finger on the cross opens its report}                { gone; aside } { finger {*}[hud::Middle] } 1700 {.bar.numbers.fix* .scale*}
-act report-close  {The report closes}                                     { gone; aside; finger {*}[hud::Middle]; wait 1700 } { pick::close } 900 {.bar.numbers.fix* .scale*}
+act report-open   {A finger on the cross opens its report}                { gone; aside } { finger {*}[hud::Middle] } 1700 {.bar.fix* .scale*}
+act report-close  {The report closes}                                     { gone; aside; finger {*}[hud::Middle]; wait 1700 } { pick::close } 900 {.bar.fix* .scale*}

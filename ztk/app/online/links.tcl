@@ -30,7 +30,7 @@ namespace eval online {
     variable label ""
 }
 
-page::define Shown online::Gallery {string cat "Shown now"}
+page::define Shown online::Gallery {string cat "All charts"}
 page::define Online online::One online::Name
 page::define "Add online" online::Add {string cat "Add an online chart"}
 
@@ -45,10 +45,10 @@ proc online::Load {ok words} {
     if {$ok ne "ok"} return
     lassign $words what id url file
     switch $what {
-        cancel { net::drop $id }
-        clear { net::drop }
+        cancel { kept::drop $id }
+        clear { kept::drop }
         get {
-            if {[regexp -nocase {^https?://} $url]} { net::small $id $url [list ::lookout::online give $id]; return }
+            if {[regexp -nocase {^https?://} $url]} { kept::get $id $url [list ::lookout::online give $id]; return }
             set bytes ""
             if {$file} { catch { set f [::open [Path $url] rb]; set bytes [read $f] } }
             if {[info exists f]} { close $f }
@@ -81,7 +81,7 @@ proc online::Changed {} {
             set credit [dict get $s credit]
             # An empty place must not look like open water.
             if {[dict get $s missing]} { set credit [string trim "Parts of this chart are missing: no answer from its service.\n$credit"] }
-        } elseif {[dict get $s missing]} { set credit "Parts of this chart are missing. Lookout tries again." }
+        } elseif {[dict get $s missing]} { set credit "Parts of this chart are missing. Trying again…" }
         if {[$label cget -text] ne $credit} { $label configure -text $credit; screen::layout }
     }
     variable turn
@@ -108,10 +108,10 @@ proc online::credit {w} {
 # ---- The pictures
 
 # The image of a chart at the place of now. KIND is `list` or `large`.
-proc online::Picture {url kind} {
+proc online::Picture {url kind {on .page}} {
     variable pictures
     variable place
-    if {$pictures eq ""} { bind .page <Destroy> {if {"%W" eq ".page"} online::Rest} }
+    if {$pictures eq ""} { bind $on <Destroy> [format {if {"%%W" eq "%s"} online::Rest} $on] }
     if {$place eq ""} { set place [lrange [::lookout::chart view] 0 1] }
     set key [list $url $kind]
     if {![dict exists $pictures $key]} {
@@ -119,7 +119,7 @@ proc online::Picture {url kind} {
         Ask $key
     }
     lassign [dict get $pictures $key] image state
-    expr {$image eq "" && $kind eq "list" && $state eq "none" ? "icon-charts" : $image}
+    expr {$image eq "" && $kind in {list tile} && $state eq "none" ? "icon-charts" : $image}
 }
 
 proc online::Ask {key} {
@@ -130,7 +130,7 @@ proc online::Ask {key} {
     lassign $key url kind
     if {[dict exists $kinds $key]} { set kind [dict get $kinds $key] }
     # Two pixels for each point, for a screen with small pixels
-    set size [dict get {list {9 144 108 0} drawn {9 144 108 1} large {12 880 360 1}} $kind]
+    set size [dict get {list {9 144 108 0} drawn {9 144 108 1} tile {11 192 144 0} drawntile {11 192 144 1} large {12 880 360 1}} $kind]
     lassign $size zoom w h render
     ::lookout::online picture $url {*}$place $zoom $w $h -render $render -command [list online::Got $key]
 }
@@ -146,20 +146,22 @@ proc online::Got {key ok answer} {
         $image configure -data $data -format ppm
         dict set pictures $key [list $image ready]
         # The rows can be in the making.
-        after idle page::refresh
+        after idle online::Pictured
         return
     }
     # A chart with no tile that is a picture: the core draws one.
-    if {$state eq "none" && [lindex $key 1] eq "list" && [lindex $key 0] ne ""} { Swap $key drawn; return }
+    if {$state eq "none" && [lindex $key 1] in {list tile} && [lindex $key 0] ne ""} { Swap $key [expr {[lindex $key 1] eq "tile" ? "drawntile" : "drawn"}]; return }
     dict set pictures $key [list $image $state]
-    if {$state eq "none"} { after idle page::refresh }
+    if {$state eq "none"} { after idle online::Pictured }
 }
+# The page and the card of the bar show the pictures (hud/choose.tcl).
+proc online::Pictured {} { page::refresh; if {[choose::shown]} choose::Fill }
 
 # The picture of KEY gets another KIND from the core, and keeps its place.
 proc online::Swap {key kind} {
     variable pictures
     variable kinds
-    if {[dict exists $kinds $key]} { dict set pictures $key [list "" none]; after idle page::refresh; return }
+    if {[dict exists $kinds $key]} { dict set pictures $key [list "" none]; after idle online::Pictured; return }
     dict set kinds $key $kind
     dict set pictures $key [list "" ask]
     Ask $key
@@ -194,9 +196,9 @@ proc online::Host {url} { if {[regexp {^https?://([^/:]+)} $url - host]} { retur
 proc online::About {url} {
     variable known
     variable wanted
-    if {$wanted eq $url && $url ne ""} { return "Reading it…" }
-    if {$url eq ""} { return "Drawn from your charts" }
-    if {![regexp -nocase {^https?://} $url]} { return "From a file of this device" }
+    if {$wanted eq $url && $url ne ""} { return "Loading…" }
+    if {$url eq ""} { return "S-57 and S-101 charts" }
+    if {![regexp -nocase {^https?://} $url]} { return "From a file" }
     expr {[dict exists $known $url] ? "Online chart" : "Online, from [Host $url]"}
 }
 
@@ -206,18 +208,14 @@ proc online::open {} {
 }
 
 proc online::Row {} {
-    set url [dict get [State] active]
-    page::to "Shown now: [expr {$url eq "" ? "Lookout chart" : [Name $url]}]" [About $url] "" online::open
+    set now [choose::Now]
+    page::to "Shown now: [dict get $now name]" [dict get $now about] "" online::open
 }
 
 proc online::Gallery {} {
-    set s [State]
-    foreach {url name} [list "" "Lookout chart" {*}[All]] {
-        page::choice $name [About $url] [expr {$url eq [dict get $s active]}] [list online::Select $url] [Picture $url list] \
-            [expr {$url eq "" ? "" : [list page::go Online $url]}]
-    }
-    Problem $s
-    page::to "Add an online chart" "With its link, or from a file" "" [list page::go "Add online"]
+    choose::page
+    Problem [State]
+    page::to "Add an online chart" "From a link or a file" "" [list page::go "Add online"]
 }
 proc online::Problem {s} {
     if {[dict get $s problem] ne ""} { page::state "It did not open" "[string trimright [string toupper [dict get $s problem] 0 0] .]." "" bad }
@@ -236,7 +234,7 @@ proc online::Select {url} {
 
 # For the settings that shape only the chart of Lookout
 proc online::Note {} {
-    if {[shown]} { page::say "An online chart shows now. It looks as its maker drew it, so this page does not change it." }
+    if {[shown]} { page::say "These settings do not change online charts." }
 }
 
 # ---- One online chart
@@ -262,16 +260,22 @@ proc online::One {url} {
     }
     if {[$w.picture cget -image] ne $image} { $w.picture configure -image $image }
     set none [expr {$image eq "" ? [lindex [dict get $::online::pictures [list $url large]] 1] : ""}]
-    page::Set $w.picture [dict get {"" "" ask "" busy "" pending "Drawing a picture of this place…" none "There is no picture of this place."} $none]
+    page::Set $w.picture [dict get {"" "" ask "" busy "" pending "Making a preview…" none "No preview here"} $none]
     if {$active} { page::state "Shown now" "" "" good } else { page::buttons [list [list "Show this chart" [list online::Select $url] main]] }
     Problem $s
-    page::say "Not for navigation. The chart looks as its maker drew it. Depths and marks can be missing, old, or wrong, and Lookout does not change them."
-    page::state "Where it comes from" $url "" none
+    page::say "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."
+    page::state "Source" $url "" none
     if {$active && [dict get $s credit] ne ""} { page::state "Made by" [dict get $s credit] "" none }
     if {![dict exists [dict get $s links] $url]} return
-    set more [list [list [expr {[dict get $s busy] ? "Reading it…" : "Read it again"}] [list ::lookout::online refresh $url]]]
+    set more [list [list [expr {[dict get $s busy] ? "Loading…" : "Reload"}] [list online::Reload $url]]]
     if {![dict exists $known $url]} { lappend more [list Remove [list online::Remove $url]] }
     page::buttons $more
+}
+
+# The services answer for each file again, also for one that is fresh by their own word.
+proc online::Reload {url} {
+    kept::again
+    ::lookout::online refresh $url
 }
 
 proc online::Remove {url} {
@@ -285,11 +289,11 @@ proc online::Add {} {
     variable link
     variable wanted
     set s [State]
-    page::say "A map service gives you the link: a MapLibre style, or a TileJSON."
-    page::field Link [expr {$wanted ne "" ? "Reading it…" : "It begins with https:// and often ends with .json"}] $link {set ::online::link} online::Go 0 url
+    page::say "Paste a link to a MapLibre style or a TileJSON."
+    page::field Link [expr {$wanted ne "" ? "Loading…" : "Begins with https://"}] $link {set ::online::link} online::Go 0 url
     if {$wanted eq ""} { Problem $s }
     page::buttons {{"Add it" online::Go main} {"From a file" online::File}}
-    page::say "Not for navigation. Lookout shows the chart as its maker drew it."
+    page::say "Not for navigation. Lookout does not check this chart."
 }
 
 proc online::Go {} {

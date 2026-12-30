@@ -36,6 +36,11 @@ extern "C" {
  * it has; the core does not deduplicate. */
 int lookout_charts_add(lookout *h, const char *const *paths, size_t n);
 
+/* As lookout_charts_add, and it returns at once: the files open on a thread of their
+ * own, and all of them come to the picture together. lookout_charts_waiting counts them
+ * until then. Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_add_behind(lookout *h, const char *const *paths, size_t n);
+
 /* How many charts the library holds. */
 uint32_t lookout_charts_count(lookout *h);
 
@@ -43,6 +48,35 @@ uint32_t lookout_charts_count(lookout *h);
  * it and it can miss a danger. NULL for each other chart. It still draws, so the
  * app must say it. The text is valid until the charts change. */
 const char *lookout_chart_outdated(lookout *h, uint32_t i);
+
+/* The path of the file at `i` of those that did not open, and in `reason` why.
+ * NULL past the last one. A file that opens later is off the list. Both texts are
+ * valid until the charts change. */
+const char *lookout_chart_refused(lookout *h, uint32_t i, const char **reason);
+uint32_t lookout_charts_refused(lookout *h);
+
+/* How many files of lookout_charts_add_behind still open. Until it is 0, water with
+ * no chart in the picture can have one of these. */
+uint32_t lookout_charts_waiting(lookout *h);
+
+/* Those of the files that still open, such as the ones around the place where the
+ * person is now, come to the picture before the others. Any other path does nothing.
+ * Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_sooner(lookout *h, const char *const *paths, size_t n);
+
+/* 1 until each file that lookout_charts_sooner took is in the picture or is refused.
+ * lookout_charts_waiting cannot tell it, as the other files can come first. */
+int lookout_charts_coming(lookout *h);
+
+/* The path of the file at `i` of the open charts that draw from their own file and
+ * lack an update, as its file is damaged or missing. NULL past the last one. Such a
+ * chart draws as a complete one does, so the app must say it. The text is valid until
+ * the charts change. */
+const char *lookout_chart_lacking(lookout *h, uint32_t i);
+
+/* Another number each time that lookout_chart_refused or lookout_chart_lacking have
+ * other files, also when there are as many as before. */
+uint32_t lookout_chart_faults(lookout *h);
 
 /* ---- the bake --------------------------------------------------------------
  *
@@ -449,6 +483,12 @@ int lookout_chart_sets_add(lookout_chart_sets *s, const char *path);
  * reads it, and the result raises lookout_chart_sets_changed the same as any
  * other scan. */
 int lookout_chart_sets_rescan(lookout_chart_sets *s, const char *path);
+/* With `on`, the cells of an office are charts as they are: lookout_chart_sets_compose
+ * lists their own files, and lookout_chart_set_to_prepare does not. A cell in a .zip
+ * and a picture still have to be prepared. A prepared chart that is not older than its
+ * file stays in use. Saved, and off at first. Each set is read again. */
+void lookout_chart_sets_set_from_files(lookout_chart_sets *s, int on);
+int lookout_chart_sets_from_files(lookout_chart_sets *s);
 /* Take a folder off the list. 1 when it was on it. This deletes nothing: what
  * a bake produced is the shell's to remove. */
 int lookout_chart_sets_remove(lookout_chart_sets *s, const char *path);
@@ -466,6 +506,13 @@ int lookout_chart_sets_set_managed(lookout_chart_sets *s, const char *path, int 
  * the list lookout_open_charts_in_window reads. Two sets may overlap, and a
  * cell in both is listed once. Borrowed until the list changes. */
 const char *const *lookout_chart_sets_compose(lookout_chart_sets *s, size_t *out_n);
+
+/* West, south, east, and north of each chart of lookout_chart_sets_compose, in its
+ * order, so 4 * *out_n numbers. A shell opens the charts near the view first, as a
+ * library of thousands takes time to open. The four are NaN for a chart whose place is
+ * not known. East is above 180 for a chart over the 180th meridian. Borrowed as the
+ * list is. */
+const double *lookout_chart_sets_compose_boxes(lookout_chart_sets *s, size_t *out_n);
 
 
 /* ---- raster underlay ---------------------------------------------------
@@ -1010,7 +1057,18 @@ typedef struct {
     /* 1 when the download numbered `run` came by itself, and no person ordered
      * it. */
     uint8_t look_run;
+    /* Where the charts come from, a LOOKOUT_NOAA_FROM_* value. The build of the
+     * core says it. */
+    uint8_t store;
+    /* When that store last looked at NOAA, in unix seconds, or 0. An old time
+     * means that NOAA can have newer charts. Always 0 with LOOKOUT_NOAA_FROM_NOAA. */
+    int64_t store_looked_at;
 } lookout_noaa_state;
+
+/* lookout_noaa_state.store */
+#define LOOKOUT_NOAA_FROM_NOAA  0
+#define LOOKOUT_NOAA_FROM_STORE 1 /* copies of NOAA's charts, with a signed list */
+#define LOOKOUT_NOAA_FROM_TEST  2 /* the same with a key for tests: never a release */
 
 /* lookout_noaa_state.look */
 #define LOOKOUT_NOAA_LOOK_OFF     0 /* nobody asked for them */
@@ -1196,7 +1254,8 @@ void lookout_noaa_download(lookout_noaa *n, const char *region_ids,
 
 /* One region: what it covers, and how much of it the managed sets hold. */
 typedef struct {
-    /* The cells the region selects. */
+    /* The cells the region selects. One that a store has no file of counts only
+     * when it is here. */
     uint32_t cells;
     /* Of those, the ones a managed set draws now. These are the charts
      * lookout_noaa_apply deletes when the region is given back. A cell that
@@ -1218,6 +1277,9 @@ typedef struct {
      * a lost connection left its charts unfinished. A picker ticks it as
      * well, because the mariner has asked for it. */
     uint8_t coming;
+    /* 1 when the region is in the record of downloaded water, also when some of
+     * its charts are not here. */
+    uint8_t ordered;
     /* Of `held`, the charts with a newer edition or update in the catalog. */
     uint32_t newer;
     /* Of `held`, the charts whose newest file is on the device while an older
@@ -1294,6 +1356,65 @@ size_t lookout_noaa_gives_back(lookout_noaa *n, const char *picked_ids,
  * 0. The count follows the sets, so a shell reads it again when
  * lookout_chart_sets_changed returns 1. */
 uint32_t lookout_noaa_outdated(lookout_noaa *n);
+
+/* The bytes that lookout_noaa_update loads for those charts. */
+uint64_t lookout_noaa_update_size(lookout_noaa *n);
+
+/* The name of a chart. */
+typedef struct {
+    char text[12];
+} lookout_noaa_name;
+
+/* The charts here that are the newest ones of the store of this build, while
+ * NOAA has a newer one. */
+#define LOOKOUT_NOAA_BEHIND 0
+/* The charts of the region that the store has no file of and that are not here. */
+#define LOOKOUT_NOAA_ABSENT 1
+/* The charts of the ordered regions that the store has and that are not here.
+ * None while work runs, as they can still come. One that nobody asked for yet, as
+ * NOAA made it later, counts in lookout_noaa_outdated and comes with the update. */
+#define LOOKOUT_NOAA_UNLOADED 2
+/* The charts here that NOAA cancelled. They draw no more. */
+#define LOOKOUT_NOAA_CANCELLED 3
+
+/* Fill `out` with up to `cap` names of these charts, and return how many there
+ * are. Only LOOKOUT_NOAA_ABSENT reads `region_id`. 0 when the charts come from
+ * NOAA and not from a store. */
+size_t lookout_noaa_names(lookout_noaa *n, int of, const char *region_id,
+                          lookout_noaa_name *out, size_t cap);
+
+/* Where a chart that draws came from. */
+typedef struct {
+    /* The dataset name, with a zero at its end */
+    char name[64];
+    uint32_t edition;
+    uint32_t update;
+    /* When this device compared the file with the signed list of the store, in seconds
+     * since 1970, or 0. */
+    int64_t checked_at;
+    /* The SHA-256 of the file on that list. All zero when `checked` is 0. */
+    uint8_t hash[32];
+    /* 1 for a chart that the app loaded, 0 for one that a person added. */
+    uint8_t managed;
+    /* 1 when the file was the one on the list that the key of this build signed. */
+    uint8_t checked;
+    /* 0 when nobody can tell, 1 when this is the newest one, 2 when a newer one can be
+     * loaded, and 3 when NOAA has a newer one that the store does not have yet. */
+    uint8_t newer;
+    /* What the list of NOAA says of a chart with this name: the day of issue as NOAA
+     * writes it, such as 20250903, the scale 1:N, and the long name. The day is empty when
+     * the list has another edition or update. All empty for a chart that is not NOAA's. */
+    char issued[12];
+    uint32_t scale;
+    char title[128];
+    /* When this device loaded it, in seconds since 1970. 0 for the chart of a person. */
+    int64_t loaded_at;
+} lookout_noaa_origin;
+
+/* Fill `out` for the chart at `path`, a path of lookout_chart_sets_compose. Returns 0
+ * when no such chart draws. It reads a small file, so call it for the few charts that a
+ * page shows, and not for all of them. */
+int lookout_noaa_origin_of(lookout_noaa *n, const char *path, lookout_noaa_origin *out);
 
 /* How many of the managed sets' cells NOAA has withdrawn: the catalog no longer
  * lists them, so they get no new edition and no update. On the terms of

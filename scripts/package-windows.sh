@@ -20,7 +20,8 @@ esac
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
 
-"$zig" build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast
+. scripts/chart-store.sh
+"$zig" build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast $store
 "$zig" ar d zig-out/lib/libtile57.a compiler_rt.obj
 
 cd ztk
