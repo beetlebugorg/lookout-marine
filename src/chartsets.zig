@@ -962,6 +962,43 @@ pub const Sets = struct {
         gop.value_ptr.name = name;
     }
 
+    /// The chart that draws from `path`, a path of `compose`.
+    pub const Drawn = struct {
+        name: []u8,
+        edition: u32,
+        update: u32,
+        managed: bool,
+        /// The directory of the file that the chart was made from. Empty when that file is
+        /// not here, or is newer than what draws.
+        source: []u8,
+
+        pub fn free(d: Drawn, alloc: std.mem.Allocator) void {
+            alloc.free(d.name);
+            alloc.free(d.source);
+        }
+    };
+
+    /// Null when no switched-on set has it. Owned by `alloc`.
+    pub fn drawn(self: *Sets, alloc: std.mem.Allocator, path: []const u8) !?Drawn {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.rows.items) |r| {
+            if (!r.on) continue;
+            for (r.openable) |o| {
+                if (!std.mem.eql(u8, o.path, path)) continue;
+                const source = if (o.stale) "" else for (r.files) |f| {
+                    if (f.kind != .source or !std.ascii.eqlIgnoreCase(library.stemOf(std.mem.span(f.name)), o.name)) continue;
+                    if (f.edition != o.edition or f.update != o.update) continue;
+                    break std.fs.path.dirname(std.mem.span(f.path)) orelse "";
+                } else "";
+                const name = try alloc.dupe(u8, o.name);
+                errdefer alloc.free(name);
+                return .{ .name = name, .edition = o.edition, .update = o.update, .managed = r.managed, .source = try alloc.dupe(u8, source) };
+            }
+        }
+        return null;
+    }
+
     pub fn freeHeld(alloc: std.mem.Allocator, cells: []Held) void {
         for (cells) |h| alloc.free(h.name);
         alloc.free(cells);
