@@ -3,6 +3,9 @@ take chart
 size tall
 go 38.9760 -76.4590 12000
 take chart-tall
+# The same water on a tablet and on a phone, for the page of the app on the website
+# of beetlebug. `chart` is the computer there.
+foreach size {tablet phone} { size $size; go 38.9700 -76.4590 12000; take device-$size }
 size desktop
 go 38.9690 -76.4590 12000
 screen::scheme night

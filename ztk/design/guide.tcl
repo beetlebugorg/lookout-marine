@@ -3,14 +3,14 @@
 # `phone` for a page about small screens. So no page mixes the two. The picture
 # `share` of a shared link has a size of its own, 2 to 1, and so has `tall`, for the
 # top of the first page. The page cuts off as much of its upper end as the words
-# beside it need.
+# beside it need. `tablet` is for the page of the app on the website of beetlebug.
 #
 #     lookout design/guide.tcl FOLDER SCENE ?CELLS?
 lassign $argv folder scene cells
 # These two start with a folder of cells that are not ready yet.
 set argv [expr {$scene in {coming prepare} ? [list $cells] : {}}]
 source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
-set sizes {desktop {1000 700} phone {390 844} share {1000 500} tall {1000 1440}}
+set sizes {desktop {1000 700} phone {390 844} share {1000 500} tall {1000 1440} tablet {820 1180}}
 
 proc wait {condition {ms 30000}} {
     set end [expr {[clock milliseconds] + $ms}]
