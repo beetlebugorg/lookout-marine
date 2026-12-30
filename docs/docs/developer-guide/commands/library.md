@@ -109,7 +109,7 @@ Show "Same as NOAA on 25 December" only with a `same` above 0. It stays as it is
 | Verb of `lookout::online` | Kind | What it does |
 |---|---|---|
 | `add LINK` | Action | Reads a MapLibre style or a TileJSON, keeps the link, and shows the map |
-| `state` | State | A dict: `active`, the link on the screen, its `credit`, the last `problem`, `busy`, and `links` as `URL NAME ...` |
+| `state` | State | A dict: `active`, the link on the screen, its `credit`, the last `problem`, `busy`, `missing`, which is 1 while a part of the map in view did not come, `lacks`, the services of those parts, and `links` as `URL NAME ...` |
 | `select ?URL?` | Action | Shows a map of the list, or with no link the chart of Lookout |
 | `refresh URL`, `remove URL` | Action | Reads the link again, or forgets it |
 | `picture URL LON LAT ZOOM WIDTH HEIGHT ?-render BOOL? -command CMD` | Question | A small picture for a list: `ready PPM`, `pending`, or `none`. After `pending`, ask again at `<<LookoutOnline>>` |

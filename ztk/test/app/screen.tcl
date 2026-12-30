@@ -252,7 +252,7 @@ proc core::screen {} {
     does online {verb args} {
         set url [lindex $args 0]
         switch $verb {
-            state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 added 0 links {}} $::core::online] }
+            state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 lacks "" added 0 links {}} $::core::online] }
             add {
                 if {[info exists ::core::late]} return
                 dict set ::core::online problem ""

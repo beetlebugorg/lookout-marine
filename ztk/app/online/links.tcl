@@ -73,7 +73,7 @@ proc online::Path {url} {
 
 proc online::State {} {
     set s [::lookout::online state]
-    expr {$s eq "" ? {active "" credit "" problem "" busy 0 missing 0 added 0 links {}} : $s}
+    expr {$s eq "" ? {active "" credit "" problem "" busy 0 missing 0 lacks "" added 0 links {}} : $s}
 }
 proc online::shown {} { expr {[dict get [State] active] ne ""} }
 

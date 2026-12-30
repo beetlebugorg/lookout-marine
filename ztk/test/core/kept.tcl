@@ -95,7 +95,7 @@ busy 3600
 check "too many requests: the kept file shows" {[keeps check/1.png] eq {200 1 get}}
 check "and the service gets no request more, for a kept one or another one" {[many check/1.png plain/1.png check/50.png check/51.png] eq {{200 2 429 2} 0}}
 check "it gets the time that it wants" {abs([rests] - [clock milliseconds] - 3600000) < 60000}
-check "the app says so" {[kept::pause] == 1}
+check "it has a rest, and no chart lacks a part by it" {[kept::Rests $server/keep/1.png] && ![kept::pause]}
 set kept::resting {}
 busy 31536000
 keeps check/1.png
@@ -138,6 +138,7 @@ foreach status {429 503} {
 }
 # Nobody needs the first one any more, so the next one asks.
 dict set kept::resting [net::Host $server] 1
+forget
 set end ""
 kept::get a $server/keep/never/1.png {apply {{args} {}}}
 kept::get b $server/keep/never/2.png {apply {{bytes status} { set ::end $status }}}
@@ -146,4 +147,7 @@ kept::drop [lindex [dict values $kept::first] 0]
 check "the first one goes: the next one asks" {[until {$::end ne "" || $kept::first eq "" && $kept::held eq ""}] && $kept::first eq ""}
 kept::drop
 set kept::resting {}
+# The request of the first one can still be on its way, and the next test reads the log.
+until {[string match */never/1.png* [asked]]} 5000
+settled
 #: end

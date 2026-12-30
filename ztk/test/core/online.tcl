@@ -200,9 +200,21 @@ if {$start eq "first"} {
     online::Select $server/gap.json
     check "one tile that does not come: the app says so" {[until {[string match "Parts of this chart are missing*" [.credit cget -text]]}]}
     check "and it says so for as long as the hole is there" {![until {![string match "Parts of this chart are missing*" [.credit cget -text]]} 2000]}
+    # Two services: one wants a rest, and the chart of the other one has a hole.
+    set other [string map {127.0.0.1 localhost} $server]
+    online::Select $server/rest.json
+    check "a service that wants a rest: the app says so" {[until {[string match "*its service is busy*" [.credit cget -text]]}]}
+    online::Select $other/gap.json
+    check "the chart of another service: the app says no word of the rest" {[until {[S active] eq "$other/gap.json" && [string match "*no answer from its service*" [.credit cget -text]]}] && [kept::Rests $server/x]}
+    until 0 1000
+    forget
+    dict set kept::resting [net::Host $server] 1
+    kept::Back [net::Host $server]
+    check "the rest is over: the other service is not asked again" {![until {[asked] ne ""} 2000]}
     online::Select $server/style.json
     until {[S active] eq "$server/style.json"}
-    lookout::online remove $server/gap.json
+    foreach link [list $server/gap.json $server/rest.json $other/gap.json] { lookout::online remove $link }
+    set kept::resting {}
 
     # A map has room for some sources only, and a chart that goes gives its place back.
     set seen {}

@@ -229,18 +229,29 @@ test hud.credit-3 {a service that is busy and wants no request for a time: the a
     screen_on phone {*}$::harbor
     core::tell Online
     dict set kept::resting https://maps.example [expr {[clock milliseconds] + 60000}]
-    dict set ::core::online missing 1
+    set ::core::online [dict merge $::core::online {missing 1 lacks {https://b.example https://maps.example}}]
     core::tell Online
     set out [list [.credit cget -text] [word .credit]]
     dict set kept::resting https://maps.example 1
     kept::Back https://maps.example
     lappend out [core::calls {online refresh *}]
-    dict set ::core::online missing 0
+    set ::core::online [dict merge $::core::online {missing 0 lacks {}}]
     core::tell Online
     kept::Back https://maps.example
     lappend out [llength [core::calls {online refresh *}]]
 } -cleanup { set kept::resting {} } -result {{Parts of this chart are missing: its service is busy.
 © The mappers} {} {{online refresh https://maps.example.org/style.json}} 1}
+
+test hud.credit-4 {the rest of a service changes nothing for a chart that lacks parts of another one} -body {
+    screen_on phone {*}$::harbor
+    dict set kept::resting https://a.example [expr {[clock milliseconds] + 60000}]
+    set ::core::online [dict merge $::core::online {missing 1 lacks https://b.example}]
+    core::tell Online
+    set out [list [lindex [split [.credit cget -text] \n] 0]]
+    dict set kept::resting https://a.example 1
+    kept::Back https://a.example
+    lappend out [core::calls {online refresh *}]
+} -cleanup { set kept::resting {} } -result {{Parts of this chart are missing: no answer from its service.} {}}
 
 test setup.online-1 {the first screen leads to the online charts} -body {
     screen_on phone

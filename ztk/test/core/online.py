@@ -133,7 +133,9 @@ class Service(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         with open(os.path.join(here, "log"), "a") as f:
             f.write(f"{self.client_address[1]} {self.path}\n")
-        base = f"http://127.0.0.1:{self.server.server_port}"
+        # The name `localhost` stands for another service.
+        name = "localhost" if self.headers.get("Host", "").startswith("localhost") else "127.0.0.1"
+        base = f"http://{name}:{self.server.server_port}"
         source = {"type": "raster", "tiles": [base + "/t/{z}/{x}/{y}.png"], "tileSize": 256, "minzoom": 0, "maxzoom": 16, "attribution": CREDIT}
         if self.path == "/style.json":
             style = {"version": 8, "name": "Harbor map", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
@@ -159,6 +161,12 @@ class Service(http.server.BaseHTTPRequestHandler):
             source["tiles"] = [base + "/gap/{z}/{x}/{y}.png"]
             style = {"version": 8, "name": "Gap", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
             self.answer(200, json.dumps(style).encode())
+        elif self.path == "/rest.json":
+            source["tiles"] = [base + "/rest/{z}/{x}/{y}.png"]
+            style = {"version": 8, "name": "Rest", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
+            self.answer(200, json.dumps(style).encode())
+        elif self.path.startswith("/rest/"):
+            self.answer(429, b"", **{"Retry-After": "600"})
         elif self.path.startswith("/gap/") and self.gap():
             self.answer(503, b"")
         elif self.path.startswith("/broken/"):
