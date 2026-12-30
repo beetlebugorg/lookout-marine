@@ -103,7 +103,7 @@ proc hud::Foot {} {
 }
 # The height of the lines at the top, with a rule below each
 proc hud::Over {} {
-    tcl::mathop::+ [expr {[winfo manager .bar.line] ne "" ? 36 + ![bare] : 0}] {*}[lmap w [Said] { expr {[winfo reqheight $w] + 1} }]
+    tcl::mathop::+ [expr {[winfo manager .bar.line] ne "" ? [winfo reqheight .bar.line] + ![bare] : 0}] {*}[lmap w [Said] { expr {[winfo reqheight $w] + 1} }]
 }
 
 # A long position with the word "Cross", and with larger text, is whole on a small phone too.

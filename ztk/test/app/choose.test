@@ -114,13 +114,41 @@ test choose.over-2 {while the scan shows, the button lays the own chart on it an
     lappend out [choose::shown]
 } -result {1 0 0 1 0}
 
+# A tap of a finger at X Y of the window
+proc touch {x y} {
+    ztk::inject . touch down 5 $x $y
+    ztk::inject . touch up 5 $x $y
+    drive::Wait 500
+    drive::Settle
+}
+test choose.over-5 {on a phone each touch of the button is one of the button, also on the edge above it} -body {
+    set out {}
+    foreach size {320x568 390x844} {
+        foreach warning {0 1} {
+            foreach from {-8 -4 0 1 2 3 20 42} {
+                bar $size layers [scans NOAA_RNC_1 0]
+                hud::chosen {speed depth chart}
+                if {$warning} { hud::status chart "Old charts may be missing a danger" }
+                drive::Settle
+                set b .bar.chart.over
+                set said [expr {[hud::Said] ne ""}]
+                # A warning has its own place above the line.
+                if {$said && $from < 0} continue
+                touch [expr {[winfo rootx $b] - [winfo rootx .] + 20}] [expr {[winfo rooty $b] - [winfo rooty .] + $from}]
+                if {[choose::shown] || ![dict get [lindex [::lookout::raster list] 0] active]} { lappend out "$size $warning $from" }
+            }
+        }
+    }
+    set out
+} -cleanup { hud::status chart "" } -result {}
+
 test choose.over-3 {the name and the button do not lie on each other, on a phone too} -body {
     lmap size {320x568 390x844 1280x800} {
         bar $size layers [scans NOAA_RNC_1 0]
         hud::chosen {speed depth chart}
         drive::Settle
         set w .bar.chart
-        list [expr {[winfo width $w.over] >= 44 && [winfo height $w.over] >= 36}] [expr {[winfo rootx $w.value] + [font measure [$w.value cget -font] [$w.value cget -text]] <= [winfo rootx $w.over] + 4}]
+        list [expr {[winfo width $w.over] >= 44 && [winfo height $w.over] >= 44}] [expr {[winfo rootx $w.value] + [font measure [$w.value cget -font] [$w.value cget -text]] <= [winfo rootx $w.over] + 4}]
     }
 } -result {{1 1} {1 1} {1 1}}
 
