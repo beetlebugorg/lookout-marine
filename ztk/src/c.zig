@@ -221,6 +221,11 @@ pub const NoaaOrigin = extern struct {
     hash: [32]u8 = @splat(0),
     managed: u8 = 0,
     checked: u8 = 0,
+    newer: u8 = 0,
+    issued: [12]u8 = @splat(0),
+    scale: u32 = 0,
+    title: [128]u8 = @splat(0),
+    loaded_at: i64 = 0,
 };
 /// `lookout_noaa_state`
 pub const NoaaState = extern struct {
