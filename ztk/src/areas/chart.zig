@@ -476,6 +476,8 @@ fn goJob(x: *Chart, g: Go) void {
     v.lat = g.at[1];
     if (g.zoom) |z| v.zoom = z;
     if (g.rotation) |d| v.rotation_deg = d;
+    // Far out, the edge of the world holds the chart away from a place in the north.
+    if (g.scale != null) v.zoom = @max(v.zoom, 10);
     api.set_view(h, &v);
     const n = g.scale orelse return;
     // The scale of a zoom depends on the latitude, so it is read at the new

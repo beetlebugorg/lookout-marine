@@ -1057,7 +1057,18 @@ typedef struct {
     /* 1 when the download numbered `run` came by itself, and no person ordered
      * it. */
     uint8_t look_run;
+    /* Where the charts come from, a LOOKOUT_NOAA_FROM_* value. The build of the
+     * core says it. */
+    uint8_t store;
+    /* When that store last looked at NOAA, in unix seconds, or 0. An old time
+     * means that NOAA can have newer charts. Always 0 with LOOKOUT_NOAA_FROM_NOAA. */
+    int64_t store_looked_at;
 } lookout_noaa_state;
+
+/* lookout_noaa_state.store */
+#define LOOKOUT_NOAA_FROM_NOAA  0
+#define LOOKOUT_NOAA_FROM_STORE 1 /* copies of NOAA's charts, with a signed list */
+#define LOOKOUT_NOAA_FROM_TEST  2 /* the same with a key for tests: never a release */
 
 /* lookout_noaa_state.look */
 #define LOOKOUT_NOAA_LOOK_OFF     0 /* nobody asked for them */
@@ -1243,7 +1254,8 @@ void lookout_noaa_download(lookout_noaa *n, const char *region_ids,
 
 /* One region: what it covers, and how much of it the managed sets hold. */
 typedef struct {
-    /* The cells the region selects. */
+    /* The cells the region selects. One that a store has no file of counts only
+     * when it is here. */
     uint32_t cells;
     /* Of those, the ones a managed set draws now. These are the charts
      * lookout_noaa_apply deletes when the region is given back. A cell that
@@ -1265,6 +1277,9 @@ typedef struct {
      * a lost connection left its charts unfinished. A picker ticks it as
      * well, because the mariner has asked for it. */
     uint8_t coming;
+    /* 1 when the region is in the record of downloaded water, also when some of
+     * its charts are not here. */
+    uint8_t ordered;
     /* Of `held`, the charts with a newer edition or update in the catalog. */
     uint32_t newer;
     /* Of `held`, the charts whose newest file is on the device while an older
@@ -1341,6 +1356,32 @@ size_t lookout_noaa_gives_back(lookout_noaa *n, const char *picked_ids,
  * 0. The count follows the sets, so a shell reads it again when
  * lookout_chart_sets_changed returns 1. */
 uint32_t lookout_noaa_outdated(lookout_noaa *n);
+
+/* The bytes that lookout_noaa_update loads for those charts. */
+uint64_t lookout_noaa_update_size(lookout_noaa *n);
+
+/* The name of a chart. */
+typedef struct {
+    char text[12];
+} lookout_noaa_name;
+
+/* The charts here that are the newest ones of the store of this build, while
+ * NOAA has a newer one. */
+#define LOOKOUT_NOAA_BEHIND 0
+/* The charts of the region that the store has no file of and that are not here. */
+#define LOOKOUT_NOAA_ABSENT 1
+/* The charts of the ordered regions that the store has and that are not here.
+ * None while work runs, as they can still come. One that nobody asked for yet, as
+ * NOAA made it later, counts in lookout_noaa_outdated and comes with the update. */
+#define LOOKOUT_NOAA_UNLOADED 2
+/* The charts here that NOAA cancelled. They draw no more. */
+#define LOOKOUT_NOAA_CANCELLED 3
+
+/* Fill `out` with up to `cap` names of these charts, and return how many there
+ * are. Only LOOKOUT_NOAA_ABSENT reads `region_id`. 0 when the charts come from
+ * NOAA and not from a store. */
+size_t lookout_noaa_names(lookout_noaa *n, int of, const char *region_id,
+                          lookout_noaa_name *out, size_t cap);
 
 /* How many of the managed sets' cells NOAA has withdrawn: the catalog no longer
  * lists them, so they get no new edition and no update. On the terms of

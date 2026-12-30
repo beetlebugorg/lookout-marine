@@ -68,17 +68,20 @@ charts come from.
 ![The first screen of Lookout](../img/start.webp)
 
 - **Get free charts from NOAA.** For the waters of the United States.
-- **Open charts on this device.** For charts that you already have as files. A window opens at
-  once, where you choose them.
-- **Choose an online chart.** A map from the internet. It needs a connection.
+- **Choose an online chart.** A map from the internet. It needs a connection for the
+  parts that you have not seen yet.
+- **Open charts on this device.** For S-57 or S-101 charts that you already have as files. A
+  window opens at once, where you choose them.
 - **Set up later.** Closes the screen. You find all of this again when you press the three
   lines in the bar, and then **Charts**.
 
 **Go on** leads to the next step, and the arrow leads back. **Later** ends the setup.
 
-With charts from NOAA, the download starts first, when you press **I agree**. It goes on while
-you set the depths for your boat. The last page shows how far it is, and **Show the chart**
-closes it. With an online chart, the setup ends after your choice.
+With charts from NOAA, you see the rules of NOAA first. When you press **I agree**, the
+overview charts of all waters load, about 28 MB. Meanwhile you choose the waters that you
+want in detail. The download goes on while you set the depths for your boat and connect
+your instruments. The last page shows how far it is, and **Show the chart** closes it. With
+an online chart, the depths are left out.
 
 ### Setting the depths for your boat
 
@@ -98,14 +101,22 @@ You can change this later. It is on the page
 [Depths](mariner-settings.md#setting-the-safety-line-and-the-colors-of-the-water) in the
 settings.
 
+### Connecting your instruments
+
+The page **Connect** looks for NMEA 0183 gateways and Signal K servers on the network of your
+boat. Press **Connect** beside one that it found. With no find, press **Add** and type the
+address. The line **Position** tells when your boat is on the chart.
+
+You can go on without instruments. The bar at the foot keeps **Connect a GPS** for later.
+
 ## Getting your charts
 
 ### Getting charts from NOAA
 
 Choose your waters on the map or in the list, such as **Northeast**, from Maine to New
 Jersey. The foot of the page shows how many charts that is, and how large the download is.
-Press **Download**. NOAA has three rules for its charts. Read them and press **I agree**,
-and the download starts.
+Press **Download**. NOAA has three rules for its charts. If you did not accept them yet, read
+them and press **I agree**. Then the download starts.
 
 You can also switch on **Get charts as I move the map**, at the top of the page. Lookout
 then gets the charts of each place that you move to. This needs the internet, so

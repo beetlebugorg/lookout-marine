@@ -12,6 +12,15 @@ const clinks = @import("../chartlinks.zig");
 const capi = @import("../capi.zig");
 const clock = @import("../clock.zig");
 const bakejob = @import("../bakejob.zig");
+const chartstore = @import("../chartstore.zig");
+const options = @import("build_options");
+
+/// The store of charts that this build has. See addChartStore in build.zig.
+const store_of_build: ?chartstore.Store = if (options.chart_store.len == 0) null else .{
+    .base = options.chart_store,
+    .root = options.chart_store_root[0..32].*,
+    .floor = .{ .epoch = options.chart_store_epoch, .version = options.chart_store_version },
+};
 
 const gpa = capi.gpa;
 
@@ -67,6 +76,10 @@ export fn lookout_noaa_open(store: ?*anyopaque, sets: ?*anyopaque) ?*lookout_noa
     n.sets = @ptrCast(@alignCast(sets));
     n.baker = bakejob.noaa_baker;
     n.svc.reader = bakejob.reads;
+    n.svc.editions = bakejob.edition;
+    n.svc.store = store_of_build;
+    n.svc.store_is_test = options.chart_store_test;
+    if (n.store) |st| n.svc.kept_dir = std.fs.path.dirname(st.path) orelse "";
     n.follow();
     return n;
 }
@@ -201,6 +214,17 @@ export fn lookout_noaa_gives_back(n: ?*lookout_noaa, picked_ids: ?[*:0]const u8,
 export fn lookout_noaa_outdated(n: ?*lookout_noaa) u32 {
     const x = n orelse return 0;
     return x.outdated();
+}
+
+export fn lookout_noaa_update_size(n: ?*lookout_noaa) u64 {
+    const x = n orelse return 0;
+    return x.updateSize();
+}
+
+export fn lookout_noaa_names(n: ?*lookout_noaa, of: c_int, region_id: ?[*:0]const u8, out: ?[*]noaajob.Name, cap: usize) usize {
+    const x = n orelse return 0;
+    const which = std.enums.fromInt(noaajob.NamesOf, of) orelse return 0;
+    return x.namesOf(which, span(region_id), if (out) |o| o[0..cap] else &.{});
 }
 
 export fn lookout_noaa_withdrawn(n: ?*lookout_noaa) u32 {

@@ -96,7 +96,7 @@ A release comes out each morning, after the QA pass of the night.
 1. At midnight the coordinator names the head of `main` as the release candidate. A PR that merges later goes into the next release.
 2. The coordinator and each worker run the QA pass on the candidate, each on its platform: the tests, the release build, and the user paths of the notes. A worker reports pass or fail for each area, with the faults that stop the release first.
 3. A fault that stops the release gets a fix PR, and the fix goes through the loop. Each other fault gets an issue with a milestone and a line in the known limits of the notes.
-4. The coordinator makes the version PR with the notes and merges it.
+4. The coordinator makes the version PR with the notes and merges it. The PR also puts the newest number of the list of charts into `scripts/chart-store.sh`, after a check of its signature with the root key. Then a package of this version loads charts on a new device: with a number that is too high, it refuses every list.
 5. The coordinator waits for a green CI run of `main`, and then tags. It watches the release jobs, checks the packages, and adds the highlights to the release notes.
 6. The workers do not stop for a release.
 

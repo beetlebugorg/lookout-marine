@@ -48,7 +48,8 @@ for f in "$libs"/usr/lib/aarch64-linux-gnu/*.a "$libs"/usr/lib/aarch64-linux-gnu
 done
 
 pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72-aes-sha2'
-"$zig" build lib $pi -Doptimize=fast --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
+. "$top/scripts/chart-store.sh"
+"$zig" build lib $pi -Doptimize=fast $store --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
 # The plugins are wasm, so they are the same on each system.
 "$zig" build plugins -Doptimize=fast
 # The app with its plugins, and the small program that measures the chart.

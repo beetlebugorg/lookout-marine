@@ -12,6 +12,8 @@ namespace eval looks {
     variable since 0
     # 1 when a person takes a network that can cost money, until the app ends
     variable costs 0
+    # 1 from the agreement at the first start until the overview charts are here
+    variable overview 0
     # What the device said of the network last
     variable network ""
 }
@@ -47,8 +49,21 @@ proc looks::Moved {} {
 # on this device.
 proc looks::Ask {} {
     variable since 0
-    ::lookout::noaa look [expr {[On] && ![Costly]}]
+    variable overview
+    # A new person sees no word on charts that are not here before the choice is made.
+    if {!$overview && ![On] && ([winfo exists .start] || [setup::on])} return
+    if {$overview && ![On]} {
+        set s [::lookout::noaa state]
+        if {$s ne "" && [dict get $s look] eq "done"} { set overview 0 }
+    }
+    ::lookout::noaa look [expr {[Costly] ? 0 : [On] ? 1 : $overview ? "overview" : 0}]
     page::refresh Waters
+}
+
+# Gets the overview charts of all waters, one time: about 100, and small.
+proc looks::Overview {} {
+    variable overview 1
+    Ask
 }
 
 proc looks::Network {state} {
@@ -81,6 +96,7 @@ proc looks::Agreed {} { Turn 1 }
 # Stop ends all of it. What a person stopped does not begin again by itself.
 proc looks::Stop {} {
     ::lookout::noaa stop
+    variable overview 0
     if {![On]} return
     Turn 0
     if {[page::at] ne "Waters"} { screen::note "Automatic charts are off. Turn them on in Charts from NOAA." }
@@ -99,10 +115,10 @@ proc looks::Words {s} {
     set look [dict get $s look]
     if {$look eq "store"} { return "Charts can't be saved. Is this device full?" }
     if {$look eq "full"} { return "This device is almost full. Free some space to get more charts." }
-    if {$look eq "refused"} { return "NOAA does not answer. Trying again in [Soon [dict get $s again]]." }
+    if {$look eq "refused"} { return "[string toupper [noaa::Source] 0 0] does not answer. Trying again in [Soon [dict get $s again]]." }
     if {$look eq "network"} { return "Waiting for the network. The charts on this device stay." }
     if {[Costly]} { return "Paused: this network may cost money." }
-    if {![dict get $s catalog]} { return "Asking NOAA for the list of charts…" }
+    if {![dict get $s catalog]} { return "Asking [noaa::Source] for the list of charts…" }
     if {$look eq "getting"} {
         set n [dict get $s lacks]
         return [expr {$n ? "Getting [charts::Count $n chart] for this place." : "Getting more charts."}]

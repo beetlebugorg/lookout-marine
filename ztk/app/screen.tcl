@@ -666,7 +666,11 @@ proc screen::Bar {width h} {
     set is [list $width $one $low $slim $ids $grown $wide $fix]
     if {$is eq $form} return
     set form $is
+    set bare [hud::bare]
+    # A number that comes by itself leaves the tray.
+    if {$ids ne $::hud::cells && [change::on]} { after idle change::Fill }
     set ::hud::cells $ids
+    if {[hud::bare] != $bare} hud::Fix
     foreach w [grid slaves $n] { grid forget $w }
     foreach w {.bar.fix .bar.turn .follow .compass .bar.strip.left .bar.strip.mid .bar.strip.right} { if {[winfo manager $w] eq "pack"} { pack forget $w } }
     hud::Narrows [expr {!$one}]
@@ -702,7 +706,9 @@ proc screen::Bar {width h} {
         if {$apart && $id eq "zoom"} { grid columnconfigure $n $column -minsize 98 } else { grid columnconfigure $n $column -weight 1 -uniform cell }
         incr i
     }
-    for {set k [expr {!$one}]} {$k < $across} {incr k} { Rule $k [expr {$begin + 2 * $k - 1}] 0 $lines }
+    if {$ids ne ""} { for {set k [expr {!$one}]} {$k < $across} {incr k} { Rule $k [expr {$begin + 2 * $k - 1}] 0 $lines } }
+    # A frame that lost its last child keeps its old size.
+    $n configure -height 1
     if {$one} {
         set tail [expr {$begin + 2 * $across - 1}]
         # The free room is never at the right of the buttons, also with no number.

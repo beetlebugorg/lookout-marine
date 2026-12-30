@@ -56,6 +56,8 @@ const Service = struct {
         .apply = apply,
         .gives_back = givesBack,
         .outdated = outdated,
+        .update_size = updateSize,
+        .names = names,
         .withdrawn = withdrawn,
         .update = update,
         .@"resume" = goOn,
@@ -137,6 +139,11 @@ const Service = struct {
         defer x.order_mu.unlock(testing.io);
         return std.mem.eql(u8, want, x.order[0..x.order_len]);
     }
+    fn ended(x: *@This(), want: []const u8) bool {
+        x.order_mu.lockUncancelable(testing.io);
+        defer x.order_mu.unlock(testing.io);
+        return std.mem.endsWith(u8, x.order[0..x.order_len], want);
+    }
     fn apply(n: *c.Noaa, ids: [*:0]const u8, folder: [*:0]const u8, again: c_int) callconv(.c) u32 {
         did(n, "apply {s} {s} {d}", .{ ids, folder, again });
         of(n).state.outcome = .running;
@@ -144,6 +151,18 @@ const Service = struct {
     }
     fn givesBack(_: *c.Noaa, _: [*:0]const u8, out: ?[*]c.Text, _: usize) callconv(.c) usize {
         out.?[0] = "d17";
+        return 1;
+    }
+    fn updateSize(_: *c.Noaa) callconv(.c) u64 {
+        return 2_000_000;
+    }
+    fn names(_: *c.Noaa, of_what: c.NoaaNames, region: [*:0]const u8, out: ?[*]c.NoaaName, cap: usize) callconv(.c) usize {
+        const name = switch (of_what) {
+            .behind => "US5MD1MC",
+            .absent => if (std.mem.eql(u8, std.mem.span(region), "d5")) "US5MD1ND" else return 0,
+            .unloaded, .cancelled => return 0,
+        };
+        if (cap > 0) @memcpy(out.?[0].text[0..name.len], name);
         return 1;
     }
     fn outdated(_: *c.Noaa) callconv(.c) u32 {
@@ -521,6 +540,7 @@ const Core = struct {
         .withdrawn = isWithdrawn,
         .scheme_shown = schemeShown,
         .atlas_cache_ready = symbolsReady,
+        .online_cache_dir = onlineFolder,
         .s52_color = s52Color,
         .zoom_delta_for_scale = delta,
         .pan_logical = pan,
@@ -1160,6 +1180,12 @@ const Core = struct {
     var symbols: c_int = 1;
     fn symbolsReady() callconv(.c) c_int {
         return symbols;
+    }
+    fn onlineFolder(out: [*]u8, cap: usize) callconv(.c) usize {
+        const dir = "/cache/lookout/online";
+        if (cap <= dir.len) return 0;
+        @memcpy(out[0..dir.len], dir);
+        return dir.len;
     }
     fn isWithdrawn(h: *c.Handle) callconv(.c) c_int {
         return @intFromBool(of(h).withdrawn);
@@ -2955,7 +2981,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("llength [lookout::noaa state]", "62");
+        try r.until("dict size [lookout::noaa state]", "37");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2989,7 +3015,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
 
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
-        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
+        try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 ordered 0 absent {} newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 ordered 0 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
         // On a network that can cost money no list comes by itself.
         const asked = x.dues;
         _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");
@@ -3021,6 +3047,12 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         }
         try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .coming = 1 }, r.core.better);
         x.lacks = &.{};
+        // The overview needs no switch, and a view closer in asks for no more detail.
+        _ = try r.it.eval("lookout::noaa looks 0; lookout::chart go -76.5 38.9 -zoom 12 -ease 0; lookout::noaa look 1; lookout::noaa look overview");
+        for (0..10_000) |_| {
+            if (x.ended(" at 6.0")) break;
+            testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
+        } else try testing.expectEqualStrings("look ... at 6.0", x.order[0..x.order_len]);
         try r.expect("expr {\"LookoutNoaa\" in $events}", "1");
         try r.expect("catch {lookout::noaa check weekly} m o; list $m [dict get $o -errorcode]", "{bad time \"weekly\": must be never, start, or daily} {LOOKOUT noaa ARGS}");
     }

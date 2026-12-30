@@ -157,7 +157,7 @@ proc hud::Fix {} {
             set clock [after [expr {($step - $old % $step) * 1000}] hud::Fix]
         }
         none {
-            set text "Connect\na GPS"
+            set text [expr {[bare] ? "Connect a GPS" : "Connect\na GPS"}]
             set name "Connect a GPS"
         }
     }
@@ -188,4 +188,5 @@ proc hud::Fix {} {
     # A position that somebody took out of the bar comes back while it is lost.
     if {($fixed eq "lost") != ($before eq "lost") && ![fixes]} screen::layout
     if {$at ne "" && [here::shown]} here::Again
+    if {$fixed ne $before} connect::Changed
 }

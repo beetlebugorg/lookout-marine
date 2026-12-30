@@ -214,7 +214,8 @@ proc page::Make {} {
     ztk::accessible .page.top.close -name Close
     frame .page.side
     frame .page.line -width 1
-    ztk::class .page.side add clear
+    # In a low window the list is longer than the panel, so it scrolls too.
+    ztk::class .page.side add view
     ztk::class .page.line add rule
     # The part that scrolls
     frame .page.view
@@ -346,7 +347,7 @@ proc page::Side {} {
     if {[winfo exists .page.beside]} { grid .page.beside -row 1 -column 0 -sticky nsew }
     grid .page.view -rowspan [expr {[winfo exists .page.beside] ? 2 : 1}]
     if {![Beside]} { grid remove .page.side .page.line; return }
-    grid .page.side -row 1 -column 0 -sticky n -padx {12 0}
+    grid .page.side -row 1 -column 0 -sticky ns -padx {12 0}
     grid .page.line -row 1 -column 1 -sticky ns -padx {12 0} -pady {0 16}
     set n 0
     foreach name [dict keys $sections] {
@@ -706,7 +707,8 @@ proc page::to {name sub text command {bad 0} {icon icon-next}} {
     # An arrow has free room of its own at its right.
     grid configure $w.c -padx [list 0 [expr {$icon eq "" ? 20 : 12}]]
     ztk::accessible $w.c -description $text
-    ztk::class $w.c [expr {$bad ? "add" : "remove"}] badtext
+    ztk::class $w.c [expr {$bad ni {0 early} ? "add" : "remove"}] badtext
+    ztk::class $w.name [expr {$bad eq "early" ? "add" : "remove"}] early
     $w.c configure -command $command
 }
 
@@ -719,7 +721,8 @@ proc page::state {name sub text sign {command ""}} {
         Control $w $w.word
     }
     Set $w.word $text
-    $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none ""} $sign]
+    $w.word configure -image [dict get {good icon-dot bad icon-alarm off icon-ring none "" early ""} $sign]
+    ztk::class $w.name [expr {$sign eq "early" ? "add" : "remove"}] early
     ztk::class $w.word [expr {$sign eq "bad" ? "add" : "remove"}] badtext
     if {$command ne ""} { foreach l [list $w $w.name $w.sub $w.word] { bind $l <Button-1> {page::Light %W}; bind $l <ButtonRelease-1> "if {\[page::Inside %W %x %y]} { $command }" } }
 }

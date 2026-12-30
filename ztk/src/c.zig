@@ -209,7 +209,10 @@ pub const Noaa = opaque {};
 /// `lookout_noaa_region`
 pub const NoaaRegion = extern struct { id: Text, name: Text, blurb: Text = null, district: c_int = 0, west: f64, south: f64, east: f64, north: f64, panel: c_int = 0 };
 /// `lookout_noaa_region_info`
-pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0, newer: u32 = 0, waiting: u32 = 0, older_engine: u32 = 0, ahead: u32 = 0, unknown: u32 = 0, same_at: i64 = 0 };
+pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0, ordered: u8 = 0, newer: u32 = 0, waiting: u32 = 0, older_engine: u32 = 0, ahead: u32 = 0, unknown: u32 = 0, same_at: i64 = 0 };
+/// `LOOKOUT_NOAA_BEHIND` and the others
+pub const NoaaNames = enum(c_int) { behind = 0, absent = 1, unloaded = 2, cancelled = 3 };
+pub const NoaaName = extern struct { text: [12]u8 = @splat(0) };
 /// `lookout_noaa_state`
 pub const NoaaState = extern struct {
     phase: enum(u8) { idle = 0, reading = 1, ready = 2, loading = 3, _ } = .idle,
@@ -242,6 +245,8 @@ pub const NoaaState = extern struct {
     look_missing: u32 = 0,
     look_wait_s: u32 = 0,
     look_run: u8 = 0,
+    store: enum(u8) { noaa = 0, store = 1, tests = 2, _ } = .noaa,
+    store_looked_at: i64 = 0,
 };
 
 /// `lookout_depth_plan`: what a boat needs from the chart, in meters. The fields
@@ -339,6 +344,7 @@ pub const Api = struct {
     withdrawn: *const fn (*Handle) callconv(.c) c_int,
     scheme_shown: *const fn (*Handle) callconv(.c) c_int,
     atlas_cache_ready: *const fn () callconv(.c) c_int,
+    online_cache_dir: *const fn ([*]u8, usize) callconv(.c) usize,
     s52_color: *const fn ([*:0]const u8, u32, *[4]f32) callconv(.c) c_int,
     zoom_delta_for_scale: *const fn (f64, f64) callconv(.c) f64,
     pan_logical: *const fn (*Handle, f32, f32) callconv(.c) void,
@@ -508,6 +514,7 @@ pub const core: Api = .{
     .withdrawn = lookout_withdrawn,
     .scheme_shown = lookout_scheme_shown,
     .atlas_cache_ready = lookout_atlas_cache_ready,
+    .online_cache_dir = lookout_online_cache_dir,
     .s52_color = lookout_s52_color,
     .zoom_delta_for_scale = lookout_zoom_delta_for_scale,
     .pan_logical = lookout_pan_logical,
@@ -739,6 +746,8 @@ pub const NoaaApi = struct {
     apply: *const fn (*Noaa, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) u32,
     gives_back: *const fn (*Noaa, [*:0]const u8, ?[*]Text, usize) callconv(.c) usize,
     outdated: *const fn (*Noaa) callconv(.c) u32,
+    update_size: *const fn (*Noaa) callconv(.c) u64,
+    names: *const fn (*Noaa, NoaaNames, [*:0]const u8, ?[*]NoaaName, usize) callconv(.c) usize,
     withdrawn: *const fn (*Noaa) callconv(.c) u32,
     update: *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
     @"resume": *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
@@ -766,6 +775,8 @@ pub const noaa: NoaaApi = .{
     .apply = lookout_noaa_apply,
     .gives_back = lookout_noaa_gives_back,
     .outdated = lookout_noaa_outdated,
+    .update_size = lookout_noaa_update_size,
+    .names = lookout_noaa_names,
     .withdrawn = lookout_noaa_withdrawn,
     .update = lookout_noaa_update,
     .@"resume" = lookout_noaa_resume,
@@ -796,6 +807,7 @@ extern fn lookout_finer_zoom(h: *Handle) f64;
 extern fn lookout_withdrawn(h: *Handle) c_int;
 extern fn lookout_scheme_shown(h: *Handle) c_int;
 extern fn lookout_atlas_cache_ready() c_int;
+extern fn lookout_online_cache_dir(out: [*]u8, cap: usize) usize;
 extern fn lookout_pan_logical(h: *Handle, dx_pt: f32, dy_pt: f32) void;
 extern fn lookout_fling_start(h: *Handle, vx: f64, vy: f64) void;
 extern fn lookout_zoom_at_logical(h: *Handle, dzoom: f64, x_pt: f32, y_pt: f32) void;
@@ -984,6 +996,8 @@ extern fn lookout_noaa_region_state(a0: *Noaa, a1: [*:0]const u8, a2: *NoaaHeld)
 extern fn lookout_noaa_apply(a0: *Noaa, a1: [*:0]const u8, a2: [*:0]const u8, a3: c_int) u32;
 extern fn lookout_noaa_gives_back(a0: *Noaa, a1: [*:0]const u8, a2: ?[*]Text, a3: usize) usize;
 extern fn lookout_noaa_outdated(a0: *Noaa) u32;
+extern fn lookout_noaa_update_size(a0: *Noaa) u64;
+extern fn lookout_noaa_names(a0: *Noaa, a1: NoaaNames, a2: [*:0]const u8, a3: ?[*]NoaaName, a4: usize) usize;
 extern fn lookout_noaa_withdrawn(a0: *Noaa) u32;
 extern fn lookout_noaa_update(a0: *Noaa, a1: [*:0]const u8) void;
 extern fn lookout_noaa_resume(a0: *Noaa, a1: [*:0]const u8) void;

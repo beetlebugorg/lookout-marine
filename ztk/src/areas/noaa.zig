@@ -63,6 +63,15 @@ pub const Noaa = struct {
     pub fn open(x: *Noaa, ch: *Chart) void {
         x.n.store(x.api.open(ch.store, ch.library.sets orelse return), .release);
         x.due_at = ch.clock() + hour;
+        if (x.n.load(.acquire)) |n| {
+            var s: core.NoaaState = .{};
+            x.api.poll(n, &s);
+            // Everybody has the key of a test, so a release must not take a list with it.
+            if (s.store == .tests and !std.mem.startsWith(u8, @embedFile("build.txt"), "Build of ")) {
+                std.debug.print("lookout: this release has a store of charts with a key for tests\n", .{});
+                std.process.exit(1);
+            }
+        }
         x.publish(ch);
     }
 
@@ -176,6 +185,9 @@ pub const Noaa = struct {
         var s: core.NoaaState = .{};
         x.api.poll(n, &s);
         x.again_at = if (s.look_wait_s > 0) ch.clock() + @as(i64, s.look_wait_s) * 1000 else std.math.maxInt(i64);
+        // A store allows so many files in a minute, and the core asks for the next ones only
+        // when somebody calls it.
+        if (s.store != .noaa and s.phase == .loading) x.again_at = ch.clock() + 500;
         var all: ?[*]const core.NoaaRegion = null;
         const count = x.api.regions(&all);
         const waters = try a.alloc(Data.Field, count);
@@ -191,6 +203,9 @@ pub const Noaa = struct {
                         .{ "here", .{ .int = h.held } },
                         // A water that is still on its way is chosen too.
                         .{ "chosen", .{ .int = h.recorded | h.coming } },
+                        .{ "ordered", .{ .int = h.ordered } },
+                        // The names of the charts that the store has no file of
+                        .{ "absent", if (s.store == .noaa) .{ .list = &.{} } else try x.names(a, n, .absent, id) },
                         .{ "newer", .{ .int = h.newer } },
                         .{ "waiting", .{ .int = h.waiting } },
                         .{ "older", .{ .int = h.older_engine } },
@@ -226,6 +241,12 @@ pub const Noaa = struct {
                 .{ "checking", .{ .int = s.update_checking } },
                 .{ "checked", .{ .int = s.update_checked_at } },
                 .{ "outdated", .{ .int = x.api.outdated(n) } },
+                .{ "updatesize", .{ .int = std.math.lossyCast(i64, x.api.update_size(n)) } },
+                // The names of the charts that are older than NOAA's, and of those that a
+                // person ordered and that did not come
+                .{ "behind", try x.names(a, n, .behind, "") },
+                .{ "unloaded", try x.names(a, n, .unloaded, "") },
+                .{ "cancelled", try x.names(a, n, .cancelled, "") },
                 .{ "withdrawn", .{ .int = x.api.withdrawn(n) } },
                 .{ "looks", .{ .int = x.api.looks(n) } },
                 .{ "look", .{ .text = @tagName(s.look) } },
@@ -235,10 +256,22 @@ pub const Noaa = struct {
                 .{ "again", .{ .int = s.look_wait_s } },
                 // The work came by itself, and nobody ordered it.
                 .{ "own", .{ .int = s.look_run } },
+                // `noaa`, or `store` for copies with a signed list, or `tests`
+                .{ "from", .{ .text = @tagName(s.store) } },
+                .{ "seen", .{ .int = s.store_looked_at } },
                 .{ "waters", .{ .dict = waters } },
             }),
         }});
         x.state.put(&arena, list);
+    }
+
+    fn names(x: *Noaa, a: Allocator, n: *core.Noaa, of: core.NoaaNames, region: [*:0]const u8) Allocator.Error!Data {
+        const all = try a.alloc(core.NoaaName, x.api.names(n, of, region, null, 0));
+        @memset(all, .{});
+        const count = @min(x.api.names(n, of, region, all.ptr, all.len), all.len);
+        const out = try a.alloc(Data, count);
+        for (all[0..count], out) |*c, *o| o.* = .{ .text = std.mem.sliceTo(&c.text, 0) };
+        return .{ .list = out };
     }
 
     // The core calls these two with its lock held, so they only leave a word for
@@ -359,8 +392,9 @@ fn saves(c: Call) Result {
 }
 
 fn look(c: Call) Result {
-    try c.count(1, 1, "bool");
-    try command.app.chart.act(lookJob, try c.boolean(0));
+    try c.count(1, 1, "bool|overview");
+    const overview = std.mem.eql(u8, try c.text(0), "overview");
+    try command.app.chart.act(lookJob, @as(Look, if (overview) .overview else if (try c.boolean(0)) .all else .none));
     return .empty;
 }
 
@@ -426,20 +460,28 @@ fn savesJob(ch: *Chart, on: bool) void {
     if (x.n.load(.acquire)) |n| x.due(n);
     x.publish(ch);
 }
+/// What may load by itself. `all` needs the switch of the person. `overview` needs
+/// none: the app asks for it when the person accepts NOAA's agreement.
+const Look = enum { none, overview, all };
+
 /// The charts of what the screen shows, or no more of them.
-fn lookJob(ch: *Chart, on: bool) void {
+fn lookJob(ch: *Chart, what: Look) void {
     const x = &ch.noaa;
+    const on = what != .none;
     const n = x.n.load(.acquire) orelse return;
     const folder = x.folder orelse return;
-    if (!on and ch.h == null) x.api.look(n, null, 0, folder) else if (!on or x.api.looks(n) != 0) {
+    if (!on and ch.h == null) x.api.look(n, null, 0, folder) else if (what != .all or x.api.looks(n) != 0) {
         var v: core.View = .{};
         // With no chart open there is no view, and only the overview comes.
         const box: core.NoaaBox = if (ch.h) |h| box: {
             ch.api.get_view(h, &v);
             break :box seen(ch, h, v);
         } else .{ .west = 0, .south = 0, .east = 0, .north = 0 };
+        // Closer in than this the view needs charts with more detail (`shownFrom` in
+        // src/noaa.zig).
+        const zoom = if (what == .overview) @min(v.zoom, 6) else v.zoom;
         // With no folder it only says what is missing here.
-        x.api.look(n, &box, if (ch.h == null) 0 else v.zoom, if (on) folder else "");
+        x.api.look(n, &box, if (ch.h == null) 0 else zoom, if (on) folder else "");
     } else return;
     x.publish(ch);
 }

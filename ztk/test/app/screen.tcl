@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready library/charts noaa/coast noaa/waters noaa/look online/links plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 set f [open [file join $root app/theme.css]]
@@ -273,8 +273,8 @@ proc core::screen {} {
         switch $verb {
             state {
                 set waters {}
-                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000} : {charts 118 here 0 chosen 0 newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0}}] }
-                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 waters $waters] $::core::noaa]
+                foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1 ordered 1 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000} : {charts 118 here 0 chosen 0 ordered 0 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0}}] }
+                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 from noaa seen 0 updatesize 0 behind {} unloaded {} cancelled {} waters $waters] $::core::noaa]
             }
             looks { dict set ::core::noaa looks [lindex $args 0]; event generate . <<LookoutNoaa>> -when tail }
             regions {
@@ -352,8 +352,13 @@ proc strip {} { expr {[winfo ismapped .bar.words] ? [.bar.words cget -text] : ""
 # What is too small for a finger. The two controls in the thin line of the bar have all of
 # its height, which is 31 points: Jeremy wants that line small, and what they do is also
 # in the menu and on the pages.
+# A low arrow belongs to its row, which takes the press as a whole. So the row counts.
 proc small {} {
-    lmap is [drive::small] { if {[lindex $is 2] >= 31 && [lindex $is 0] in [list [strip] [gone]]} continue; set is }
+    set rows {}
+    foreach w [drive::Controls] { if {"low" in [ztk::class $w] && min([winfo width [winfo parent $w]], [winfo height [winfo parent $w]]) >= 44} { lappend rows [list [drive::Name $w] [winfo width $w] [winfo height $w]] } }
+    lmap is [drive::small] {
+        if {$is in $rows} continue
+        if {[lindex $is 2] >= 31 && [lindex $is 0] in [list [strip] [gone]]} continue; set is }
 }
 
 proc at_rest {} { drive::Settle }

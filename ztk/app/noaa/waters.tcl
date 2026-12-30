@@ -37,6 +37,7 @@ namespace eval noaa {
 
 page::define Waters noaa::Page noaa::Title
 page::define Terms noaa::Terms noaa::Title
+page::define Names noaa::ShowNames noaa::NamesTitle
 lappend ::page::parts Waters
 
 proc noaa::Title {} { return "Charts from NOAA" }
@@ -82,7 +83,8 @@ proc noaa::Look {} {
 
 proc noaa::Chosen {s} {
     if {$s eq ""} return
-    lmap {id w} [dict get $s waters] { if {![dict get $w chosen]} continue; set id }
+    # A water that lacks a chart stays chosen, so the rest can come.
+    lmap {id w} [dict get $s waters] { if {![dict get $w chosen] && !([Copies] && [dict get $w ordered])} continue; set id }
 }
 proc noaa::here {} {
     foreach s [::lookout::library list] { if {[dict get $s noaa]} { return 1 } }
@@ -130,7 +132,7 @@ proc noaa::Tell {} {
         if {$all || $gone < $gone_seen} { set gone_seen $gone }
         set seen [list $new_seen $gone_seen]
     }
-    hud::status editions [expr {$new > $new_seen ? "NOAA has new editions" : $gone > $gone_seen ? "NOAA has withdrawn charts" : ""}] noaa::open
+    hud::status editions [expr {$gone > $gone_seen ? "NOAA has withdrawn charts" : $new > $new_seen ? "NOAA has new editions" : ""}] noaa::open
 }
 
 # ---- The page
@@ -143,13 +145,12 @@ proc noaa::Page {} {
     set old [lindex [Old] 0]
     after idle noaa::Tell
     if {$old && ![Busy $s]} {
-        page::state "NOAA has new editions" "Of [charts::Count $old chart] on this device" "" none
-        page::buttons [list [list "Get [charts::Count $old {new edition}]" noaa::Update main]]
+        if {[Copies]} { Newer $s } else {
+            page::state "NOAA has new editions" "Of [charts::Count $old chart] on this device" "" none
+            page::buttons [list [list "Get [charts::Count $old {new edition}]" noaa::Update main]]
+        }
     }
-    set gone [dict get $s withdrawn]
-    if {$gone && ![Busy $s]} {
-        page::state "NOAA has withdrawn [charts::Count $gone chart]" "New charts of the same water can have other names." "" bad
-    }
+    if {![Busy $s]} { Gone $s }
     foreach set [::lookout::library list] {
         if {[dict get $set noaa] && ![Busy $s]} { charts::Lacking $set {Press "Download all again" at the end of the page} }
     }
@@ -197,6 +198,95 @@ proc noaa::Near {} {
     }
 }
 
+# How fresh the copies of the store are: {STATE NAME SUB}. The day is the one when the store
+# looked at NOAA, and never the one when this device asked the store.
+proc noaa::Fresh {s} {
+    if {![dict get $s catalog]} {
+        if {[dict get $s reading] || [dict get $s problem] eq ""} { return {ok "Getting the list of charts…" ""} }
+        return [list old "Can't get the list of charts" "Connect to the internet to check."]
+    }
+    set days [Days [dict get $s seen]]
+    set checked [expr {$days < 1 ? "Checked today" : $days == 1 ? "Checked yesterday" : "Checked $days days ago"}]
+    if {[set n [dict get $s outdated]]} { return [list new "[charts::Count $n update] from NOAA" $checked] }
+    if {$days > 7} {
+        return [list old "Last checked $days days ago" "NOAA may have newer charts.[expr {[Offline] ? " Connect to the internet to check." : ""}]"]
+    }
+    list ok "Up to date" $checked
+}
+# The four ways in which a chart is not as NOAA has it: {NAMES TITLE SUB}. KIND is
+# `behind`, `absent`, `unloaded`, or `cancelled`.
+proc noaa::Lacks {s kind} {
+    variable picked
+    if {$kind eq "absent"} {
+        # Also in a water that is off now, as long as its charts are here
+        set names [lsort -unique [concat {*}[lmap {id w} [dict get $s waters] { if {$id ni $picked && ![dict get $w ordered]} continue; dict get $w absent }]]]
+    } else { set names [dict get $s $kind] }
+    set one [expr {[llength $names] == 1}]
+    set charts [charts::Count [llength $names] chart]
+    list $names {*}[switch $kind {
+        behind { list "[llength $names] of your charts [expr {$one ? "is" : "are"}] out of date" \
+            [expr {$one ? "NOAA has a newer one. Our server doesn't have it yet." : "NOAA has newer ones. Our server doesn't have them yet."}] }
+        absent { list "$charts [expr {$one ? "is" : "are"}] missing here" \
+            "Our server doesn't have [expr {$one ? "it" : "them"}] yet. The map may show less detail there, and fewer dangers." }
+        cancelled { list "NOAA has withdrawn $charts" "Lookout does not draw [expr {$one ? "it" : "them"}] any more. The map may show less detail there." }
+        unloaded { list "$charts did not load" "The map may show less detail there, and fewer dangers." }
+    }]
+}
+# The row of such charts, and a press on it names them. 1 when there are any.
+proc noaa::Lack {s kind} {
+    lassign [Lacks $s $kind] names title sub
+    if {$names eq ""} { return 0 }
+    page::to $title $sub "" [list page::go Names $kind] early
+    return 1
+}
+# The charts that NOAA took back. A store names them, and they draw no more.
+proc noaa::Gone {s} {
+    if {[Lack $s cancelled] || ![set n [dict get $s withdrawn]]} return
+    page::state "NOAA has withdrawn [charts::Count $n chart]" "New charts of the same water can have other names." "" bad
+}
+proc noaa::NamesTitle {kind} { dict get {behind "Out of date" absent "Missing charts" unloaded "Did not load" cancelled "Withdrawn"} $kind }
+proc noaa::ShowNames {kind} {
+    lassign [Lacks [::lookout::noaa state] $kind] names title sub
+    if {$names eq ""} { page::say "All of these charts are here now."; return }
+    page::say "$title. $sub"
+    page::say [join $names ", "]
+}
+
+# The days of the calendar since then. A clock that is slow says 0.
+proc noaa::Days {at} {
+    set day {{t} { clock scan [clock format $t -format %Y-%m-%d] -format %Y-%m-%d }}
+    expr {max(0, round(([apply $day [clock seconds]] - [apply $day $at]) / 86400.0))}
+}
+# A device that cannot say it has a network
+proc noaa::Offline {} { expr {![catch { ::ztcl::device network } n] && [string is dict $n] && ![dict getdef $n connected 1]} }
+
+# How fresh the copies are, and the button for the updates
+proc noaa::Newer {s} {
+    lassign [Fresh $s] state name sub
+    page::state $name $sub "" [expr {$state eq "old" ? "early" : "none"}]
+    if {$state eq "new"} { page::buttons [list [list "Download [charts::Count [dict get $s outdated] update], [charts::Size [dict get $s updatesize]]" noaa::Update main]] }
+}
+# The part "Charts from NOAA" of the page "Charts"
+proc noaa::Section {} {
+    set s [::lookout::noaa state]
+    page::head "Charts from NOAA"
+    if {[dict get $s from] eq "tests"} { page::state "Test charts" "This is a test build. Do not use its charts." "" bad }
+    if {[dict get [::lookout::library progress] state] ni {reading working}} { charts::Work }
+    if {[here] && ![Busy $s]} {
+        Newer $s
+        Lack $s behind
+        if {[Lack $s unloaded]} { page::buttons {{"Try again" noaa::Rest}} }
+        Gone $s
+    }
+    foreach set [::lookout::library list] {
+        if {![dict get $set noaa]} continue
+        set path [dict get $set path]
+        page::on "On this device" [charts::About $set 0] [dict get $set on] [list charts::Switch $path] noaa::open
+        page::parts [dict get $set bands]
+    }
+    page::to [expr {[here] ? "Get more charts" : "Get charts"}] "Free, U.S. waters only" "" noaa::open
+}
+
 proc noaa::Looked {s} {
     if {[dict get $s checking]} { return "Looking now…" }
     set at [dict get $s checked]
@@ -219,17 +309,18 @@ proc noaa::Foot {s} {
     }
     if {![dict get $s catalog]} {
         if {![dict get $s reading] && [dict get $s problem] eq "" && [looks::Costly]} {
-            page::say "This network may cost money, so Lookout has not asked NOAA for the list."
+            page::say "This network may cost money, so Lookout has not asked [Source] for the list."
             page::buttons [list [list "Get the list[Large]" {::lookout::noaa refresh} main]]
             return
         }
-        if {[dict get $s reading] || [dict get $s problem] eq ""} { page::say "Asking NOAA for the list of charts…"; return }
+        if {[dict get $s reading] || [dict get $s problem] eq ""} { page::say "Asking [Source] for the list of charts…"; return }
         page::state "Can't get the list of charts" "[Sentence [dict get $s problem]] Check your internet connection." "" bad
         page::buttons [list [list "Try again[Large]" {::lookout::noaa refresh} main]]
         return
     }
     if {[dict get $s own]} {} elseif {[dict get $s work] in {failed refused}} { page::state "Download failed" [Sentence [dict get $s reason]] "" bad } \
     elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Press Download for the rest." "" bad }
+    if {[Copies]} { Lack $s absent }
     Count
     # The count of the choice before stays for a moment. Most counts are done then,
     # and the page does not jump at each press. `Get` waits for the right count.
@@ -248,12 +339,13 @@ proc noaa::Foot {s} {
     } elseif {$picked eq ""} {
         page::say "Choose an area. The charts are free."
         page::buttons {{"Download" "" main}}
-    } else {
+    } elseif {![Copies] || [lindex [Lacks $s absent] 0] eq ""} {
+        # With a chart missing, the row above has it, and each water its count.
         page::say "[charts::Count [dict get $c here] chart], all here"
     }
 }
 # How much the list of NOAA is, where that can cost money
-proc noaa::Large {} { expr {[looks::Costly] ? ", 10 MB" : ""} }
+proc noaa::Large {} { expr {[looks::Costly] ? [Copies] ? ", 1 MB" : ", 10 MB" : ""} }
 proc noaa::Sentence {text} {
     if {$text eq ""} { return "" }
     string cat [string toupper $text 0 0] [expr {[string index $text end] in {. !} ? "" : "."}]
@@ -327,6 +419,12 @@ proc noaa::Apply {args} {
     ::lookout::noaa apply $picked {*}$args
     if {[page::at] eq "Waters"} setup::next
 }
+# Loads what did not come of the waters that a person ordered.
+proc noaa::Rest {} {
+    variable picked
+    set picked [Chosen [::lookout::noaa state]]
+    Apply
+}
 proc noaa::Update {} { variable aim ""; ready::order; ::lookout::noaa update }
 
 # {LON LAT ZOOM ROTATION} that shows all of the water that a person ordered, or nothing
@@ -356,7 +454,38 @@ proc noaa::AgainFor {ok answer} {
 
 # ---- The three rules, before the first download
 
+# 1 when this build has a store of its own with copies of NOAA's charts
+proc noaa::Copies {} {
+    set s [::lookout::noaa state]
+    expr {$s ne "" && [dict get $s from] ne "noaa"}
+}
+# Who gives the list and the charts
+proc noaa::Source {} { expr {[Copies] ? "our server" : "NOAA"} }
+
+# The agreement in the words of NOAA, as its ZIPs have it: {HEAD|LINE TEXT} for each line.
+proc noaa::Agreement {} {
+    variable terms
+    set out {}
+    foreach line [split $terms \n] {
+        if {$line eq ""} continue
+        lappend out [expr {[regexp {^\d\. } $line] && [string length $line] < 80 ? "head" : "line"}] $line
+    }
+    return $out
+}
+# NOAA asks of everybody who gives its charts on: this text is shown and accepted, and says
+# where the charts are from.
+proc noaa::CopyTerms {} {
+    page::say "Lookout loads free copies of NOAA's charts from our own server."
+    page::to "The originals at NOAA" "charts.noaa.gov" "" noaa::Read
+    page::head "NOAA's agreement"
+    foreach {kind line} [Agreement] { if {$kind eq "head"} { page::state $line "" "" none } else { page::say $line } }
+    page::foot
+    page::state "These copies are not official NOAA charts" "" "" none
+    page::buttons {{"No, go back" page::back} {"I agree" noaa::Agree main}}
+}
+
 proc noaa::Terms {} {
+    if {[Copies]} { CopyTerms; return }
     page::say "The charts are free, and they come with three rules."
     page::state "Keep them new" "NOAA has new editions each week. You are the one who must have the newest." "" none
     page::state "Many depths are old" "Much of the depth information comes from surveys made before 1940." "" none
@@ -365,11 +494,12 @@ proc noaa::Terms {} {
     page::foot
     page::buttons {{"No, go back" page::back} {"I agree" noaa::Agree main}}
 }
-proc noaa::agree {next} { variable agrees $next; page::go Terms }
+# STEP is page::open when the agreement is the first page.
+proc noaa::agree {next {step page::go}} { variable agrees $next; $step Terms }
 proc noaa::Agree {} {
     variable agreed 1
     variable agrees
-    page::back
+    if {[llength $::page::trail] > 1} page::back
     $agrees
 }
 proc noaa::Read {} {
@@ -383,7 +513,7 @@ proc noaa::Read {} {
 proc noaa::Far {s} {
     dict with s {}
     if {$loading || !$preparing} {
-        if {!$size} { return [list 0 1 "Asking NOAA for the charts…"] }
+        if {!$size} { return [list 0 1 "Asking [Source] for the charts…"] }
         return [list $bytes $size "Download: $done of $total, [charts::Size $bytes] of [charts::Size $size][expr {$waits ? ", waiting for the network" : [Left $left]}]"]
     }
     list $prepared $toprepare "Getting ready: $prepared of $toprepare[Left $left]. The wide charts come first."

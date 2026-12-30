@@ -30,23 +30,29 @@ proc charts::Loose {} {
 proc charts::Page {} {
     variable failed
     set sets [::lookout::library list]
+    set copies [noaa::Copies]
     online::Row
-    page::head "Your charts"
+    if {$copies} {
+        noaa::Section
+        set sets [lmap s $sets { if {[dict get $s noaa]} continue; set s }]
+    }
+    page::head [expr {$copies ? "Your own charts" : "Your charts"}]
     foreach f [Loose] { page::to [Fit [file tail $f]] "Open, not in your list[expr {$f in $::chart::old || $f in $::chart::lacking ? ". It may be missing a danger" : ""}]" "Add to the list" [list ready::prepare $f] 0 "" }
-    if {$sets eq "" && $failed eq "" && [Loose] eq ""} { page::say "No charts yet. Add S-57 or S-101 charts, or a .pmtiles file." }
+    if {!$copies && $sets eq "" && $failed eq "" && [Loose] eq ""} { page::say "No charts yet. Add S-57 or S-101 charts, or a .pmtiles file." }
     foreach s $sets {
         set path [dict get $s path]
         page::on [Name $path] [About $s] [dict get $s on] [list charts::Switch $path] [expr {[dict get $s noaa] ? "noaa::open" : [list page::go Set $path]}]
         page::parts [dict get $s bands]
     }
-    Work
+    if {!$copies || [dict get [::lookout::library progress] state] in {reading working}} { Work }
     dict for {path reason} $failed {
         page::state "[Fit [file tail $path]] did not open" "[string toupper $reason 0 0]." "" bad
         page::buttons [list [list "Try again" [list charts::Again $path]] [list "Remove" [list charts::Forget $path]]]
     }
-    if {![noaa::here]} { page::to "Charts from NOAA" "Free, U.S. waters only" "" noaa::open }
-    page::buttons {{"Add a file" chart::choose main} {"Add a folder" chart::folder}}
+    if {!$copies && ![noaa::here]} { page::to "Charts from NOAA" "Free, U.S. waters only" "" noaa::open }
+    page::buttons [list [list "Add a file" chart::choose {*}[expr {$copies ? "" : "main"}]] {"Add a folder" chart::folder}]
     page::say "Lookout makes its own copies. Your files stay where they are."
+    kept::Row
 }
 
 # The work on new charts, also of a set that is not on the list yet
@@ -98,8 +104,9 @@ proc charts::Fit {text} {
     }] " "
 }
 
-# "42 charts, 96 MB", and what is wrong with it
-proc charts::About {s} {
+# "42 charts, 96 MB", and what is wrong with it. With EDITIONS 0 the page says the new and
+# the withdrawn ones by itself.
+proc charts::About {s {editions 1}} {
     dict with s {}
     if {!$read} { return "Looking at the files…" }
     set out {}
@@ -113,7 +120,7 @@ proc charts::About {s} {
     if {$refused} { append out ". [Damaged $refused]" }
     if {[set n [dict size [chart::BadOf $s]]]} { append out ". [Count $n chart] [expr {$n == 1 ? "is" : "are"}] not on the chart" }
     if {[set n [dict getdef $s unknown 0]]} { append out ". [Unknown $n]" }
-    if {$noaa} {
+    if {$noaa && $editions} {
         lassign [noaa::Old] new gone
         if {$new} { append out ". NOAA has [Count $new {new edition}]" }
         if {$gone} { append out ". NOAA has withdrawn [Count $gone chart]" }

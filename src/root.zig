@@ -34,6 +34,7 @@ const camera = @import("charttable").camera; // charttable's camera IS the camer
 const pick_rules = @import("pick.zig"); // what a cursor pick reports, and in what order
 pub const library = @import("library.zig"); // what a folder of charts holds
 const png = @import("png.zig");
+const Sprite = @import("charttable").sprite.Sprite;
 const ctpng = @import("charttable").png; // the renderer's decoder, for the glyph sheet
 const ctglyphs = @import("charttable").glyphs;
 const ctscene = @import("charttable").scene;
@@ -49,7 +50,7 @@ pub const Scheme = cc.tile57_scheme;
 
 /// The wasm plugin host. `-Dplugins=false` leaves it out.
 const plugins_on = @import("build_options").plugins;
-/// The hash of the engine in the package list, or `../tile57` for a checkout beside.
+/// The hash of the engine in the package list, or a dot for a folder that `--fork` names.
 const engine: []const u8 = @import("build_options").engine;
 const plugin_read = @import("plugins");
 const phost = if (plugins_on) @import("plugin/host.zig") else struct {};
@@ -184,18 +185,69 @@ pub fn setCacheRoot(path: []const u8) void {
     cachedir.setRoot(path);
 }
 
+/// The folder in the cache for the files of online charts. A new version of Lookout keeps
+/// it. The app makes it. Owned by `alloc`, null when this device has no cache.
+pub fn onlineCacheDir(alloc: std.mem.Allocator) ?[]u8 {
+    const root = cachedir.rootPath(alloc) orelse return null;
+    defer alloc.free(root);
+    return std.fmt.allocPrint(alloc, "{s}/lookout/online", .{root}) catch null;
+}
+
 /// What names the engine in the cache. The version alone is the same for each
-/// commit between two releases. A checkout beside this one has a path and no hash,
+/// commit between two releases. A folder that `--fork` names has a dot and no hash,
 /// so delete the folder by hand after a change in it.
 fn engineKey(hash: []const u8, version: []const u8) []const u8 {
     return if (hash.len == 0 or hash[0] == '.') version else hash;
+}
+
+test "a sheet of the cache draws the same, and a damaged one is drawn again" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    const schemes = [_]Scheme{ cc.TILE57_SCHEME_DAY, cc.TILE57_SCHEME_DUSK, cc.TILE57_SCHEME_NIGHT };
+    for (schemes) |scheme| {
+        l.mariner.scheme = scheme;
+        var room: [64]u8 = undefined;
+        const name = try Lookout.sheetName(&room, scheme, 1);
+
+        try t.expect(l.readCache(name) == null);
+        l.loadSpriteSheet(1);
+        const drawn = try t.allocator.dupe(u8, l.ct.sprite.?.rgba);
+        defer t.allocator.free(drawn);
+        const file = l.readCache(name).?;
+        defer l.alloc.free(file);
+
+        l.loadSpriteSheet(1);
+        try t.expectEqualSlices(u8, drawn, l.ct.sprite.?.rgba);
+        try t.expect(l.ct.sprite.?.lookup("BOYLAT13") != null);
+        try t.expect(l.ct.sprite.?.lookup("pat:DIAMOND1") != null);
+
+        // Half of a file.
+        l.writeCache(name, file[0 .. file.len / 2]);
+        l.loadSpriteSheet(1);
+        try t.expectEqualSlices(u8, drawn, l.ct.sprite.?.rgba);
+        const again = l.readCache(name).?;
+        defer l.alloc.free(again);
+        try t.expectEqualSlices(u8, file, again);
+    }
 }
 
 test "the cache has a folder for each engine, also between two releases" {
     const version = "0.0.0-dev";
     const old = engineKey("tile57-0.0.0-dev-AAAA", version);
     try std.testing.expect(!std.mem.eql(u8, old, engineKey("tile57-0.0.0-dev-BBBB", version)));
-    try std.testing.expectEqualStrings(version, engineKey("../tile57", version));
+    try std.testing.expectEqualStrings(version, engineKey(".", version));
     // The app is built with the engine of the package list, so it has a hash.
     if (engine[0] != '.') try std.testing.expect(!std.mem.eql(u8, engine, std.mem.span(cc.tile57_version())));
 }
@@ -1384,7 +1436,16 @@ pub const Lookout = struct {
         const path = std.fmt.allocPrint(self.alloc, "{s}/{s}", .{ root, name }) catch return;
         defer self.alloc.free(path);
         const io = std.Io.Threaded.global_single_threaded.io();
-        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bytes }) catch {};
+        writeWhole(io, path, bytes) catch {};
+    }
+
+    /// Under another name first, so another window reads the old file or the new one,
+    /// and never a part. A file that a power cut damages is found when it is read.
+    fn writeWhole(io: std.Io, path: []const u8, bytes: []const u8) !void {
+        var f = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
+        defer f.deinit(io);
+        try f.file.writeStreamingAll(io, bytes);
+        try f.replace(io);
     }
 
     // The SDF label-glyph sheet: from the app cache if present, else baked
@@ -1469,101 +1530,73 @@ pub const Lookout = struct {
         return .{ w, h };
     }
 
-    // The S-52 sprite sheet for the mariner's scheme: from the app cache if
-    // present, else baked at the display density and cached. The cache key
-    // carries the density (a Retina 2x bake differs from 1x) AND the palette
-    // (the artwork is coloured), so each scheme keeps its own sheet and a
-    // scheme change re-reads rather than re-bakes.
+    /// The S-52 sprite sheet for the mariner's scheme, with the area patterns.
+    ///
+    /// To draw it takes 0.4 s, so the app cache keeps it as one file that is ready to
+    /// use. The name has all that changes it: the scheme, as the artwork is colored, the
+    /// density of the display, and the largest texture. The folder is that of the engine.
+    /// A file that is damaged is as good as none.
     fn loadSpriteSheet(self: *Lookout, density: f32) void {
         const scheme = self.mariner.scheme;
         // Claimed before the work, not after it: a bake that fails must not be
         // retried on every frame that follows.
         self.sprite_scheme = scheme;
         self.sprite_density = density;
-        // "sprite-mln-", not "sprite-": the GPU-path atlas cached under
-        // `sprite-<scheme>@<density>` is baked at 8 px/mm, this sheet at 2.83.
-        // Sharing the key draws every symbol 2.8x too large.
-        // The number is whole: 1.33 is the sheet of another screen than 1.3333334.
-        var keybuf: [40]u8 = undefined;
-        const key = std.fmt.bufPrint(&keybuf, "sprite-mln-{s}@{d}", .{ schemeName(scheme), density }) catch "sprite-mln-day@x";
-        var pn: [40]u8 = undefined;
-        var jn: [40]u8 = undefined;
-        var sn: [40]u8 = undefined;
-        const png_name = std.fmt.bufPrint(&pn, "{s}.png", .{key}) catch return;
-        const json_name = std.fmt.bufPrint(&jn, "{s}.json", .{key}) catch return;
-        const scale_name = std.fmt.bufPrint(&sn, "{s}.scale", .{key}) catch return;
+        var room: [64]u8 = undefined;
+        const name = sheetName(&room, scheme, density) catch return;
 
-        const patterns = self.patternSheet(scheme);
-        defer if (patterns) |p| {
-            self.alloc.free(p.json);
-            self.alloc.free(p.png);
-        };
-
-        if (self.readCache(png_name)) |png_b| {
-            defer self.alloc.free(png_b);
-            if (self.readCache(json_name)) |json| {
-                defer self.alloc.free(json);
-                var scale: f32 = density;
-                if (self.readCache(scale_name)) |sb| {
-                    defer self.alloc.free(sb);
-                    scale = std.fmt.parseFloat(f32, std.mem.trim(u8, sb, " \n\r\t")) catch scale;
-                }
-                const size = pngSize(png_b) orelse [2]u32{ 0, 0 };
-                if (@max(size[0], size[1]) <= spriteMaxDim() and
-                    self.ct.setSprite(.{ .json = json, .png = png_b }, patterns, scale, scheme))
-                {
-                    self.reapplyAltSprites(); // the new sheet lost the alt style's cells
-                    std.debug.print("sprite sheet {s} @ {d:.2}x (cache)\n", .{ schemeName(scheme), scale });
-                    return;
-                }
-            }
+        if (self.readCache(name)) |bytes| {
+            defer self.alloc.free(bytes);
+            if (Sprite.fromBytes(self.alloc, bytes)) |r| {
+                const sprite, const note = r;
+                self.useSprite(sprite, @bitCast(@as(u32, @truncate(note))), "cache");
+                return;
+            } else |_| {}
         }
-        self.bakeAndCacheSprite(scheme, density, patterns, png_name, json_name, scale_name);
+        var made, const scale = self.bakeSprite(scheme, density) orelse return;
+        // Before it is in use: the symbols of one chart or of another style are not in it.
+        if (made.whole) if (made.sprite.toBytes(self.alloc, @as(u32, @bitCast(scale)))) |bytes| {
+            defer self.alloc.free(bytes);
+            self.writeCache(name, bytes);
+        } else |_| {};
+        self.useSprite(made.sprite, scale, "baked");
     }
 
-    /// The sheet of the area patterns, from the app cache or baked. It is the
-    /// same for each display density. The caller frees both parts.
-    fn patternSheet(self: *Lookout, scheme: Scheme) ?cthost.Host.Sheet {
-        var pn: [40]u8 = undefined;
-        var jn: [40]u8 = undefined;
-        const png_name = std.fmt.bufPrint(&pn, "sprite-pat-{s}.png", .{schemeName(scheme)}) catch return null;
-        const json_name = std.fmt.bufPrint(&jn, "sprite-pat-{s}.json", .{schemeName(scheme)}) catch return null;
-        if (self.readCache(png_name)) |png_b| {
-            if (self.readCache(json_name)) |json| return .{ .json = json, .png = png_b };
-            self.alloc.free(png_b);
-        }
-        var assets: cc.tile57_assets = std.mem.zeroes(cc.tile57_assets);
+    /// The density is whole: 1.33 is the sheet of another screen than 1.3333334.
+    fn sheetName(room: *[64]u8, scheme: Scheme, density: f32) ![]const u8 {
+        return std.fmt.bufPrint(room, "sheet-{s}@{d}-{d}.ready", .{ schemeName(scheme), density, spriteMaxDim() });
+    }
+
+    fn useSprite(self: *Lookout, sprite: Sprite, scale: f32, from: []const u8) void {
+        const scheme = self.mariner.scheme;
+        std.debug.print("sprite sheet {s} {d}x{d} @ {d:.2}x ({s})\n", .{ schemeName(scheme), sprite.width, sprite.height, scale, from });
+        self.ct.setSprite(sprite, scale, scheme);
+        self.reapplyAltSprites(); // the new sheet lost the alt style's cells
+    }
+
+    /// Draw the sheet at the density of the display. iOS cannot take the full-density
+    /// result as one texture, so the scale shrinks until it fits spriteMaxDim(). The
+    /// second value is that scale.
+    fn bakeSprite(self: *Lookout, scheme: Scheme, density: f32) ?struct { cthost.Host.Loaded, f32 } {
+        // The patterns are the same for each density.
+        var pat: cc.tile57_assets = std.mem.zeroes(cc.tile57_assets);
         var err: cc.tile57_error = undefined;
-        if (cc.tile57_bake_sprite_patterns(null, 1, scheme, &assets, &err) != cc.TILE57_OK) return null;
-        defer cc.tile57_assets_free(&assets);
-        if (assets.pattern_png == null or assets.pattern_json == null) return null;
-        const json = self.alloc.dupe(u8, assets.pattern_json[0..assets.pattern_json_len]) catch return null;
-        const png_b = self.alloc.dupe(u8, assets.pattern_png[0..assets.pattern_png_len]) catch {
-            self.alloc.free(json);
-            return null;
-        };
-        self.writeCache(png_name, png_b);
-        self.writeCache(json_name, json);
-        return .{ .json = json, .png = png_b };
-    }
+        const ok = cc.tile57_bake_sprite_patterns(null, 1, scheme, &pat, &err) == cc.TILE57_OK;
+        defer if (ok) cc.tile57_assets_free(&pat);
+        const patterns: ?cthost.Host.Sheet = if (ok and pat.pattern_png != null and pat.pattern_json != null) .{
+            .json = pat.pattern_json[0..pat.pattern_json_len],
+            .png = pat.pattern_png[0..pat.pattern_png_len],
+        } else null;
 
-    // Bake the sheet at the display density, hand it over, and write it to the
-    // app cache so later opens skip the (slow) rasterize. iOS cannot take the
-    // full-density result as one texture, so shrink the bake scale until it
-    // fits spriteMaxDim() and remember which scale that was.
-    fn bakeAndCacheSprite(self: *Lookout, scheme: Scheme, density: f32, patterns: ?cthost.Host.Sheet, png_name: []const u8, json_name: []const u8, scale_name: []const u8) void {
         const max_dim: u32 = spriteMaxDim();
         var scale: f32 = density;
-        var attempts: u8 = 0;
-        while (attempts < 4) : (attempts += 1) {
+        for (0..4) |_| {
             var assets: cc.tile57_assets = std.mem.zeroes(cc.tile57_assets);
-            var err: cc.tile57_error = undefined;
-            if (cc.tile57_bake_sprite_mln(null, @floatCast(scale), scheme, &assets, &err) != cc.TILE57_OK) return;
+            if (cc.tile57_bake_sprite_mln(null, @floatCast(scale), scheme, &assets, &err) != cc.TILE57_OK) return null;
             defer cc.tile57_assets_free(&assets);
-            if (assets.sprite_png == null or assets.sprite_json == null) return;
+            if (assets.sprite_png == null or assets.sprite_json == null) return null;
             const png_bytes = assets.sprite_png[0..assets.sprite_png_len];
-            const json = assets.sprite_json[0..assets.sprite_json_len];
-            const size = pngSize(png_bytes) orelse return;
+            const size = pngSize(png_bytes) orelse return null;
             const largest = @max(size[0], size[1]);
             if (largest > max_dim) {
                 const fit = @as(f32, @floatFromInt(max_dim)) / @as(f32, @floatFromInt(largest));
@@ -1571,15 +1604,10 @@ pub const Lookout = struct {
                 std.debug.print("sprite sheet {d}x{d} exceeds max texture {d}; rebaking at {d:.2}x\n", .{ size[0], size[1], max_dim, scale });
                 continue;
             }
-            if (!self.ct.setSprite(.{ .json = json, .png = png_bytes }, patterns, scale, scheme)) return;
-            self.reapplyAltSprites(); // the new sheet lost the alt style's cells
-            std.debug.print("sprite sheet: {s} {d}x{d} @ {d:.2}x (baked)\n", .{ schemeName(scheme), size[0], size[1], scale });
-            self.writeCache(png_name, png_bytes);
-            self.writeCache(json_name, json);
-            var sbuf: [32]u8 = undefined;
-            if (std.fmt.bufPrint(&sbuf, "{d}", .{scale})) |s| self.writeCache(scale_name, s) else |_| {}
-            return;
+            const made = cthost.Host.loadSprite(self.alloc, .{ .json = assets.sprite_json[0..assets.sprite_json_len], .png = png_bytes }, patterns) catch return null;
+            return .{ made, scale };
         }
+        return null;
     }
 
     /// A file that did not open, and the words of the engine for it.
@@ -3720,6 +3748,10 @@ pub const Lookout = struct {
         const now = clock.ticksMs();
         self.wake.deciding();
         const dt = frame_rules.delta(self.last_tick_ms, now);
+        // What moves next begins at its first tick, and not with the time the chart stood.
+        defer if (!self.animating()) {
+            self.last_tick_ms = 0;
+        };
         self.last_tick_ms = now;
 
         if (self.animating()) {
@@ -3792,9 +3824,6 @@ pub const Lookout = struct {
     /// Start the loop again after a change a shell made itself.
     pub fn frameKick(self: *Lookout) void {
         self.ticks_since_change = 0;
-        // The next tick is the first one back, so it advances nothing rather
-        // than the whole time the loop was stopped.
-        self.last_tick_ms = 0;
         self.markDirty();
     }
 
@@ -6042,6 +6071,42 @@ test "a marker posts a canvas the overlay store draws" {
 
     // A name with a quote in it is escaped, not a broken batch.
     try t.expect(std.mem.indexOf(u8, json.items, "\\\"rock\\\"") != null);
+}
+
+test "a way comes to its end when the app gives an order before each frame" {
+    const t = std.testing;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try std.fmt.allocPrint(t.allocator, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    defer t.allocator.free(home);
+    marks.test_support_dir = home;
+    defer marks.test_support_dir = null;
+    cachedir.setRoot(home);
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{}, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+
+    l.setView(.{ .lon = -76.25, .lat = 38.5, .zoom = 9.5, .rotation_deg = 0 });
+    const from = l.view();
+    // The chart stood for a while, and that time is no part of the way.
+    _ = l.frameStep();
+    @import("lock.zig").sleepMs(60);
+    l.setView(.{ .lon = -76.5, .lat = 38.25, .zoom = 10.5, .rotation_deg = 0 });
+    l.glideFrom(from, 0.1);
+    l.hold_ms = 0;
+    l.frameKick();
+    _ = l.frameStep();
+    try t.expectApproxEqAbs(@as(f64, 0), l.glide.at, 1e-9);
+    for (0..100) |_| {
+        @import("lock.zig").sleepMs(5);
+        l.frameKick();
+        _ = l.frameStep();
+        if (!l.animating()) break;
+    }
+    try t.expectApproxEqAbs(@as(f64, 10.5), l.view().zoom, 1e-6);
+    try t.expectApproxEqAbs(@as(f64, -76.5), l.view().lon, 1e-6);
 }
 
 test "a turn to north goes to its end when a script moves the chart on the way" {

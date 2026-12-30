@@ -70,12 +70,14 @@ proc hud::Strip {} {
 # loss of the position has one above it: none hides the other.
 proc hud::Words {} {
     variable stripped
+    variable narrow
     if {![winfo exists .bar.numbers] || [winfo manager .bar.numbers] ne "pack"} return
     foreach w {.bar.lost .bar.between .bar.words .bar.under} { pack forget $w }
     foreach w {.bar.lost .bar.words} there [list [lindex $stripped 3] [expr {[lindex $stripped 0] ne ""}]] {
         if {$there} { pack $w -before .bar.numbers -side top -fill x -padx 2 }
     }
-    if {[Said] ne ""} { pack .bar.under -before .bar.numbers -side top -fill x }
+    # With no number between them, the line at the foot has a rule of its own.
+    if {[Said] ne "" && !($narrow && [bare])} { pack .bar.under -before .bar.numbers -side top -fill x }
     if {[llength [Said]] == 2} { pack .bar.between -after .bar.lost -side top -fill x }
 }
 # The lines at the top

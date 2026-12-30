@@ -174,7 +174,8 @@ proc change::Move {x y} {
     place .drag -x [expr {$x - [winfo rootx .]}] -y [expr {$y - [winfo rooty .] - 12}] -anchor s
     raise .drag
     set slot [Slot $x $y]
-    if {$slot < 0 || $id eq "fix"} { place forget .gap; return }
+    # An empty bar has no number to stand beside.
+    if {$slot < 0 || $id eq "fix" || [Now] eq ""} { place forget .gap; return }
     # The line shows where the number goes.
     set ids [Now]
     set last [expr {$slot >= [llength $ids]}]

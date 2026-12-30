@@ -35,7 +35,7 @@ namespace eval plugin {
     variable live {Settings "Boat data" Ships Alarms Plugins Plugin Display}
 }
 
-page::define "Boat data" {plugin::Section connections}
+page::define "Boat data" {plugin::Section connections} {expr {[setup::on] ? "Connect" : "Boat data"}}
 page::define Ships plugin::Ships
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
@@ -152,6 +152,7 @@ proc plugin::Section {section} {
     variable all
     variable known
     Watch
+    if {$section eq "connections" && [setup::on]} { connect::Page; return }
     set ::nearby::told 0
     set any 0
     foreach p $all {

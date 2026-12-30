@@ -11,7 +11,7 @@
 # them out has none.
 #
 # With no choice the bar has what the boat sends, in the order of `order`, as many as
-# it has room for. A choice is shown whole, in more lines when it needs them.
+# it has room for, and no number before the first one comes. A choice is shown whole, in more lines when it needs them.
 #
 # A number that the boat sent some time ago has a clock with its age, thin
 # digits, and a line below it, so nobody takes it for a new one. After `gone`
@@ -41,8 +41,6 @@ namespace eval hud {
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
     variable order {speed depth wind apparent course heading water warmth zoom}
-    # These three are there also when the boat does not send them.
-    variable always {speed depth course}
     # 1 when the choice of the app has the buttons for the zoom (app/screen.tcl)
     variable zooms 0
 }
@@ -64,7 +62,6 @@ proc hud::chosen {args} {
 
 proc hud::shows {most} {
     variable order
-    variable always
     variable states
     set mine [chosen]
     if {$mine ne ""} { return $mine }
@@ -72,12 +69,11 @@ proc hud::shows {most} {
     set sent [lmap id $order { if {[dict getdef $states $id none] eq "none"} continue; set id }]
     # One wind is enough for a choice of the app.
     if {"wind" in $sent} { set sent [lmap id $sent { if {$id eq "apparent"} continue; set id }] }
-    set most [expr {max(1, $most)}]
-    set all $sent
-    foreach id $always { if {[llength $all] < max(3, $most) && $id ni $all} { lappend all $id } }
-    set all [lmap id $order { if {$id ni $all} continue; set id }]
-    concat [lrange $all 0 $most-1] [expr {$zooms ? "zoom" : ""}]
+    concat [lrange $sent 0 [expr {max(1, $most) - 1}]] [expr {$zooms ? "zoom" : ""}]
 }
+
+# 1 while the bar has no number, and so more room for the position
+proc hud::bare {} { variable cells; expr {[lsearch -exact -not $cells zoom] < 0} }
 
 proc hud::numbers {w} {
     variable numbers $w

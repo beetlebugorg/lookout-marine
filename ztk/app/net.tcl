@@ -10,7 +10,9 @@
 #   net::cancel ID             nobody needs it any more, and COMMAND gets nothing
 #
 #   net::small ID URL COMMAND  the same for many small files, such as the tiles of
-#                              a chart. COMMAND gets BYTES STATUS, one time
+#                              a chart. COMMAND gets BYTES STATUS, one time. With a
+#                              list of headers to send (it can be empty) it also gets
+#                              a dict of what the server says about the file
 #   net::drop ?ID?             nobody needs it any more. With no ID: none of them
 #
 # A search for an address and the start of a secure connection block. So a large
@@ -24,7 +26,7 @@ namespace eval net {
     variable quiet 30000
     # {PREFIX OTHER}: a test loads from another place
     variable instead {}
-    # The small files: ID to {URL COMMAND THREAD TIMER}, and the ones that wait
+    # The small files: ID to {URL COMMAND THREAD TIMER ASK}, and the ones that wait
     variable wants {}
     variable queue {}
     # THREAD to the ID that it loads, or to nothing
@@ -83,25 +85,30 @@ namespace eval net {
     }
     # A thread for the small files, one after the other
     variable helper {
-        proc small {id url hops keep} {
-            if {[catch { http::geturl $url -binary 1 -keepalive $keep -timeout 30000 -headers {Referer https://beetlebug.org/} -command [list have $id $url $hops $keep] }]} {
-                if {$keep} { after idle [list small $id $url $hops 0] } else { give $id {} 0 }
+        proc small {id url hops keep headers} {
+            if {[catch { http::geturl $url -binary 1 -keepalive $keep -timeout 30000 -headers [list Referer https://beetlebug.org/ {*}$headers] -command [list have $id $url $hops $keep $headers] }]} {
+                if {$keep} { after idle [list small $id $url $hops 0 $headers] } else { give $id {} 0 }
             }
         }
-        proc have {id url hops keep token} {
+        proc have {id url hops keep headers token} {
             set ok [expr {[http::status $token] eq "ok"}]
             set status [http::ncode $token]
             set to [moved $url $token]
             set bytes [http::data $token]
+            set about {}
+            foreach name {cache-control expires date age etag last-modified} {
+                set value [http::metaValue $token $name]
+                if {$value ne ""} { dict set about $name $value }
+            }
             set late [expr {[http::status $token] eq "timeout"}]
             http::cleanup $token
             # The server can close a connection that waited too long.
-            if {!$ok && $keep && !$late} { after idle [list small $id $url $hops 0]; return }
-            if {$to ne "" && $hops} { after idle [list small $id $to [expr {$hops - 1}] $keep]; return }
+            if {!$ok && $keep && !$late} { after idle [list small $id $url $hops 0 $headers]; return }
+            if {$to ne "" && $hops} { after idle [list small $id $to [expr {$hops - 1}] $keep $headers]; return }
             if {!$ok || ![string is integer -strict $status] || $status in {301 302 303 307 308}} { set status 0 }
-            give $id [expr {$status >= 200 && $status < 300 ? $bytes : ""}] $status
+            give $id [expr {$status >= 200 && $status < 300 ? $bytes : ""}] $status $about
         }
-        proc give {id bytes status} { catch { thread::send -async $::window [list net::Have [thread::id] $id $bytes $status] } }
+        proc give {id bytes status {about ""}} { catch { thread::send -async $::window [list net::Have [thread::id] $id $bytes $status $about] } }
     }
 }
 
@@ -144,10 +151,10 @@ proc net::Took {id bytes status done {mark ""}} {
     {*}$command $bytes $status $done {*}[expr {$mark eq "" ? {} : [list $mark]}]
 }
 
-proc net::small {id url command} {
+proc net::small {id url command args} {
     variable wants
     variable queue
-    dict set wants $id [list [Place $url] $command "" ""]
+    dict set wants $id [list [Place $url] $command "" "" $args]
     lappend queue $id
     Next
 }
@@ -194,7 +201,7 @@ proc net::Next {} {
     set wait {}
     foreach id $queue {
         if {![dict exists $wants $id]} continue
-        lassign [dict get $wants $id] url command thread
+        lassign [dict get $wants $id] url command thread - headers
         if {$thread ne ""} continue
         set host [Host $url]
         set thread [lindex [dict keys [dict filter $crew value ""]] 0]
@@ -205,23 +212,23 @@ proc net::Next {} {
         dict incr busy $host
         dict set crew $thread $id
         # A thread that blocks says nothing, so this side looks at the time too.
-        dict set wants $id [list $url $command $thread [after [expr {$quiet + 5000}] [list net::Late $id]]]
-        thread::send -async $thread [list small $id $url 5 1]
+        dict set wants $id [list $url $command $thread [after [expr {$quiet + 5000}] [list net::Late $id]] $headers]
+        thread::send -async $thread [list small $id $url 5 1 [lindex $headers 0]]
     }
     set queue $wait
 }
 
-proc net::Have {thread id bytes status} {
+proc net::Have {thread id bytes status about} {
     variable wants
     variable crew
     # A thread that was given up
     if {![dict exists $crew $thread]} return
     dict set crew $thread ""
     if {[dict exists $wants $id] && [lindex [dict get $wants $id] 2] eq $thread} {
-        lassign [dict get $wants $id] url command - timer
+        lassign [dict get $wants $id] url command - timer headers
         after cancel $timer
         dict unset wants $id
-        {*}$command $bytes $status
+        {*}$command $bytes $status {*}[expr {$headers eq "" ? {} : [list $about]}]
     }
     Next
 }

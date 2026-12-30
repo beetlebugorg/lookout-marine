@@ -298,6 +298,31 @@ test window.grid-2 {no name on a page is broken in the middle of a word, also on
     set out
 } -result {}
 
+test window.wheel-1 {the wheel scrolls a page of the settings from each point, also while the app waits for its rest} -body {
+    screen_on computer
+    wm geometry . 1280x800
+    rest::watch 180000
+    page::open Settings
+    set out {}
+    foreach name {Display Depths} {
+        page::Choose $name
+        drive::Settle
+        set v .page.view
+        set stuck {}
+        for {set y 20} {$y < [winfo height $v]} {incr y 60} { for {set x 30} {$x < [winfo width $v]} {incr x 90} {
+            flex scroll $v 0 0
+            update
+            ztk::inject . wheel [expr {[winfo rootx $v] - [winfo rootx .] + $x}] [expr {[winfo rooty $v] - [winfo rooty .] + $y}] -1200
+            drive::Settle
+            if {[lindex [flex scroll $v] 1] <= 0} { lappend stuck $x,$y }
+        } }
+        lappend out $name $stuck
+    }
+    page::close
+    rest::watch 0
+    set out
+} -result {Display {} Depths {}}
+
 test window.grid-3 {each section of the settings can be reached on a low window} -body {
     set out {}
     foreach size {844x390 800x480 720x400 1024x600 1024x768} {

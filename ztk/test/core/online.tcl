@@ -1,6 +1,6 @@
 # The online charts with the real core, the loader, and the map service of
-# online.py in DIR. online.sh starts it three times: the second is the next start,
-# and the third has CHART open too.
+# online.py in DIR. online.sh starts it four times: the second is the next start,
+# the third has CHART open too, and the fourth has no service any more.
 lassign $argv dir start chart
 set argv ""
 set f [open $dir/port]
@@ -10,6 +10,7 @@ source [file join [file dirname [file normalize [info script]]] ../../app/main.t
 # The clock with no screen jumps from timer to timer, so 30 seconds are over
 # before a file is here.
 set net::quiet 1000000000
+set kept::patience 1000000000
 set bad 0
 proc check {name script} {
     if {[catch {uplevel #0 [list expr $script]} out] || !$out} { incr ::bad; puts "FAIL $name: $out [lookout::online state] $net::wants" } else { puts "ok $name" }
@@ -72,6 +73,8 @@ if {$start eq "first"} {
     net::drop
     check "nobody needs its files: it can load others at once" {[soon $server/satellite/tiles.json]}
     turn slow 0
+
+    source [file join [file dirname [info script]] kept.tcl]
 
     # A chart
     page::open Charts
@@ -211,6 +214,14 @@ if {$start eq "first"} {
     check "and its tiles come" {[until {[llength [tiles]] > 4}]}
     lookout::online select
     check "the chart of this device again" {[until {[S active] eq ""}] && [until {[lindex [lookout::chart state] 0] eq "open"}]}
+    check "a picture of the online chart, for the start with no service" {[until {[picture $server/style.json] eq "ready"}]}
+} elseif {$start eq "away"} {
+    # The service is gone.
+    online::Select $server/style.json
+    check "with no network the chart still shows" {[until {[S active] eq "$server/style.json"}]}
+    check "and its tiles that stayed here" {[until {[picture $server/style.json] eq "ready"}] && [string length $bytes] > 1000}
+    page::open Charts
+    check "the page knows how much is here" {[until {$kept::room ni {"" 0}}]}
 } else {
     check "the next start shows the same chart" {[until {[S active] eq "$server/style.json"}] && [dict values [S links]] eq {{Harbor map} Satellite Mine} && [until {[.credit cget -text] eq "© The mappers"}]}
     lookout::online select

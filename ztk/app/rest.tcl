@@ -57,7 +57,9 @@ proc rest::watch {ms} {
     if {[info commands ::screen::PlaceBusy] eq ""} {
         rename ::screen::Place ::screen::PlaceBusy
         proc ::screen::Place {} { ::screen::PlaceBusy; ::rest::Place }
-        foreach event {<Button> <Key> <MouseWheel> <TouchpadScroll> <Motion> <<TouchBegan>> <<TouchMoved>> <<PinchMoved>>} { bind all $event +rest::Touch }
+        foreach event {<Button> <Key> <Motion> <<TouchBegan>> <<TouchMoved>> <<PinchMoved>>} { bind all $event +rest::Touch }
+        # The wheel only over the chart: a binding for all takes it from every page, which then does not scroll.
+        foreach event {<MouseWheel> <TouchpadScroll>} { bind LookoutChart $event +rest::Touch }
         # This one comes before a tap: see `caught` in app/chart/gestures.tcl.
         bind all <<ChartTouch>> { if {$::rest::on} { set ::chart::caught 1 }; rest::Touch }
     }

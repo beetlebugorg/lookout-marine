@@ -35,6 +35,53 @@ proc crowded {} {
 }
 set sizes {320x568 360x640 390x844 599x700 600x700 640x360 667x375 844x390 800x480 820x1180 1024x768 1280x800 1920x1080}
 
+test bar.bare-1 {with no data the bar has no number and one line for the GPS, and each number comes with its device and stays when that is silent} -body {
+    set out {}
+    foreach device {phone computer} {
+        screen_on $device fix {state none}
+        set full [screen::High]
+        foreach depth {{state none} {value 5.4 age 0.3 state live} {value 5.4 age 300 state lost}} {
+            core::boat {state none} {state none} $depth
+            core::tell Boat
+            drive::Settle
+            lappend out [lsearch -all -inline -exact -not $::hud::cells zoom] [.bar.fix.text cget -text] [expr {[screen::High] < $full}]
+        }
+    }
+    set out
+} -result [list \
+    {} "Connect a GPS" 1 depth "Connect a GPS" 0 depth "Connect a GPS" 0 \
+    {} "Connect a GPS" 1 depth "Connect\na GPS" 0 depth "Connect\na GPS" 0]
+
+test bar.bare-2 {a number goes into the empty bar with a drag and with a press, and stays there with no value} -body {
+    set out {}
+    foreach way {drag press} {
+        screen_on phone fix {state none}
+        core::boat {state none} {state none} {state none}
+        core::tell Boat
+        change::show
+        drive::Settle
+        lappend out $::hud::cells
+        if {$way eq "drag"} { drag .tray.all.depth {*}[middle .bar] } else { change::Tap .tray.all.depth; drive::Settle }
+        lappend out $::hud::cells [hud::chosen] [winfo ismapped .tray.all.depth] [.bar.numbers.depth.value cget -text]
+        hud::chosen {}
+        change::done
+    }
+    set out
+} -result {{} depth depth 0 {– –} {} depth depth 0 {– –}}
+
+test bar.bare-3 {a number that comes by itself while the tray is open leaves the tray} -body {
+    screen_on phone fix {state none}
+    core::boat {state none} {state none} {state none}
+    core::tell Boat
+    change::show
+    drive::Settle
+    set out [winfo ismapped .tray.all.depth]
+    core::boat {state none} {state none} {value 5.4 age 0.3 state live}
+    core::tell Boat
+    drive::Settle
+    lappend out $::hud::cells [winfo ismapped .tray.all.depth] [winfo ismapped .bar.numbers.depth]
+} -cleanup { change::done } -result {1 depth 0 1}
+
 test bar.form-1 {speed, depth, and the position are there at each size, whole, on one another nowhere, and 6 points from the edges} -body {
     set bad {}
     foreach size $sizes {

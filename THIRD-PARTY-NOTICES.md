@@ -19,7 +19,7 @@ in [android/](android/).
 The S-57, S-101 and raster chart engine.
 
 - License: MIT
-- Commit: `36f28aeba2f09b2f35f5db467e3dcc136eee06ca`
+- Commit: `5c2a8f183f2946bdc393122f22097857b93d7429`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/tile57>
@@ -30,7 +30,7 @@ The S-57, S-101 and raster chart engine.
 Renders the chart.
 
 - License: MIT
-- Commit: `ede268371af1e6d26eb1b2c398cc59178abf8338`
+- Commit: `7db1076e6363ffb4414b0d63faed47ea568a85f5`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/charttable>
