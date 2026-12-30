@@ -13,6 +13,7 @@ zig-pkg/
 # without them cannot produce an app with an icon.
 !assets/brand/*.png
 !assets/icons/**/*.png
+!ztk/app/online/*.png
 !android/app/src/main/res/mipmap-*/*.png
 # And the first-run pictures: the chart the welcome step shows, and one render
 # of each online chart the app offers. Sources for the build, not build
