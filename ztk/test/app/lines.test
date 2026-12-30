@@ -13,14 +13,15 @@ test hud.band-1 {the word follows the scale, with the name that the core gives} 
 test chart.north-up-2 {north up turns the chart back, and the next zoom is at the pointer} -body {
     screen_on computer view {-76 38 14 40}
     core::tell View
-    drive::click "Turn north up"
+    drive::click "The chart is turned"
+    drive::click "North up"
     set ::core::view {-76 38 14 0}
     core::tell View
     ztk::inject . motion 300 200
     ztk::inject . wheel 300 200 120
     drive::Settle
     core::calls {chart [nz]o*}
-} -result {{chart northup} {chart zoom 0.25 -at {300 200}}}
+} -result {{chart northup} {chart zoom 0.25 -at {300 200} -symbol 1}}
 
 test window.title-1 {the title is the name of the app, also with an open chart} -body {
     screen_on computer

@@ -774,7 +774,25 @@ test "a ship in the danger gate stays red when it falls silent" {
     try publishOwnShip(rig.vessels, gap_m + 1_000);
     broker.sleepMs(2_500);
     try waitFor(rig.ov, isOldAndRed);
+    try must(picksHave(rig.ov, "unknown, as its last report is old"), "nobody knows how close an old ship passes");
+    try must(!picksHave(rig.ov, "moves away"), "a red ship never moves away");
     try std.testing.expectEqual(@as(usize, 1), rig.log.count("AIS CPA alarm"));
+}
+
+test "a ship with a course and no speed has no numbers" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    // It is 3 km to the east and points away. As one that lies still it would pass at 3 km.
+    try publishOwnShip(rig.vessels, 0);
+    try rig.ais.upsert(.{ .mmsi = target_mmsi, .lat = latAt(1_000), .lon = lonAt(3_000), .cog = 90, .ts_ms = broker.wallMs() }, test_source);
+    try waitForColor(&rig, target_mmsi, .target);
+    try waitFor(rig.ov, struct {
+        fn says(ov: *overlay.Store) bool {
+            return picksHave(ov, "unknown, as it sends no speed");
+        }
+    }.says);
+    try must(!picksHave(rig.ov, "TCPA"), "a time that nobody can work out");
 }
 
 test "with no own course no distance is made up, and an alarm that rings stays" {
@@ -811,6 +829,7 @@ test "with no own course no distance is made up, and an alarm that rings stays" 
     try waitForColor(&rig, other_mmsi, .target_danger);
     try waitForColor(&rig, target_mmsi, .target);
     try must(picksHave(rig.ov, "unknown, as it sends no course"), "the ship says why it has no distance");
+    try must(!picksHave(rig.ov, "moves away"), "a ship with no course never moves away");
 
     // The compass of the receiver fails for longer than its window of 10 s. The ship
     // stays red, and it rings no second time when the course is back.
@@ -1082,7 +1101,71 @@ test "a person in the water sounds with the first signal, whatever the boat does
     }
     try std.testing.expectEqual(@as(usize, 1), distressAlarms(rig.log));
     try must(!alarmed(rig.log), "no alarm about a ship");
+    try must(picksHave(rig.ov, "Person in the water"), "the symbol says what it is");
+    try must(!picksHave(rig.ov, "CPA"), "a person does not pass");
     try must(!rig.log.has("trapped"), "nothing trapped");
+}
+
+test "the list has the time since the last report of a silent target, and the alarm of a person stays" {
+    var rig = try Rig.init(std.testing.allocator);
+    defer rig.deinit();
+    try rig.start();
+    try must(rig.br.setTableOpen(ais_id, "targets", true), "the list opens");
+    const Row = struct {
+        /// The last cells of the row of MMSI: the state, and the seconds since its report
+        fn has(r: *Rig, mmsi: u32, state: ?[]const u8, silent: bool) !bool {
+            var out: std.ArrayList(u8) = .empty;
+            defer out.deinit(std.testing.allocator);
+            _ = try r.br.tableRowsJson(ais_id, "targets", "", true, &out);
+            const read = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, out.items, .{});
+            defer read.deinit();
+            var id_buf: [16]u8 = undefined;
+            const id = try std.fmt.bufPrint(&id_buf, "t{d}", .{mmsi});
+            for (read.value.object.get("rows").?.array.items) |row| {
+                if (!std.mem.eql(u8, row.object.get("id").?.string, id)) continue;
+                const cells = row.object.get("cells").?.array.items;
+                const said = cells[cells.len - 2];
+                const right = if (state) |s| said == .string and std.mem.eql(u8, said.string, s) else said == .null;
+                return right and (cells[cells.len - 1] != .null) == silent;
+            }
+            return false;
+        }
+        fn wait(r: *Rig, mmsi: u32, state: ?[]const u8, silent: bool) !void {
+            for (0..200) |_| {
+                // A new place of the boat makes the plugin look again.
+                try publishOwnShip(r.vessels, 1_000);
+                if (try has(r, mmsi, state, silent)) return;
+                broker.sleepMs(50);
+            }
+            std.debug.print("no row of {d} with {?s}, silent {}\n", .{ mmsi, state, silent });
+            return error.TimedOut;
+        }
+    };
+    for ([_]struct { u32, i64, ?[]const u8, bool }{
+        .{ 972899001, 0, "alarm", false },
+        .{ 972899001, 240_000, "alarm", true },
+        .{ 899000007, 0, null, false },
+        .{ 899000008, 100_000, "old", true },
+    }) |case| {
+        const mmsi, const age_ms, const state, const silent = case;
+        try rig.ais.upsert(.{ .mmsi = mmsi, .lat = latAt(5_000), .lon = lonAt(5_000), .sog = 5, .ts_ms = broker.wallMs() - age_ms }, test_source);
+        try Row.wait(&rig, mmsi, state, silent);
+    }
+    // Somebody tests a beacon right ahead of the boat, inside the limit of the collision
+    // alarm. That is about ships, and nobody waits there.
+    try rig.ais.upsert(.{ .mmsi = 974899001, .lat = latAt(1_500), .lon = lonAt(0), .sog = 0, .under_test = true, .ts_ms = broker.wallMs() }, test_source);
+    try Row.wait(&rig, 974899001, null, false);
+    for (0..10) |_| {
+        try publishOwnShip(rig.vessels, 1_000);
+        broker.sleepMs(50);
+    }
+    try must(try Row.has(&rig, 974899001, null, false), "a test is no alarm");
+    const p = rig.h.find(ais_id) orelse return error.PluginNotLoaded;
+    try waitFor(p, struct {
+        fn ready(x: *broker.Plugin) bool {
+            return std.mem.indexOf(u8, x.status(), " targets, 0 in CPA alarm") != null;
+        }
+    }.ready);
 }
 
 test "a beacon calls with no place, a test is silent, and the place comes later" {

@@ -227,6 +227,13 @@ export fn lookout_noaa_names(n: ?*lookout_noaa, of: c_int, region_id: ?[*:0]cons
     return x.namesOf(which, span(region_id), if (out) |o| o[0..cap] else &.{});
 }
 
+export fn lookout_noaa_origin_of(n: ?*lookout_noaa, path: ?[*:0]const u8, out: ?*noaajob.Origin) c_int {
+    const x = n orelse return 0;
+    const o = out orelse return 0;
+    o.* = x.origin(span(path)) orelse return 0;
+    return 1;
+}
+
 export fn lookout_noaa_withdrawn(n: ?*lookout_noaa) u32 {
     const x = n orelse return 0;
     return x.withdrawn();

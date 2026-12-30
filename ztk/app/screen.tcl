@@ -5,14 +5,14 @@
 #   screen::note TEXT ?BAD?   a line at the top, or none for an empty TEXT
 #   screen::scheme day|night
 #
-# The bar at the foot has the position and the numbers that a person chose, and one
-# button with the menu. It has the whole width of the window, and it never gets smaller
-# or goes away: a person reads it with no press. In a window of 600 points or more all
+# The bar at the foot has the button of the settings at its left end, the position and the
+# numbers that a person chose, and the boat and the compass at its right end. The pages
+# open right on it, at the left. It has the whole width of the window, and it never gets smaller
+# or goes away: a person reads it with no press. In a window of 680 points or more all
 # stands in one line. On a phone the position stands in the line at the foot.
 #
-# All is in the bar: the button of the boat, the buttons for the zoom as one of the
-# numbers, and below a thin line the scale and what the app says (app/hud/strip.tcl). So
-# only the compass stands on the chart. It is the same bar in each window, and only the
+# All is in the bar, also the buttons for the zoom as one of the numbers, and what the
+# app says (app/hud/strip.tcl). So only the search and the scale stand on the chart. It is the same bar in each window, and only the
 # width and the height say how much of it has room.
 #
 # A window below 800 points is narrow: a report is a sheet above the bar. Else it is
@@ -24,10 +24,12 @@
 
 namespace eval screen {
     # The least width of a bar with one line, and of the position in it
-    variable single 600
+    variable single 680
     variable place 206
     # The places of the parts at the right edge, while a layout runs (Stand)
     variable stands {}
+    # The foot of the scale, or "" while the chart has none
+    variable under_scale ""
     # Points between the middle of the ring and a report, and the place that a
     # report tells about, see Carry
     variable clear 48
@@ -83,16 +85,22 @@ proc screen::open {} {
     # The field that the page scrolled to, and the height for it
     variable seen {}
     hud::work .bar.work
+    # It lies on the edge of the bar and has no press of its own.
+    foreach w {.bar.work .bar.work.done} { bind $w <ButtonRelease-1> {screen::Edge [expr {%X - [winfo rootx .chart]}] [expr {%Y - [winfo rooty .chart]}] touch} }
     set ::chart::seen 0
     hud::strip .bar.strip
     frame .bar.numbers
     foreach class {clear numbers} { ztk::class .bar.numbers add $class }
     hud::numbers .bar.numbers
     hud::fix .bar.fix
+    choose::cell .bar.chart
+    ships::part .bar.ships
+    hud::top .top .find goto::place
     hud::what .what aim::open screen::layout
     set ::hud::changed screen::layout
-    button .bar.turn -image icon-list -width 48 -height 48 -command {menu::Post .bar.turn}
-    ztk::accessible .bar.turn -name Menu
+    button .bar.turn -image icon-settings -text Settings -command screen::Settings
+    ztk::class .bar.turn add end
+    ztk::accessible .bar.turn -name Settings
 
     # The rule of Jeremy: a tap of a finger moves the chart until the place is under
     # the cross. A click of a mouse does not. It has the menu.
@@ -103,8 +111,13 @@ proc screen::open {} {
 
     # A press on another part closes the card of a resting finger. The chart does
     # it by itself.
-    bind . <Button-1> {+if {[menu::shown] && ![string match .menucard* %W] && ![string match .chart* %W] && ![string match .bar.turn %W]} menu::close}
     bind . <Button-1> {+if {[hold::shown] && ![string match .hold* %W] && ![string match .chart* %W]} hold::close}
+    bind . <Button-1> {+if {[turn::shown] && ![string match .turn* %W] && ![string match .compass %W]} turn::close}
+    bind . <Button-1> {+if {[change::shown] && ![string match .edit* %W]} change::shut}
+    bind . <Button-1> {+change::Down %W %X %Y}
+    bind . <B1-Motion> {+change::Drag %X %Y}
+    bind . <ButtonRelease-1> {+change::Up}
+    foreach button [expr {[tk windowingsystem] eq "aqua" ? {<Button-2> <Control-Button-1>} : "<Button-3>"}] { bind . $button {+change::Right %W %X} }
     bind . <Escape> screen::Escape
     tkdnd::drop_target register . DND_Files
     bind . <<DropEnter>> {screen::note "Drop to add to your charts"}
@@ -155,11 +168,21 @@ proc screen::Object {step} {
     if {[pick::shown] && [page::at] eq "" && [llength $::pick::things] > 1} { pick::Next $step }
 }
 
+# The button of the settings. The page grows out of it, and a second press closes it. What
+# else is open goes.
+proc screen::Settings {} {
+    if {[lindex [page::Shown] 0 0] eq "Settings" && [page::shown]} { page::close; return }
+    motion::end .page
+    motion::from .page .bar.turn
+    page::open Settings
+}
+
 # One press closes one thing: the panel, then the report below it. A message of
 # a fault is last, because a person has to read it.
 proc screen::Escape {} {
-    if {[menu::shown]} { menu::close; return }
     if {[hold::shown]} { hold::close; return }
+    if {[turn::shown]} { turn::close; return }
+    if {[change::shown]} { change::shut; return }
     if {[change::on]} change::done elseif {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
 }
 
@@ -169,7 +192,6 @@ proc screen::Moved {} {
     variable rests 0
     if {$::pick::homing} { motion::end .report }
     hold::close
-    menu::close
     # Beside a chart with room of its own a page stays: a person sets the depths there
     # and looks at the chart. Where it leaves no such room it goes, as the menu does.
     if {[page::shown] && [beside] eq ""} page::close
@@ -179,7 +201,6 @@ proc screen::Moved {} {
 
 # A finger that rests gets a card beside itself, and a mouse gets a menu.
 proc screen::Hold {x y kind} {
-    menu::close
     if {$kind ne "touch"} { chart::menu $x $y; return }
     if {[page::shown] && [beside] eq ""} { page::close; return }
     pick::close
@@ -187,13 +208,13 @@ proc screen::Hold {x y kind} {
 }
 
 proc screen::Tap {x y kind} {
-    if {[menu::shown]} { menu::close; return }
     if {[hold::shown]} { hold::close; return }
     # A press beside an open page closes it, and does nothing else. On a large
     # window the page stands beside the chart, and the chart has its own work.
     if {[page::shown] && [beside] eq ""} { page::close; return }
     if {[change::on]} { change::done; return }
-    if {[here::shown]} { goto::close; return }
+    if {[here::shown] || [goto::shown]} { goto::close; return }
+    if {[Edge $x $y $kind]} return
     # The cross itself opens the report too, as a thumb does not reach the top.
     if {$::hud::shown && [aim::on $x $y]} { aim::open; return }
     # A click with a mouse opens a vessel, and nothing else of the chart.
@@ -203,6 +224,27 @@ proc screen::Tap {x y kind} {
     variable rests 0
     pick::close
     Bring $x $y
+}
+
+# The parts at the edge of the bar are low, so a tap on the chart right above them is theirs
+# too. The place for the scale is 120 points wide and 44 high. A drag that begins there
+# moves the chart.
+proc screen::Edge {x y kind} {
+    set low [expr {[winfo rooty .bar] - [winfo rooty .chart]}]
+    if {$y >= $low - 8 && $kind eq "touch" && [winfo manager .bar.line] ne "" && [hud::Said] eq ""} {
+        foreach id [hud::uppers] {
+            set from [expr {[winfo rootx .bar.$id] - [winfo rootx .chart]}]
+            if {$x >= $from && $x < $from + [winfo width .bar.$id]} {
+                # The button in the cell of the chart has the edge above it.
+                if {$id ne "chart" || ![choose::Above [expr {$x + [winfo rootx .chart]}]]} { hud::upper $id Pressed }
+                return 1
+            }
+        }
+    }
+    set left [expr {[winfo rootx .scale] - [winfo rootx .chart]}]
+    if {$y < $low - 44 || [winfo manager .scale] ne "place" || $x < $left - 6 || $x > $left + max(120, [winfo width .scale])} { return 0 }
+    commands::run scale
+    return 1
 }
 
 # Glides the chart until the point X Y is under the cross. The line at the top
@@ -225,8 +267,8 @@ proc screen::Glide {status at args} {
 
 # ---- The places
 
-# 1 on a phone, and on a window as low as that of a screen of 7 inches: the menu and the
-# pages have all of it.
+# 1 on a phone, and on a window as low as that of a screen of 7 inches: the pages have
+# all of it.
 proc screen::small {} { variable wide; expr {!$wide || [winfo height .] < 600} }
 
 proc screen::layout {} {
@@ -323,8 +365,9 @@ proc screen::Place {} {
     # The scale is on the chart, and all other parts stand above it. Only the page
     # of a phone lies on it.
     set lift 0
+    variable under_scale ""
     if {[hud::said number] ne ""} {
-        place .scale -x [expr {$x0 + 4}] -y [expr {$above + 2}] -anchor sw
+        variable under_scale [expr {$above + 2}]
         set lift [winfo reqheight .scale]
         incr above -$lift
     }
@@ -332,7 +375,7 @@ proc screen::Place {} {
 
     # The parts of the right edge get their places here, and a page or a report below
     # changes them. Stood brings them there, when the last place is known.
-    variable stands [dict create .compass ""]
+    variable stands [dict create .find ""]
     set next $right
     Picture $x0 $x1 $left
     # From the top: the row of the menu and the compass, with the line of the
@@ -403,10 +446,14 @@ proc screen::Place {} {
         }
     }
     # The panel that a person opened lies on the others, below an alarm.
+    set one_ [expr {!$::hud::narrow}]
+    # What stands on the bar stands above an alarm at the foot, and never on it.
+    set onbar [expr {[alarm::low] ? [alarm::upper] - $gap : $y1 - $high}]
     foreach panel .goto {
         if {![winfo exists $panel]} continue
+        goto::Fit
         set room [expr {min([letters::huge] ? 520 : 400, $x1 - $x0)}]
-        foreach part {sub state how} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
+        foreach part {sub state how fit copy send} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
         # The panel of the position stands above the position that opened it.
         if {[here::shown]} {
             $panel.title configure -wraplength [expr {$room - 56 - [winfo reqwidth $panel.close]}]
@@ -417,6 +464,32 @@ proc screen::Place {} {
             $panel.do.copy configure -image [expr {[letters::huge] ? "" : "icon-copy"}] -compound [expr {[letters::huge] ? "none" : "left"}]
             foreach b [winfo children $panel.do] { letters::whole $b [expr {($room - 48) / 2 - 6}] 17 }
             place $panel -x $x0 -y [expr {[letters::huge] ? $y1 : $above}] -anchor sw -width $room
+        } elseif {$::goto::bar} {
+            # On the bar, above the position that opened it
+            set width [expr {min([letters::huge] ? 520 : 380, $x1 - $x0)}]
+            foreach part {sub copy send fit} { if {[winfo exists $panel.$part]} { $panel.$part configure -justify left -wraplength [expr {$width - 44}] } }
+            update idletasks
+            set y [expr {max($y0, $onbar - [winfo reqheight $panel])}]
+            place $panel -x [expr {$one_ ? max($x0, min($x1 - $width, [winfo rootx .bar.fix] - [winfo rootx .])) : $x0}] -y $y -anchor nw -width $width -height {}
+            Above $panel $y $h
+        } elseif {[choose::shown] || [facts::shown]} {
+            # The choice of the chart stands on the bar, over its cell. On a phone it has the whole width.
+            set room [expr {$wide ? $room : $x1 - $x0}]
+            if {[facts::shown]} { facts::wrap $room } else {
+                $panel.title configure -wraplength [expr {max(60, $room - 84 - [winfo reqwidth $panel.all])}]
+                if {[winfo exists $panel.chart]} { $panel.chart configure -wraplength [expr {$room - 64}] }
+                choose::Low 0
+                update idletasks
+                foreach step {1 2} {
+                    if {[winfo reqheight $panel] <= $onbar - $under} break
+                    choose::Low $step
+                    update idletasks
+                }
+            }
+            # The bar can still move its cells until here.
+            update idletasks
+            set x [expr {[winfo rootx .bar.chart] - [winfo rootx .]}]
+            place $panel -height [expr {[facts::shown] ? min([winfo reqheight $panel], $onbar - $under) : ""}] -x [expr {$wide && [winfo manager .bar.chart] ne "" ? max($x0, min($x, $x1 - $room)) : $x0}] -y $onbar -anchor sw -width $room
         } else {
             place $panel -x $center -y $under -anchor n -width $room -height {}
             Above $panel $under $h
@@ -425,44 +498,59 @@ proc screen::Place {} {
         raise $panel
         if {[winfo exists .alert]} { raise .alert }
     }
-    if {$covered || $y0 + $::hud::size > $limit} { Gone .compass } else { Stand .compass "" -x $x1 -y $y0 -anchor ne }
-    # The line with the words (hud/what.tcl): beside the compass, and always in its
-    # row. A report and a page go before it.
-    set x $x0
-    set room [expr {min(480, $x1 - $::hud::size - $gap - $x)}]
-    # What stands side by side has one top line: the line with the words begins
-    # where the compass begins, and so does the report that it becomes.
-    set line [list $x $y0]
+    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - $lift}]
+    # The bar at the top (hud/top.tcl): in the middle, above the cross, and in a narrow
+    # window from edge to edge. The report opens out of it.
+    set room [expr {$wide ? min(480, $x1 - $x0) : $x1 - $x0}]
+    set line [list [expr {$wide ? round($center - $room / 2.0) : $x0}] $y0]
+    # A low window has no room for a report above the cross. There the bar stands at the
+    # left, and it is no wider than the report beside the cross.
+    if {$wide && [lindex [Half {*}$line $room $above] 1] < 240} { set line [list $x0 $y0] }
+    lassign [Half {*}$line $room $above] room
+    set barred [expr {!$covered && $y0 + $::hud::size <= $limit}]
+    # The bar is small while a person only sails, and beside a page. The small one is in
+    # the middle of a wide window, where the whole one opens to both sides.
+    set full [expr {![page::shown] && ($::hud::shown || ([pick::shown] ? !$wide || $::pick::line : [winfo exists .report] && $::pick::top))}]
+    if {!$barred} { Gone .find } else { Stand .find $full -x [expr {$full || !$wide || [lindex $line 0] == $x0 ? [lindex $line 0] : round($center - $::hud::size / 2.0)}] -y $y0 -anchor nw -width $::hud::size -height $::hud::size }
     if {[page::shown] || [pick::shown]} hold::close
     hold::stand $x0 $y0 $x1 $above
-    menu::stand $x0 $y0 $x1 $above $y1
-    if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h [expr {[alarm::low] || !$::hud::narrow ? $above : $above + $lift}] $under }
-    hud::cross .chart -top [expr {$rest ? ($top > $first ? $top : $y0) : max($top, $y0 + $::hud::size)}] -bottom [expr {$h - $above - $lift}]
-    # In a low window the report stands beside the cross. The line is no wider than
-    # that, so its words stay where they are when it becomes the report.
-    lassign [Half {*}$line $room $above] room
+    if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h [expr {[alarm::low] ? $above : $y1 - $high}] $under }
+    Scale $x0
     # A report on its way back is the line until its end.
-    # The words of the app are in the bar, also beside a page: charts can
+    # The words of the app are in the bar at the foot, also beside a page: charts can
     # get ready while a person types the draft of the boat, and the count says so.
-    if {![hud::says] || [hud::called] eq "" || $covered || [pick::shown] || [page::shown] || ([winfo exists .report] && $::pick::top)} { place forget .what } else {
-        lassign [hud::whatsize $room] wide_ high_
-        place .what -x $x -y [lindex $line 1] -anchor nw -width $wide_ -height $high_
+    if {![hud::says] || [hud::called] eq "" || !$barred || [pick::shown] || [page::shown] || ([winfo exists .report] && $::pick::top)} { place forget .what } else {
+        set ::hud::topedge $y0
+        lassign [hud::whatsize [expr {$room - $::hud::size}]] wide_ high_
+        # One line stands in the middle of the bar, and more begin at its upper edge.
+        place .what -x [expr {[lindex $line 0] + $::hud::size}] -y [hud::whattop] -anchor nw -width $wide_ -height $high_
     }
     # A report never lies on an alarm or on a message.
-    if {$top > $first} { set line [list $x $top] }
-    # In a narrow window the report has the whole width, and the compass goes below it.
-    if {!$wide && [pick::shown]} { set room [expr {$x1 - [lindex $line 0]}] }
+    set whole $room
+    set corner [lindex $line 0]
+    if {$top > $first} { lset line 1 $top }
     if {[pick::shown] && (!$wide || ($::pick::line && ![page::shown]))} { Under {*}$line $room $above } else {
         Report $x0 $x1 $above [expr {$top > $first ? $top : $base}]
     }
     # What covers the foot of the chart does not cover the credit.
     foreach part .page {
         if {![motion::here $part] || [winfo manager $part] eq ""} continue
-        if {$wide && $part eq ".page"} { Credit $x0 [expr {[dict get [place info $part] -x] - $gap}] $above } elseif {!$wide} { Credit $x0 $x1 [Top $part] }
+        if {$wide && $part eq ".page"} { Credit [expr {[dict get [place info $part] -x] + [dict get [place info $part] -width] + $gap}] $x1 $above } elseif {!$wide} { Credit $x0 $x1 [Top $part] }
     }
+    hud::Lit [expr {[goto::shown] && $::goto::bar}]
+    choose::Lit [choose::shown]
+    ships::Lit [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Table"}]
+    app::class .bar.turn [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Settings" ? "add" : "remove"}] on
     Stood
+    set at [expr {$barred ? [Where .find] : ""}]
+    if {$at eq ""} hud::away else {
+        set left [dict get $at -x]
+        hud::stand $left $y0 [expr {$left + $whole}] $full [expr {[pick::shown] ? 0 : [hud::whathigh]}]
+    }
+    turn::stand $x1 [expr {$y1 - $high}]
+    change::stand $x0 $x1 $onbar
     change::Place $x0 $x1 $above
-    motion::shown [lmap w {.picture .compass .note .credit} { if {![Placed $w]} continue; set w }]
+    motion::shown [lmap w {.picture .find .note .credit} { if {![Placed $w]} continue; set w }]
     if {[winfo exists .start]} { start::Place $x0 $y0 $x1 $y1 }
 }
 
@@ -527,9 +615,9 @@ proc screen::Top {part} {
     expr {round([dict get $at -anchor] in {sw s se} ? $y - [dict get $at -height] : $y) - 6}
 }
 
-# The panel with pages. On a narrow window it is a sheet that covers the
-# numbers, as the design has it. On a wide one the numbers stay free: a person who
-# sets something still sees the speed and the depth.
+# The panel with pages. It ends at the bar in each window, so a person who sets something
+# still sees the speed and the depth. Only where less than 200 points stay above the bar,
+# and with the keyboard of a phone, it goes over it.
 proc screen::Page {x0 y0 x1 y1 w h above under} {
     variable wide
     variable gap
@@ -538,43 +626,40 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
     set keys [dict get [insets] keyboard]
     if {$keys} { incr h -$keys; set y1 [expr {$h - 8}]; set above $y1 }
     if {$wide} {
-        # At the right, above the buttons that open it, from the top line down to
-        # the bar. The compass stands at its left,
-        # so the page covers none of them. With the largest text a low window has no
-        # room to read above the bar, so the page goes over it.
-        set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480)}]
+        # At the left, on the bar and above the button that opens it, from the top down.
+        # The search stands at its right, so the page does not cover it. With the largest text a low window has no
+        # room to read above the bar, so the page goes over it. The settings have a list
+        # beside them, and leave 360 points of the chart where they can.
+        set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? max(680, min(820, $x1 - $x0 - 360)) : 480)}]
         set top [expr {$under > $y0 + $::hud::size ? $under : $y0}]
         # A page that needs the room has all of a low window.
-        if {[page::Large]} { page::Place $x0 $y0 [expr {$x1 - $x0}] [expr {$y1 - $y0}] 1 } else {
-            page::Place [expr {$x1 - $width}] $top $width [expr {($h < 600 && [letters::huge] ? $y1 : $above) - $top}] 1
+        if {[page::Large]} { page::Place $x0 $y0 [expr {$x1 - $x0}] [expr {[Foot $y0 $y1 $above] - $y0}] 1 } else {
+            # The list of the ships stands above their part of the bar, and is no higher than
+            # its rows.
+            set list [page::Short]
+            if {$list} { set x0 [expr {max($x0, min($x1 - 400, [winfo rootx .bar.ships] - [winfo rootx .] - 12))}]; set width [expr {min(400, $x1 - $x0)}] }
+            page::Place $x0 $top $width [expr {($h < 600 && [letters::huge] ? $y1 : $above) - $top}] 1
         }
-        set left [expr {[dict get [place info .page] -x] - 8}]
-        # What stands at the left edge goes when the page would cut it: half a scale
-        # says nothing
-        set taken $x0
+        # The page grows out of its button, so what counts is where it goes to.
+        set to [motion::at .page]
+        set right [expr {[dict get $to -x] + [dict get $to -width] + $gap}]
+        # What stands at the left edge goes, as the page lies there.
         foreach part .picture {
             set at [Where $part]
             if {$at eq "" || [dict get $at -anchor] ne "sw"} continue
-            set end [expr {[dict get $at -x] + max([winfo reqwidth $part], [dict exists $at -width] && [dict get $at -width] ne "" ? [dict get $at -width] : 0)}]
-            if {$end > $left} { Gone $part } else { set taken [expr {max($taken, $end + $gap)}] }
+            Gone $part
         }
-        foreach part .compass {
-            set at [Where $part]
-            if {$at eq ""} continue
-            if {[dict get $at -anchor] in {ne se} && [dict get $at -x] > $left} {
-                if {$left - $::hud::size < max($taken, $x0 + $::hud::size)} { Gone $part } else { Shift $part "page $width" -x $left }
-            }
+        set at [Where .find]
+        if {$at ne "" && [dict get $at -x] < $right} {
+            if {$right + $::hud::size > $x1} { Gone .find } else { Shift .find "page $width" -x $right }
         }
     } else {
-        # A part of the chart shows above it. The sheet has the edges of the bar
-        # that it comes out of, so it only grows up, and not to the sides.
-        # It ends at the bar, so speed, course, and depth stay in sight.
+        # The sheet has the edges of the bar that it comes out of, so it only grows up,
+        # and not to the sides.
         set top [expr {[page::Large] ? $y0 : max($under, $y0 + 40)}]
-        # With the largest text the bar would leave no room to read, so the sheet goes
-        # over it.
-        set end [expr {$keys || [letters::huge] || [page::Large] ? $y1 : $above}]
+        set end [expr {$keys ? $y1 : [Foot $top $y1 $above]}]
         page::Place $x0 $top [expr {$x1 - $x0}] [expr {$end - $top}] 0
-        foreach part {.compass .picture} { Gone $part }
+        foreach part {.find .picture} { Gone $part }
     }
     # The lowest part leaves room for the bar of a phone.
     set low 8
@@ -588,6 +673,10 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
     if {[winfo exists .alert]} { raise .alert }
     if {[winfo exists .note] && [winfo manager .note] ne ""} { raise .note }
 }
+
+# The lower edge of a page that begins at TOP: the bar at ABOVE, or the window at LOW where
+# the bar leaves no room to read
+proc screen::Foot {top low above} { expr {$above - $top < ([letters::huge] ? ($::page::foot eq "" ? 320 : 420) : 200) ? $low : $above} }
 
 # With the keyboard open, a page is less high, and it scrolls to the field that a
 # person writes in, with its name. On a very low window the buttons at the foot
@@ -616,7 +705,11 @@ proc screen::Scroll {} {
     if {![winfo exists $f]} return
     set row [winfo parent $f]
     set y [winfo y $row]
-    flex scroll .page.view 0 [expr {max(0, min($y, $y + [winfo height $row] - $high))}]
+    # When the row is too tall, keep the field in view even if its label scrolls out.
+    set line [expr {min($y, $y + [winfo height $row] - $high)}]
+    set top [expr {$y + [winfo y $f]}]
+    set field [expr {min($top, $top + [winfo height $f] - $high)}]
+    flex scroll .page.view 0 [expr {max(0, $line, $field)}]
 }
 
 # With the keyboard open, the panel with the fields goes up until the field with
@@ -630,7 +723,7 @@ proc screen::Above {panel y h} {
     place $panel -y [expr {min($y, $h - $keys - $low)}]
 }
 
-# The position, the numbers, and the button of the menu, each in a cell of one grid, so
+# The position, the numbers, and the button of the settings, each in a cell of one grid, so
 # all small words stand on one line and all numbers on another. WIDTH is that of the
 # bar, and H the height of the window.
 proc screen::Bar {width h} {
@@ -648,58 +741,104 @@ proc screen::Bar {width h} {
     set least [expr {($slim ? 84 : $one && $h < 600 ? 103 : $one ? 116 : 102) * $grown}]
     # The buttons of the boat and of the zoom do not grow.
     set fix [expr {[hud::fixes] || ($one && $::hud::fixed eq "lost")}]
-    set rest [expr {$one ? $width - ($fix ? $place * $grown : 0) - 136 : $width - 20}]
+    # The chart comes by itself with the first raster map, and then it stays. In one line two
+    # numbers keep their room, such as the speed and the depth.
+    set free [expr {$one ? $width - ($fix ? 172 * $grown : 0) - 212 - [ships::shows] * [hud::across ships] : 0}]
+    set ::hud::charts [expr {[choose::maps] && (!$one || int(($free - [hud::across chart]) / ($least * .95)) >= 2)}]
+    # A small window has no room for the chart that a person put beside the ships and one number.
+    set ::hud::nochart [expr {$one && $free - [hud::across chart] < $least}]
+    # Beside the ships and the like a small window has less free room at the position and at the numbers.
+    set upper [hud::uppers]
+    set room $place
+    if {$one && $upper ne "" && $width < 1000} { set room 172; set least [expr {$least * .95}] }
+    set rest [expr {$one ? $width - ($fix ? $room * $grown : 0) - 212 : $width - 20}]
     set mine [hud::chosen]
+    # The bar has one line and one height. So with many numbers each is narrower, and the last
+    # ones wait for a wider window.
+    set waits {}
+    if {$one && $mine ne ""} {
+        set need [expr {("zoom" in $mine) * 104 + ("light" in $mine) * int(96 * $grown)}]
+        foreach id $upper { incr need [expr {int([hud::across $id] + 2)}] }
+        set count [llength [hud::Counted $mine]]
+        if {$need + $count * $least > $rest} {
+            if {$fix && $room > 172} { set rest [expr {$rest + ($room - 172) * $grown}]; set room 172 }
+            # Less than this cuts the age of a number.
+            set small [expr {$least * ($width >= 1000 ? .95 : 1)}]
+            while {$need + $count * $small > $rest && [llength $mine] > 1} {
+                # One number stays.
+                set id [lindex $mine end]
+                if {$count == 1 && $id ni $::hud::others} { set id [lindex $mine end-1] }
+                set mine [lsearch -all -inline -exact -not $mine $id]
+                set waits [linsert $waits 0 $id]
+                switch $id { zoom { incr need -104 } light { incr need -[expr {int(96 * $grown)}] } default { incr count -1 } }
+            }
+            set least [expr {min($least, max($small, floor(($rest - $need) / max(1, $count))))}]
+        }
+    }
+    set ::hud::waits $waits
     set zoom [expr {$mine eq "" ? $::hud::zooms : "zoom" in $mine}]
+    # A second number is worth more than the buttons for the zoom, when nobody chose.
+    if {$one} { foreach id $upper { set rest [expr {$rest - int([hud::across $id] + 2)}] } }
+    if {$one && $upper ne "" && $zoom && $mine eq "" && ($rest - 104) / $least < 2} { set zoom 0; set ::hud::zooms 0 }
     if {$one && $zoom} { set rest [expr {$rest - 104}] }
+    set light [expr {"light" in $mine}]
+    if {$one && $light} { set rest [expr {$rest - int(96 * $grown)}] }
     set most [expr {max(1, int($rest / $least))}]
-    set ids [hud::shows [expr {$one ? $most : max(3, $most)}]]
+    set ids [expr {$mine ne "" ? $mine : [hud::shows [expr {$one ? $most : max(3, $most)}]]}]
     # The numbers of plugins get the room that those of the boat leave, and more of it each,
     # as the name of the plugin stands there too.
-    set numbers [lsearch -all -inline -exact -not $ids zoom]
-    set others [hud::others [expr {$one ? int($rest / (160 * $grown)) - [llength $numbers] : 0}]]
+    set others [hud::others [expr {$one ? int($rest / (148 * $grown)) - [llength [hud::Counted $ids]] : 0}]]
     # A drag of the chart with an open report lays out the screen at each step.
-    set is [list $width $one $low $slim $ids $grown $wide $fix $others]
+    set is [list $width $one $low $slim $ids $grown $wide $fix $upper $others]
     if {$is eq $form} return
     set form $is
     set bare [hud::bare]
     # A number that comes by itself leaves the tray.
     if {$ids ne $::hud::cells && [change::on]} { after idle change::Fill }
+    after idle hud::Picture
     set ::hud::cells $ids
     if {[hud::bare] != $bare} hud::Fix
     foreach w [grid slaves $n] { grid forget $w }
-    foreach w {.bar.fix .bar.turn .follow .bar.strip.left .bar.strip.right} { if {[winfo manager $w] eq "pack"} { pack forget $w } }
+    foreach w {.bar.fix .bar.line.mid .bar.turn .follow .compass .bar.strip.left .bar.strip.mid .bar.strip.right} { if {[winfo manager $w] eq "pack"} { pack forget $w } }
+    foreach id [dict keys $::hud::upper] { if {[winfo manager .bar.$id] ne ""} { [winfo manager .bar.$id] forget .bar.$id } }
     hud::Narrows [expr {!$one}]
     foreach w [winfo children $n] { if {[string match $n.rule* $w]} { destroy $w } }
     for {set i 0} {$i < 40} {incr i} { grid columnconfigure $n $i -weight 0 -uniform "" -minsize 0 }
-    lappend numbers {*}$others
-    set ids [linsert $ids [expr {[lindex $ids end] eq "zoom" ? "end-1" : "end"}] {*}$others]
-    # In one line the buttons of the zoom have their own width, and in more lines they
+    # Before the buttons at the end
+    set last [llength $ids]
+    while {$last && [lindex $ids $last-1] in $::hud::others} { incr last -1 }
+    set ids [linsert $ids $last {*}$others]
+    set numbers [hud::Counted $ids]
+    # In one line the parts with no number have their own width, and in more lines they
     # stand in a cell as the others do.
-    set apart [expr {$one && $zoom && [llength $numbers] <= $most}]
+    set apart [expr {$one && [llength $numbers] <= $most ? $zoom + $light : 0}]
     set across [expr {max(1, min([llength $ids], $one ? $most + $apart : max(2, $most)))}]
     set lines [expr {max(1, ([llength $ids] + $across - 1) / $across)}]
     # The numbers are as high as the position, where their cells have the room.
     set even [expr {$one && $lines == 1}]
     set tall [expr {$even && $rest / max(1, $across - $apart) >= 126 * $grown}]
-    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text] {
+    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.fix.high .bar.ships.text .bar.chart.value] {
         foreach {class on} [list large [expr {!$one}] low $low slim $slim tall $tall] { app::class $w [expr {$on ? "add" : "remove"}] $class }
     }
     set y [expr {$low ? 5 : $h < 600 ? 7 : $one ? 13 : 8}]
     # The cells begin at column 1 beside the position, or at column 0 above it. Between
     # two of them stands a rule.
-    set begin [expr {$one ? 3 : 1}]
+    # The button of the settings and its rule are the columns 0 and 1.
+    set begin [expr {$one ? 4 + 2 * [llength $upper] : 1}]
     set i 0
     foreach id $ids {
         set column [expr {$begin + 2 * ($i % $across)}]
         set row [expr {$i / $across}]
         if {$id eq "zoom"} {
             grid $n.zoom -row $row -column $column -padx {4 0} -pady [expr {$even ? 0 : [list $y 0]}]
+        } elseif {$id eq "light"} {
+            grid $n.light -row $row -column $column -sticky nw -padx [expr {$one ? {13 5} : {10 0}}] -pady [list $y [expr {$even ? 0 : $y - 4}]]
         } else {
-            # As high as the position, and in the middle beside it
-            grid $n.$id -row $row -column $column -sticky [expr {$even ? "ew" : "new"}] -padx [expr {$one ? {13 5} : {10 0}}] -pady [expr {$even ? 0 : [list $y [expr {$y - 4}]]}]
+            # As high as the position, and in the middle beside it. Smaller ones have their names on
+            # the line of all others.
+            grid $n.$id -row $row -column $column -sticky [expr {$tall ? "ew" : "new"}] -padx [expr {$one ? {13 5} : {10 0}}] -pady [expr {$tall ? 0 : $even ? [list $y 0] : [list $y [expr {$y - 4}]]}]
         }
-        if {$apart && $id eq "zoom"} { grid columnconfigure $n $column -minsize 98 } else { grid columnconfigure $n $column -weight 1 -uniform cell }
+        if {$apart && $id in $::hud::others} { grid columnconfigure $n $column -minsize [expr {$id eq "zoom" ? 98 : int(90 * $grown)}] } else { grid columnconfigure $n $column -weight 1 -uniform cell }
         incr i
     }
     if {$ids ne ""} { for {set k [expr {!$one}]} {$k < $across} {incr k} { Rule $k [expr {$begin + 2 * $k - 1}] 0 $lines } }
@@ -707,34 +846,66 @@ proc screen::Bar {width h} {
     $n configure -height 1
     if {$one} {
         set tail [expr {$begin + 2 * $across - 1}]
-        # The free room is never at the right of the buttons, also with no number.
-        if {![llength $numbers]} { grid columnconfigure $n [expr {$begin - 2}] -weight 1 }
+        # The free room is never at the right of the buttons, also with no number. Beside the
+        # chart or the ships it is an empty column, so no part of them grows with the window.
+        if {![llength $numbers]} {
+            if {[llength $upper]} { incr tail }
+            grid columnconfigure $n [expr {[llength $upper] ? $tail - 1 : $begin - 2}] -weight 1
+        }
         # In a wide window a line stands below the position, so it is in the middle too.
         if {$fix} {
-            grid .bar.fix -in $n -row 0 -column [expr {$begin - 2}] -rowspan $lines -sticky nw -padx {12 0} -pady $y
-            grid columnconfigure $n [expr {$begin - 2}] -minsize [expr {int($place * $grown)}]
+            grid .bar.fix -in $n -row 0 -column 2 -rowspan $lines -sticky nsew
+            grid configure .bar.fix.who -padx {12 0} -pady [list $y 0]
+            grid configure .bar.fix.far -pady [list $y 0]
+            grid configure .bar.fix.text -padx {12 0} -pady [list 0 $y]
+            grid columnconfigure $n 2 -minsize [expr {int($room * $grown)}]
         }
-        grid .follow -in $n -row 0 -column 0 -rowspan $lines -padx {14 0}
+        set column 4
+        foreach id $upper {
+            hud::upper $id form 0 $y
+            grid .bar.$id -in $n -row 0 -column $column -rowspan $lines -sticky nsew
+            grid columnconfigure $n $column -minsize [expr {int([hud::across $id])}]
+            Rule $id [expr {$column - 1}] 0 $lines
+            incr column 2
+        }
+        # As high as a position in two lines, also when there is none
+        grid rowconfigure $n 0 -minsize [hud::Tall $y]
+        grid .bar.turn -in $n -row 0 -column 0 -rowspan $lines -sticky ns
+        Rule begin 1 0 $lines
         Rule end $tail 0 $lines
-        .follow configure -width 46 -height 46
         foreach b {out in} { $n.zoom.$b configure -width 36 }
-        .bar.turn configure -width 48 -height 48
-        grid .bar.turn -in $n -row 0 -column [expr {$tail + 1}] -rowspan $lines -padx {4 12}
+        foreach {w word} {.bar.turn Settings .follow Boat} { $w configure -text $word }
+        foreach w {.bar.turn .follow .compass} { $w configure -width 66 -height 60 -compound top }
+        grid .follow -in $n -row 0 -column [expr {$tail + 1}] -rowspan $lines -sticky ns
+        Rule boat [expr {$tail + 2}] 0 $lines
+        grid .compass -in $n -row 0 -column [expr {$tail + 3}] -rowspan $lines -sticky ns
     } else {
+        grid rowconfigure $n 0 -minsize 0
         set tail [expr {$begin + 2 * $across - 1}]
-        .follow configure -width 36 -height 36
+        # The signs alone
+        foreach w {.bar.turn .follow .compass} { $w configure -width 36 -height 36 -text "" -compound none }
         foreach b {out in} { $n.zoom.$b configure -width [expr {$slim ? 28 : 36}] }
-        # The button of the boat, the position, and the menu are in the line at the foot.
-        .bar.turn configure -width 36 -height 36
-        pack .bar.turn -in .bar.strip -after .bar.strip.rule -side right -fill y
-        pack .bar.strip.right -after .bar.turn -side right -fill y
-        pack .follow -in .bar.strip -after .bar.strip.right -side left -fill y
-        pack .bar.strip.left -after .follow -side left -fill y
-        if {$fix} { pack .bar.fix -in .bar.strip -after .bar.strip.left -side right -fill y -padx {0 10} }
+        # The settings, the position, the boat, and the compass are in the line at the foot.
+        pack .bar.turn -in .bar.strip -after .bar.strip.rule -side left -fill y
+        pack .bar.strip.left -after .bar.turn -side left -fill y
+        pack .compass -in .bar.strip -after .bar.strip.left -side right -fill y
+        pack .bar.strip.mid -after .compass -side right -fill y
+        pack .follow -in .bar.strip -after .bar.strip.mid -side right -fill y
+        pack .bar.strip.right -after .follow -side right -fill y
+        # Two of them share the line, with a rule between them.
+        pack propagate .bar.line 0
+        # The button for a raster map needs the room of a finger, also with a warning above it.
+        .bar.line configure -height [expr {"chart" in $upper && ([choose::maps] || [hud::pictures] ne "") ? 44 : 36}]
+        foreach id $upper {
+            hud::upper $id form 1
+            if {$id ne [lindex $upper 0]} { pack .bar.line.mid -side left -fill y }
+            pack .bar.$id -in .bar.line -side left -fill both -expand 1
+        }
+        if {$fix} { pack .bar.fix -in .bar.strip -after .bar.strip.right -side right -fill both -expand 1 }
     }
-    app::class .follow add inbar
     pack configure .bar.strip.rule -padx 0
-    foreach w {.follow .bar.turn} { app::class $w [expr {$one ? "remove" : "add"}] foot }
+    hud::Needle
+    foreach w {.follow .bar.turn .compass} { app::class $w [expr {$one ? "remove" : "add"}] foot }
     raise .bar.turn
     pack $n -fill x
     hud::Words
@@ -743,22 +914,41 @@ proc screen::Bar {width h} {
     raise .bar.words
     raise .bar.lost
     raise .bar.fix
+    foreach id $upper { raise .bar.$id }
     raise .bar.turn
     # The bar has round corners.
     place .bar.work -x 6 -y 0 -relwidth 1 -width -12 -height 3
     raise .bar.work
     update idletasks
     foreach id $numbers { hud::Fit $n.$id }
+    foreach id $upper { hud::upper $id Fit }
+    choose::Fit
 }
 
 # The parts that stand in the bar lie above it, also when the bar comes above a page.
 proc screen::Inbar {} {
-    if {[winfo manager .follow] in {grid pack}} { raise .follow .bar }
+    foreach w {.compass .follow} { if {[winfo manager $w] in {grid pack}} { raise $w .bar } }
     hud::Strip
 }
 
 # The height of the bar
 proc screen::High {} { expr {[hud::Over] + [winfo reqheight .bar.numbers] + [hud::Foot] + 2} }
+
+# The scale stands beside a page of a wide window. The page says the width that it goes to,
+# as it can still be on its way. It glides there and back behind the page.
+proc screen::Scale {x0} {
+    variable wide
+    variable gap
+    variable under_scale
+    if {$under_scale eq ""} return
+    lassign [list $x0 ""] x form
+    # What has all of a low window lies on the scale.
+    if {$wide && [page::shown] && ![page::Large] && [winfo x .page] < $x0 + 130} {
+        set x [expr {[winfo x .page] + $::page::across + $gap}]
+        set form "page $::page::across"
+    }
+    motion::put .scale $form -x [expr {$x + 4}] -y $under_scale -anchor sw -width {} -height {}
+}
 
 proc screen::Rule {name column row lines} {
     set w .bar.numbers.rule$name
@@ -767,17 +957,17 @@ proc screen::Rule {name column row lines} {
     grid $w -row $row -column $column -rowspan $lines -sticky ns -pady [expr {$::hud::narrow ? 0 : 10}]
 }
 
-# The left edge for the report: right of an open page, or "" when the window has
+# The left edge for the report: at the right of an open page, or "" when the window has
 # no room for the two beside each other.
 proc screen::beside {} {
     variable edge
     variable gap
     variable wide
     if {!$wide || [page::Large]} { return "" }
-    # The page stands at the right. A report needs 370 points at its left, beside
-    # the compass. The answer is where that room ends.
-    set x [expr {[dict get [place info .page] -x] - $gap}]
-    expr {$x - 370 - $gap - $::hud::size - $edge >= 0 ? $x : ""}
+    # The page stands at the left. A report needs 370 points at its right, beside
+    # the search. The answer is where that room begins.
+    set x [expr {[dict get [place info .page] -x] + [dict get [place info .page] -width] + $gap}]
+    expr {$x + 370 + $gap + 2 * $::hud::size + $edge <= [winfo width .chart] ? $x : ""}
 }
 
 # The width and the height that a report at the corner X Y can have, with the place
@@ -821,6 +1011,13 @@ proc screen::Carry {wide high} {
     # A place under the line itself, or near its end, comes out step by step. A
     # report that goes to the right also goes down, and that is the longer way. So
     # there the place is out in the first third.
+    # A report as wide as the bar only goes down, so there its height counts.
+    if {$axis eq "x" && $end <= $first} {
+        set low [lindex [motion::size .top] 1]
+        set far [expr {[lindex $touched 6] - [dict get [place info .report] -y]}]
+        set size [expr {$first + ($far > $low ? min(1.0, ($high - $low) / double($far - $low)) : 1.0)}]
+        set end [expr {$first + 1}]
+    }
     set part [expr {$end > $first ? min(1.0, max(0.0, ($axis eq "x" ? 3 : 1) * ($size - $first) / double($end - $first))) : 1.0}]
     set want [expr {[Aside] ? 0 : round(max(0, $corner + $size + $clear - $at) - (1 - $part) * max(0, $corner + $first + $clear - $at))}]
     Pan [expr {$want - $carried}] $axis
@@ -855,9 +1052,9 @@ proc screen::Grown {} {
             set wide [expr {max(min($first, $wide), $wide - $late)}]
             # A ring near the end of the line: the report goes down when it is out.
             variable clear
-            if {$wide < $end && [lindex $now 0] < $corner + $wide + $clear && ![Aside]} {
+            if {($wide < $end || $end <= $first) && [lindex $now 0] < $corner + $wide + $clear && ![Aside]} {
                 set top [dict get [place info .report] -y]
-                set high [expr {min($high, max([lindex [motion::size .what] 1], round([lindex $now 1]) - $clear - $top))}]
+                set high [expr {min($high, max([lindex [motion::size .top] 1], round([lindex $now 1]) - $clear - $top))}]
             }
         }
     }
@@ -895,28 +1092,23 @@ proc screen::Under {x y room above} {
     set axis [expr {$half == $most ? "x" : "y"}]
     # The place needs room between the report and the bar.
     if {$axis eq "y"} { incr most [expr {-2 * $clear}] }
-    # As wide as the line, or 370. One that is there keeps its width.
+    # As wide as the bar. One that is there keeps its width.
     variable wide
     if {!$wide && $axis eq "y"} {
         # The whole width of a narrow window, so that it shows more of the object.
-    } elseif {![winfo exists .report.close] || !$::pick::top || $::pick::wide > $room} {
-        set room [expr {min($room, max(370, $::pick::line ? [lindex [motion::size .what] 0] : 0))}]
-    } else { set room [expr {max(min($room, 370), $::pick::wide)}] }
+    } elseif {[winfo exists .report.close] && $::pick::top && $::pick::wide <= $room} { set room [expr {max(min($room, 370), $::pick::wide)}] }
     pick::shape 1 $room
-    .report.title configure -wraplength [expr {$room - 52}]
+    # The search stands on the first line of a report in the bar.
+    set inbar [expr {$y == $::hud::topedge || ![winfo ismapped .top]}]
+    pick::inset [expr {$inbar ? $::hud::size - 13 : 0}] 0
+    .report.title configure -wraplength [expr {$room - 52 - ($inbar ? $::hud::size - 13 : 0)}]
     .report.sub configure -wraplength [expr {$room - 28}]
-    # Two lines stand where the line has them.
-    grid rowconfigure .report 0 -minsize [expr {[winfo reqheight .report.title] > 30 ? 55 : 39}]
+    # The words stand where the line has them.
+    grid rowconfigure .report 0 -minsize [expr {$::hud::size - 1}]
     set need [pick::need $room]
     set high [pick::sizes [expr {min($need, max(160, min($half, $most)))}] [expr {min($need, max(160, $most))}]]
     place .report -x $x -y $y -anchor nw -width $room -height $high
     lower .report .bar
-    # The compass stands below a report that reaches it, and never beside or under it.
-    set at [Where .compass]
-    if {$at ne "" && $x + $room > [dict get $at -x] - $::hud::size} {
-        set low [expr {$y + $high + $gap}]
-        if {$low + $::hud::size > $above} { Gone .compass } else { Shift .compass "report $low" -y $low }
-    }
     set new 0
     if {$::pick::touched ne ""} {
         lassign $::pick::touched px py
@@ -928,7 +1120,7 @@ proc screen::Under {x y room above} {
         set touched [list $px $py $axis]
     }
     if {$touched ne ""} {
-        lassign [motion::size .what] w0 h0
+        lassign [motion::size .top] w0 h0
         if {$w0 eq ""} { lassign {120 40} w0 h0 }
         set touched [list {*}[lrange $touched 0 2] {*}[expr {$axis eq "x" ? [list $x $w0 $room [expr {$y + $high}]] : [list $y $h0 $high [expr {$x + $room}]]}]]
     }
@@ -938,7 +1130,7 @@ proc screen::Under {x y room above} {
         if {$at eq "" || [dict get $at -x] >= $x + $room} continue
         if {[dict get $at -y] - [winfo reqheight $part] < $y + $high} { Gone $part }
     }
-    motion::in .report line .what
+    motion::in .report line .top
     # A report that fades in, or that was here, moves the chart one time.
     if {$new && $touched ne "" && ![Aside] && ![motion::grows .report]} {
         lassign $touched px py - corner - end
@@ -970,7 +1162,7 @@ proc screen::Report {x0 x1 above first} {
     set space 36
     # At the left of the object, else at its right.
     set left [expr {$x - $space - $wide_}]
-    if {[page::shown] && [set free [beside]] ne ""} { set x1 [expr {min($x1, $free)}] }
+    if {[page::shown] && [set free [beside]] ne ""} { set x0 [expr {max($x0, $free)}] }
     # The wide form stands beside "Back to boat", not on it.
     if {$aside} {
         foreach w .follow {
@@ -994,7 +1186,7 @@ proc screen::Mark {} {
     lassign [dict get $at report] x y
     place .mark -x [expr {round($x)}] -y [expr {round($y)}] -anchor center -width 56 -height 56
     # Below the panels, and above the chart
-    lower .mark .compass
+    lower .mark .find
 }
 
 # The object moved with the chart.
@@ -1029,7 +1221,7 @@ proc screen::note {text {bad 0}} {
     layout
 }
 
-proc screen::toggle {} { scheme [expr {[::lookout::mariner get scheme] eq "day" ? "night" : "day"}] }
+
 
 proc screen::scheme {name} { ::lookout::mariner set scheme $name; Scheme }
 

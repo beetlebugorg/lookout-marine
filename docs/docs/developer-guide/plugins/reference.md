@@ -204,7 +204,7 @@ enum ship-state { fine, old, warning, danger }
 ships-judge: func(fields: list<f64>)
 ```
 
-What the plugin found out about each ship, for the page "Ships around you". Each call replaces the last one. A ship has four numbers: its MMSI, how near it comes in meters, the seconds until then, and the number of its state. NaN is unknown. The page has the ships of this list, and those with `danger` stand first.
+What the plugin found out about each ship, for the page "Ships around you". Each call replaces the last one. A ship has four numbers: its MMSI, how near it comes in meters, the seconds until then, and the number of its state. Seconds below 0 mean that it moves away. Meters with no seconds mean that it keeps its distance. NaN is unknown. The page has the ships of this list, and those with `danger` stand first.
 
 ## The network
 

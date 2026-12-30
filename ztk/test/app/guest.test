@@ -669,6 +669,24 @@ test guest-36 {what makes the alarm silent stands on the chart: no course of the
     lappend all [soon "1 targets, 1 in CPA alarm" says_ships] [llength [rang]]
 } -cleanup unplug -result {{1 targets, no own position: no CPA} {1 targets, 0 in CPA alarm} {1 targets, no own position: no CPA} {1 targets, 0 in CPA alarm} {1 targets, no own position: no CPA} {No own course: no collision alarm} notice {} {1 targets, alarms off} {} {1 targets, 1 in CPA alarm} 1}
 
+test guest-56 {the page says how each ship passes, and a number that nobody sent makes no pass} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    proc how {} { lsort [lmap row [table::Read] { list [string range [dict get $row id] end-2 end] [dict get $row pass] [expr {[dict get $row cpa] ne ""}] }] }
+    set all {}
+    # It comes, goes away, keeps its distance, sends no course, sends no speed, is old, is a
+    # buoy, a coast station, and a person in the water.
+    hear_ships $::comes {899000002 "" 38.98 -76 5 180 NaN 1} {899000003 "" 39.02 -76.01 5 0 NaN 1} {899000004 "" 39.02 -76.02 5 NaN NaN 1} {899000005 "" 39.02 -76.03 NaN 180 NaN 1} \
+        {899000006 "" 39.02 -76.04 5 180 NaN 90} {993899007 "" 39.1 -76 NaN NaN NaN 5 aid 1 kind 14} {3669008 "" 39.1 -76.1 NaN NaN NaN 5} {972899009 "" 39.02 -76 1 180 NaN 5 distress 1}
+    soon 9 { llength [found] }
+    lappend all [how]
+    boat {state live age 0 lon -76 lat 39} speedOverGround 5
+    soon 0 { llength [lsearch -all -regexp [how] ahead|away|steady] }
+    # The alarm that rang keeps its words until its ship is gone, and no other has a pass.
+    lappend all [lsort -unique [lmap h [how] { lindex $h 1 }]]
+} -cleanup { rename how ""; unplug } -result {{{001 ahead 1} {002 away 0} {003 steady 0} {004 unknown 0} {005 unknown 0} {006 unknown 0} {007 {} 0} {008 {} 0} {009 {} 0}} {{} unknown}}
+
 test guest-37 {a person in the water, a buoy that left its place, and one that is only on the radio} -setup {
     source_on ais none {} alarm
     under_way

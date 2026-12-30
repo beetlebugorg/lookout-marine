@@ -166,6 +166,12 @@ void lookout_zoom_at_logical(lookout *h, double dzoom, float x_pt, float y_pt);
  * such as a pinch. The chart holds the point under the fingers and follows
  * them frame for frame. Clears an ease already running. */
 void lookout_zoom_about_logical(lookout *h, double dzoom, float x_pt, float y_pt);
+/* A zoom about a point that can be on a symbol of the chart, for a wheel, a touchpad, and a
+ * double click. On a symbol the chart grows about the true place of that symbol, so it
+ * stands still. The symbol is looked up when the zoom begins. Beside a symbol, and while
+ * the chart follows the boat, it is one of the two calls above: with an ease, or with
+ * none when `eases` is 0. */
+void lookout_zoom_on_symbol(lookout *h, double dzoom, float x_pt, float y_pt, int eases);
 void lookout_screen_to_geo(lookout *h, float x_pt, float y_pt, double *lon, double *lat);
 void lookout_geo_to_screen(lookout *h, double lon, double lat, float *x_pt, float *y_pt);
 /* How far the charted water goes from a point of the screen, in points, for an

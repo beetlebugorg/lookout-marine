@@ -33,6 +33,9 @@ Frame.card, Button.round, Frame.round {
     background: var(--card); border: 1px solid var(--edge); border-radius: 6px;
     box-shadow: 0 2px 10px var(--shade);
 }
+/* What opens right on the bar at the foot: a line in place of the shadow, and no round
+   corners where the two touch */
+Frame.card.docked { box-shadow: none; border-color: var(--line); border-radius: 6px 6px 0 0; }
 /* The scale on the chart (app/hud/scale.tcl). It never goes away. */
 .onchart { background: transparent; }
 
@@ -90,17 +93,24 @@ Button:hover { background: var(--press); }
 Button:active, Button.lit { background: var(--line); }
 Button:focus-visible { outline-color: var(--go); }
 Button.round { color: var(--ink); min-width: 56px; min-height: 56px; }
+/* In the bar at the top (app/hud/top.tcl): the bar itself is the card. */
+Button.round.ontop { background: transparent; border-color: transparent; box-shadow: none; }
+Button.round.ontop:hover { background: var(--press); }
+Button.hint { color: var(--soft); font-size: 16px; font-weight: 400; padding: 0 0 0 13px; }
+/* One of the ways that the chart can turn */
+Button.way { min-height: 48px; min-width: 190px; padding: 6px 14px 6px 10px; font-size: 16px; }
+/* A line of "Go to a place" begins where its field does. */
+Button.way.place { padding-left: 16px; }
+Button.way.on, Button.way.on:hover { background: var(--go); color: var(--goink); }
 /* The name of the picture under the chart (app/hud/picture.tcl) */
 Button.picture { min-height: 44px; font-size: 14px; border-radius: 6px; padding: 0 14px; }
 Button.off { color: var(--warn); }
 /* "Later" in the place of the cross, in the steps of the first start */
 Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
-/* "Back to boat" in the bar */
-Button.round.inbar { box-shadow: none; }
+/* The ends of the bar: the menu, the boat, and the compass. A press colors all of the end. */
+Button.end { font-size: 12px; font-weight: 600; border: 0; border-radius: 0; min-width: 64px; min-height: 56px; }
 /* In the line at the foot of a narrow window */
-Button.round.inbar.foot, Button.foot { min-width: 44px; min-height: 44px; border: 0; padding: 0; }
-Button.round.inbar.foot { border-radius: 0 0 0 5px; }
-Button.foot { border-radius: 0 0 5px 0; }
+Button.foot { min-width: 44px; min-height: 44px; border: 0; padding: 0; }
 /* The position in the bar: a table of two lines (app/hud/fix.tcl) */
 Frame.fix { background: transparent; border: 0; }
 Label.place { font-size: 20px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
@@ -110,13 +120,21 @@ Label.place.foot { font-size: 14px; font-weight: 600; }
 Label.place.foot.slim { font-size: 13px; }
 Label.place.foot.tight { font-size: 12px; }
 Label.place.low { font-size: 17px; }
+Label.place.small { font-size: 15px; }
 Label.place.lost { color: var(--warn); }
 Label.place.none { color: var(--go); }
+/* The ships beside it (app/hud/ships.tcl) */
+Label.danger { color: var(--badtext); }
+Label.place.words { font-size: 17px; }
+Label.place.words.foot { font-size: 14px; }
 Label.far { font-size: 13px; font-weight: 600; color: var(--soft); }
 /* The cross has a color of its own beside its word, so it is not the boat. */
 Label.place.cross, Label.name.cross, Label.far.cross { color: var(--aim); }
 Label.here { font-size: 27px; font-weight: 700; }
 Label.here.slim { font-size: 22px; }
+/* The position and the ships while what they open is there */
+Frame.fix.chosen { background: var(--go); }
+Label.chosen, Label.place.chosen, Label.name.chosen, Label.far.chosen { background: var(--go); color: var(--goink); }
 /* The choice of the numbers (app/hud/change.tcl) */
 Button.chip { min-height: 48px; padding: 0 14px; font-size: 15px; }
 Frame.loose { background: var(--press); border-radius: 2px; outline: 5px solid var(--press); }
@@ -204,6 +222,16 @@ Entry.field:focus { border: 2px solid var(--go); outline: none; }
 
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
+Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 20px 12px 20px; }
+Button.look { flex-shrink: 0; min-width: 110px; padding: 4px; font-size: 14px; font-weight: 600; border: 3px solid transparent; border-radius: 6px; }
+/* The line of the card that leads to the facts of the chart, and those facts */
+/* The sign of a scan in the cell of the chart, and its switch while the scan shows */
+Button.over { color: var(--go); border: 0; border-radius: 6px; padding: 0; background: var(--card); }
+Button.over.chosen { background: var(--go); color: var(--card); }
+Button.ofchart { min-height: 56px; padding: 6px 12px 6px 20px; font-size: 16px; font-weight: 600; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+Frame.facts { background: transparent; flex-shrink: 0; padding: 0 20px 18px 20px; }
+Label.fact { font-size: 16px; font-weight: 600; }
+Button.look.chosen { border-color: var(--go); color: var(--go); }
 Frame.foot { background: var(--card); border: 0; padding: 0; }
 Frame.rows { background: transparent; flex-shrink: 0; padding: 0 0 16px 0; }
 Frame.parts { background: transparent; border: 1px solid var(--soft); border-radius: 4px; }
@@ -220,10 +248,23 @@ Label.badtext, Button.to.badtext { color: var(--badtext); }
 Frame.box { background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 Button.choice { min-height: 46px; min-width: 76px; }
 Button.to { min-height: 48px; min-width: 48px; font-weight: 400; color: var(--soft); }
+Button.to.low { min-height: 28px; }
 Button.chosen { color: var(--go); }
+Frame.tile { background: transparent; border: 1px solid var(--line); border-radius: 6px; }
+Frame.tile.chosen { border: 3px solid var(--go); }
+Button.name { min-height: 48px; border-radius: 0; }
 Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; }
-Button.section { min-height: 48px; min-width: 176px; padding: 0 14px; }
-Button.picked, Button.picked:hover { background: var(--line); }
+Frame.side { background: var(--press); border: 0; }
+Frame.rows.beside { max-width: 640px; }
+Label.sign, Button.section { color: var(--soft); }
+Button.section { flex-shrink: 0; min-height: 48px; min-width: 264px; padding: 0 16px; border-radius: 0; gap: 12px; color: var(--ink); }
+Button.section:hover { background: var(--line); }
+Button.picked, Button.picked:hover { background: var(--go); color: var(--goink); }
+Frame.side.tight Button.section { min-height: 44px; }
+Label.worth { font-size: 14px; font-weight: 400; color: var(--soft); }
+Label.worth.picked { color: var(--goink); }
+/* The digits have the widths that `font measure` knows, so a large number stays whole when it changes. */
+Label.now { font-variant-numeric: proportional-nums; font-size: 17px; font-weight: 600; border: 0 solid var(--line); border-width: 0 1px; }
 Checkbutton.switch { background: transparent; min-height: 48px; padding: 0; font-size: 25px; outline: 3px solid transparent; }
 Checkbutton.switch:focus-visible { outline-color: var(--go); border-radius: 6px; }
 Checkbutton.switch::indicator { background-color: var(--soft); color: var(--card); border: 0; border-radius: 16px; }

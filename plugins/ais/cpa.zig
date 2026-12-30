@@ -67,6 +67,76 @@ pub const State = struct {
     }
 };
 
+/// What the two do from now on. A list must not write that a ship moves away, or how close
+/// it passes, when nobody knows it.
+pub const Pass = enum {
+    ahead,
+    /// The nearest point is in the past.
+    away,
+    /// Both lie still, or move the same way at the same speed.
+    steady,
+    /// The ship moves and sends no course.
+    no_course,
+    /// `State.from` takes such a ship as one at rest, which is careful for the alarm. For a
+    /// person it is a number that nobody sent.
+    no_speed,
+    /// The last report is old. Our boat went on, and the place in it did not.
+    old,
+    /// Our own position is not known, our own course while we move, or our own speed.
+    no_place,
+    no_own_course,
+    no_own_speed,
+
+    /// What is there of the two
+    pub const Known = struct {
+        place: bool = true,
+        own_course: bool = true,
+        own_speed: bool = true,
+        course: bool = true,
+        speed: bool = true,
+        fresh: bool = true,
+        /// The ship is in the alarm. Its row keeps the numbers that the alarm rang for.
+        alarm: bool = false,
+    };
+
+    pub fn of(sol: ?Solution, known: Known) Pass {
+        const t = if (sol) |s| s.tcpa_s else null;
+        if (known.alarm) if (t) |s| if (s >= 0) return .ahead;
+        if (!known.place) return .no_place;
+        if (!known.own_course) return .no_own_course;
+        if (!known.own_speed) return .no_own_speed;
+        if (!known.fresh) return .old;
+        if (!known.course or sol == null) return .no_course;
+        if (!known.speed) return .no_speed;
+        return if (t) |s| (if (s >= 0) .ahead else .away) else .steady;
+    }
+
+    /// The word for the list, which the app turns into words for a person.
+    pub fn word(p: Pass) []const u8 {
+        return switch (p) {
+            .ahead => "ahead",
+            .away => "away",
+            .steady => "steady",
+            else => "unknown",
+        };
+    }
+
+    /// The words for the page of the ship, or null when it has numbers.
+    pub fn why(p: Pass) ?[]const u8 {
+        return switch (p) {
+            .ahead => null,
+            .away => "moves away",
+            .steady => "keeps its distance",
+            .no_course => "unknown, as it sends no course",
+            .no_speed => "unknown, as it sends no speed",
+            .old => "unknown, as its last report is old",
+            .no_place => "unknown, as your boat has no position",
+            .no_own_course => "unknown, as your boat has no course",
+            .no_own_speed => "unknown, as your boat has no speed",
+        };
+    }
+};
+
 pub const Solution = struct {
     /// Distance at the closest approach, metres.
     cpa_m: f64,
@@ -344,4 +414,33 @@ test "a danger is over after 30 seconds with no break" {
     try testing.expect(!over.holds(true, 32_000));
     try testing.expect(!over.holds(true, 61_999));
     try testing.expect(over.holds(true, 62_000));
+}
+
+test "a pass that nobody can work out is never one that is over" {
+    const own: State = .{ .lat = 39, .lon = -76 };
+    // North of us: one goes north, one comes, one lies still, and one goes somewhere.
+    const away = solve(own, State.from(39.01, -76, 5, 0).?);
+    const comes = solve(own, State.from(39.01, -76, 5, 180).?);
+    const still = solve(own, State.from(39.01, -76, 0, null).?);
+    try testing.expectEqual(null, State.from(39.01, -76, 5, null));
+    const t = testing;
+    try t.expectEqual(Pass.away, Pass.of(away, .{}));
+    try t.expectEqual(Pass.ahead, Pass.of(comes, .{}));
+    try t.expectEqual(Pass.steady, Pass.of(still, .{}));
+    try t.expectEqual(Pass.no_course, Pass.of(null, .{ .course = false }));
+    try t.expectEqual(Pass.no_place, Pass.of(null, .{ .place = false }));
+    try t.expectEqual(Pass.no_own_course, Pass.of(null, .{ .own_course = false }));
+    // The sum has an answer for these, from a place or a speed that nobody sent.
+    for ([_]Solution{ away, comes, still }) |s| {
+        try t.expectEqual(Pass.old, Pass.of(s, .{ .fresh = false }));
+        try t.expectEqual(Pass.no_speed, Pass.of(s, .{ .speed = false }));
+        try t.expectEqual(Pass.no_own_speed, Pass.of(s, .{ .own_speed = false }));
+    }
+    // The alarm rang for the numbers, so they stay, but never "moves away".
+    try t.expectEqual(Pass.ahead, Pass.of(comes, .{ .speed = false, .alarm = true }));
+    try t.expectEqual(Pass.old, Pass.of(away, .{ .fresh = false, .alarm = true }));
+    for (std.enums.values(Pass)) |p| {
+        try t.expectEqual(p == .ahead, p.why() == null);
+        try t.expectEqual(std.mem.eql(u8, p.word(), "unknown"), p.why() != null and std.mem.startsWith(u8, p.why().?, "unknown, as "));
+    }
 }

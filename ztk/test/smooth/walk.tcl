@@ -21,6 +21,8 @@ source [file join $here smooth.tcl]
 # report than a free one.
 proc motion::Measure {args} {}
 set ::motion::slow 0
+# With no display the pictures do not come at the beat of the clock.
+if {!$window_true} { set ::motion::pictures 0 }
 # With no display `after` runs much faster than the clock, so the cross of a small
 # screen would be gone in a moment and not after its four seconds.
 proc hud::Tired {} {}

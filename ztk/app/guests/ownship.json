@@ -6,6 +6,6 @@
   "rights": ["read-boat", "draw"],
   "work": true,
   "settings": [
-    {"key": "vector_min", "label": "Course line", "help": "How far ahead it reaches at the speed of now.", "page": "vessels", "group": "Own ship", "kind": "number", "unit": "min", "min": 1, "max": 24, "default": 6}
+    {"key": "vector_min", "label": "Course line", "help": "How far ahead it reaches at your speed now.", "page": "vessels", "group": "Own ship", "kind": "number", "unit": "min", "min": 1, "max": 24, "default": 6}
   ]
 }

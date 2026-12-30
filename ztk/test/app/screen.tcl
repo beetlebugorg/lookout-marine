@@ -9,12 +9,12 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/others hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/work hud/what hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins boat/nearby boat/tables settings/advanced guest guest/core guest/layer guest/settings guest/record guest/package licenses about window single commands menu screen start nodraw splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/others hud/scale hud/picture hud/buttons hud/fix hud/ships qr hud/here hud/change hud/choose hud/facts hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins settings/bar boat/nearby boat/tables settings/advanced guest guest/core guest/layer guest/settings guest/record guest/package licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
-# With no screen the scripts of `ztk::animate next` run in groups of three or four, and
-# not one for each picture. So a motion in a test makes its steps with the timer of 12 ms.
-set ::motion::pictures 0
+# With no display a picture comes at another time than a timer, and a test steps the timers. The
+# motions with the pictures of a true window are in test/smooth.
+set motion::pictures 0
 set f [open [file join $root app/theme.css]]
 fconfigure $f -encoding utf-8
 ztk::style add [read $f]
@@ -110,7 +110,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open opens 1 cores 1 building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} refused {} lacking {} coming 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} coming 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -288,6 +288,7 @@ proc core::screen {} {
                 foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1 ordered 1 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000} : {charts 118 here 0 chosen 0 ordered 0 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0}}] }
                 return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 from noaa seen 0 updatesize 0 behind {} unloaded {} cancelled {} waters $waters] $::core::noaa]
             }
+            origin { {*}[lindex $args end] ok [lmap p [lindex $args 0] { set ::core::origin }] }
             looks { dict set ::core::noaa looks [lindex $args 0]; event generate . <<LookoutNoaa>> -when tail }
             regions {
                 return {
@@ -312,6 +313,7 @@ proc core::screen {} {
         switch $verb {
             list { return $::core::layers }
             hidechart { if {$args eq ""} { return $::core::alone }; set ::core::alone $args }
+            select { set i -1; set ::core::layers [lmap p $::core::layers { incr i; dict replace $p active [expr {$i == $args}] shown [expr {$i == $args}] }] }
         }
         return
     }
@@ -338,7 +340,6 @@ proc screen_on {device args} {
     array unset ::app::listeners
     set ::app::listeners {}
     core::screen
-    foreach {name value} $args { set ::core::$name $value }
     after cancel $::plugin::next
     after cancel plugin::Hear
     after cancel $::table::next
@@ -346,6 +347,7 @@ proc screen_on {device args} {
     after cancel $::tip::next
     foreach {name value} {rows {} watched 0 early 1 sort cpa down 0 next ""} { set ::table::$name $value }
     set ::guest::judged {}
+    foreach {name value} $args { if {$name eq "table"} { vessels $value } else { set ::core::$name $value } }
     foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
     set ::noaa::aim ""
     set ::noaa::seen {0 0}
@@ -368,8 +370,15 @@ proc strip {} { expr {[winfo ismapped .bar.words] ? [.bar.words cget -text] : ""
 # What is too small for a finger. The two controls in the thin line of the bar have all of
 # its height, which is 31 points: Jeremy wants that line small, and what they do is also
 # in the menu and on the pages.
+# A low arrow belongs to its row, which takes the press as a whole. So the row counts.
 proc small {} {
-    lmap is [drive::small] { if {[lindex $is 2] >= 31 && [lindex $is 0] in [list [strip] [gone]]} continue; set is }
+    set rows {}
+    foreach w [drive::Controls] { if {"low" in [ztk::class $w] && min([winfo width [winfo parent $w]], [winfo height [winfo parent $w]]) >= 44} { lappend rows [list [drive::Name $w] [winfo width $w] [winfo height $w]] } }
+    lmap is [drive::small] {
+        if {$is in $rows} continue
+        # The press place of the line on a phone goes eight points further up over the chart.
+        if {[lindex $is 2] >= 36 && [string match "Chart: *" [lindex $is 0]] && $::hud::narrow} continue
+        if {[lindex $is 2] >= 31 && [lindex $is 0] in [list [strip] [gone]]} continue; set is }
 }
 
 proc at_rest {} { drive::Settle }
@@ -399,4 +408,33 @@ proc sea {ships {watched 1}} {
     }
     set ::core::ships [list $fields $names]
     set ::guest::judged [expr {$watched ? [list org.beetlebug.ais $judged] : {}}]
+}
+
+# The same with the words that a row has: {id N at {LON LAT} cells {NAME MMSI RANGE BEARING
+# SPEED CPA TCPA PASS STATE HEARD}}. The place is RANGE and BEARING from the boat.
+proc vessels {rows} {
+    set fields {}
+    set names {}
+    set judged {}
+    foreach row $rows {
+        lassign [dict get $row cells] name mmsi range bearing speed cpa tcpa pass state heard
+        lassign {NaN NaN} lon lat
+        if {$speed eq ""} { set speed NaN }
+        if {$range ne ""} { lassign [away $range $bearing] lon lat }
+        set need [regexp {^97[024]} $mmsi]
+        lappend fields $mmsi $lat $lon $speed NaN NaN [expr {$heard eq "" ? 1 : $heard}] -1 [string match 99* $mmsi] 0 0 $need [expr {$need && $state ne "alarm"}]
+        if {$name ne ""} { dict set names $mmsi $name }
+        lappend judged $mmsi {*}[switch $pass { ahead { list $cpa $tcpa } away { list 100 -60 } steady { list 100 NaN } default { list NaN NaN } }] [lsearch {"" old warning alarm} $state]
+    }
+    set ::core::ships [list $fields $names]
+    set ::guest::judged [list org.beetlebug.ais $judged]
+}
+# {LON LAT} so many meters from the boat
+proc away {range bearing} {
+    set r [expr {acos(-1) / 180}]
+    set d [expr {$range / 6371008.8}]
+    set a [expr {38.9671 * $r}]
+    set b [expr {$bearing * $r}]
+    set lat [expr {asin(sin($a) * cos($d) + cos($a) * sin($d) * cos($b))}]
+    list [expr {-76.4596 + atan2(sin($b) * sin($d) * cos($a), cos($d) - sin($a) * sin($lat)) / $r}] [expr {$lat / $r}]
 }

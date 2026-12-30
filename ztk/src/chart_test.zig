@@ -55,6 +55,7 @@ const Service = struct {
         .region_state = regionState,
         .apply = apply,
         .gives_back = givesBack,
+        .origin_of = originOf,
         .outdated = outdated,
         .update_size = updateSize,
         .names = names,
@@ -151,6 +152,20 @@ const Service = struct {
     }
     fn givesBack(_: *c.Noaa, _: [*:0]const u8, out: ?[*]c.Text, _: usize) callconv(.c) usize {
         out.?[0] = "d17";
+        return 1;
+    }
+    /// One chart of the signed list, one that the app loaded without it, one of a person,
+    /// and nothing at each other path.
+    fn originOf(_: *c.Noaa, path: [*:0]const u8, out: *c.NoaaOrigin) callconv(.c) c_int {
+        const p = std.mem.span(path);
+        const kind = std.mem.findScalar(u8, "lap", p[p.len - 1]) orelse return 0;
+        out.* = .{ .edition = 28, .update = 4, .managed = @intFromBool(kind < 2) };
+        @memcpy(out.name[0..8], "US5MD1MC");
+        if (kind == 0) out.* = .{ .name = out.name, .edition = 28, .update = 4, .managed = 1, .checked = 1, .checked_at = 1767000000, .hash = @splat(0xab), .newer = 3, .scale = 12000, .loaded_at = 1767000000 };
+        if (kind == 0) {
+            @memcpy(out.title[0..16], "Annapolis Harbor");
+            @memcpy(out.issued[0..8], "20251114");
+        }
         return 1;
     }
     fn updateSize(_: *c.Noaa) callconv(.c) u64 {
@@ -450,6 +465,7 @@ const Core = struct {
     closed: u32 = 0,
     zoom_at: [2]f32 = .{ 0, 0 },
     eased: bool = false,
+    on_symbol: bool = false,
     glided: c.View = .{},
     glide: f64 = 0,
     paths: usize = 0,
@@ -481,6 +497,7 @@ const Core = struct {
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
     bar: [200:0]u8 = @splat(0),
+    favorites: [4000:0]u8 = @splat(0),
     kept: bool = false,
     /// The place of the vessel of the alert, when it is not beside the view
     vessel: ?[2]f64 = null,
@@ -552,6 +569,7 @@ const Core = struct {
         .fling_start = fling,
         .zoom_at_logical = zoomAt,
         .zoom_about_logical = zoomAbout,
+        .zoom_on_symbol = zoomOn,
         .rotate_drag_logical = rotate,
         .reset_rotation = northup,
         .screen_to_geo = toGeo,
@@ -826,6 +844,7 @@ const Core = struct {
     }
     fn storeText(s: *c.Store, group: [*:0]const u8, key: [*:0]const u8) callconv(.c) c.Text {
         if (std.mem.eql(u8, std.mem.span(key), "bar")) return &of(@ptrCast(s)).bar;
+        if (std.mem.eql(u8, std.mem.span(key), "favorites")) return &of(@ptrCast(s)).favorites;
         if (std.mem.eql(u8, std.mem.span(key), "by")) return if (of(@ptrCast(s)).by_hand) "hand" else "boat";
         if (std.mem.eql(u8, std.mem.span(group), "depths")) return if (of(@ptrCast(s)).boat[0] == 0) null else &of(@ptrCast(s)).boat;
         return &of(@ptrCast(s)).saved;
@@ -834,6 +853,10 @@ const Core = struct {
         const t = std.mem.span(text);
         if (std.mem.eql(u8, std.mem.span(key), "bar")) {
             @memcpy(of(@ptrCast(s)).bar[0 .. t.len + 1], t[0 .. t.len + 1]);
+            return;
+        }
+        if (std.mem.eql(u8, std.mem.span(key), "favorites")) {
+            @memcpy(of(@ptrCast(s)).favorites[0 .. t.len + 1], t[0 .. t.len + 1]);
             return;
         }
         if (std.mem.eql(u8, std.mem.span(key), "by")) {
@@ -1230,6 +1253,11 @@ const Core = struct {
         zoomAbout(h, n, x, y);
         of(h).eased = true;
     }
+    fn zoomOn(h: *c.Handle, n: f64, x: f32, y: f32, eases: c_int) callconv(.c) void {
+        zoomAbout(h, n, x, y);
+        of(h).eased = eases != 0;
+        of(h).on_symbol = true;
+    }
     fn zoomAbout(h: *c.Handle, n: f64, x: f32, y: f32) callconv(.c) void {
         of(h).view.zoom += n;
         of(h).zoom_at = .{ x, y };
@@ -1581,6 +1609,11 @@ test "the state is the one after the last frame, and an action changes it later"
     try r.until("lindex [lookout::chart view] 2", "10.0");
     try testing.expectEqual([2]f32{ 10, 20 }, r.core.zoom_at);
     try testing.expect(!r.core.eased);
+    try testing.expect(!r.core.on_symbol);
+    try r.expect("lookout::chart zoom 1 -at {30 40} -symbol 1", "");
+    try r.until("lindex [lookout::chart view] 2", "11.0");
+    try testing.expect(r.core.on_symbol and r.core.eased);
+    try testing.expectEqual([2]f32{ 30, 40 }, r.core.zoom_at);
     try r.expect("lookout::chart rotate 0 0 1 1; lookout::chart courseup on", "");
     try r.until("list [lindex [lookout::chart view] 3] [lookout::chart courseup]", "90.0 on");
     try r.expect("lookout::chart northup; lookout::chart fit", "");
@@ -1999,7 +2032,7 @@ test "a wrong word is an error at once, with a code" {
         .{ "pan 1 1e999", "NUMBER", "expected a number but got \"1e999\"" },
         .{ "follow maybe", "BOOL", "expected a boolean but got \"maybe\"" },
         .{ "zoom 1 -at 3", "POINT", "expected a point \"x y\" but got \"3\"" },
-        .{ "zoom 1 -to 3", "OPTION", "unknown option \"-to\": must be -at or -ease" },
+        .{ "zoom 1 -to 3", "OPTION", "unknown option \"-to\": must be -at, -ease, or -symbol" },
         .{ "zoom 1 -at", "ARGS", "value for \"-at\" missing" },
         .{ "go 39 -176", "PLACE", "expected a longitude and a latitude but got \"39 -176\"" },
         .{ "go 1 1 -zoom 1 -scale 1", "OPTION", "-zoom and -scale do not go together" },
@@ -2845,6 +2878,23 @@ test "the numbers of the bar stay as a person chose them, and an empty text give
     try r.expect("lookout::setup bar", "wind");
 }
 
+test "the charts with a star stay for the next start, also with long links" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup favorites", "");
+    try r.expect("set l [list own [list online https://a.example/[string repeat x 1000]]]; expr {[lookout::setup favorites $l] eq $l}", "1");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("list [expr {[lookout::setup favorites] eq $l}] [lookout::setup bar]", "1 {}");
+    // Too long: it says so, and what was there stays.
+    try r.expect("list [catch {lookout::setup favorites [string repeat a 4000]}] [llength [lookout::setup favorites]]", "1 2");
+}
+
 test "each setting has a type, a value, a default, and its limits" {
     var r: Rig = undefined;
     try r.init();
@@ -3049,6 +3099,16 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         try r.expect("lookout::noaa regions", "{id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states} {id d17 name Alaska box {-169.0 51.5 -130.5 71.4} panel alaska}");
         _ = try r.it.eval("lookout::noaa cost d5 -command answer");
         try r.until("lindex $got 0", "error {there is no catalogue yet}");
+
+        // Where a chart came from: only one of the signed list has a time and a hash.
+        _ = try r.it.eval("set got {}; lookout::noaa origin {/charts/l /charts/a /charts/p /charts/none} -command answer");
+        try r.until("lindex $got 0 0", "ok");
+        try r.expect("lmap d [lindex $got 0 1] {if {[dict exists $d from]} {dict get $d from} else {set d none}}", "list app person none");
+        try r.expect("lmap k {name edition update at} {dict get [lindex $got 0 1 0] $k}", "US5MD1MC 28 4 1767000000");
+        try r.expect("list [expr {[dict get [lindex $got 0 1 0] hash] eq [string repeat ab 32]}] [dict get [lindex $got 0 1 1] hash]", "1 {}");
+        try r.expect("lmap k {title scale issued loaded newer} {dict get [lindex $got 0 1 0] $k}", "{Annapolis Harbor} 12000 20251114 1767000000 behind");
+        try r.expect("lmap k {title scale issued loaded newer} {dict get [lindex $got 0 1 2] $k}", "{} 0 {} 0 {}");
+        _ = try r.it.eval("set got {}");
 
         // The id comes back as the number that went out.
         _ = try r.it.eval("lookout::noaa refresh");

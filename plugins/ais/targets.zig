@@ -40,12 +40,23 @@ pub const Targets = lk.table(.{
         .{ .key = "sog", .label = "SOG", .type = .speed },
         .{ .key = "cpa", .label = "CPA", .type = .distance },
         .{ .key = "tcpa", .label = "TCPA", .type = .duration },
+        // Why a row has a pass or none, by the words of cpa.Pass
+        .{ .key = "pass", .label = "Pass", .type = .text },
         .{ .key = "state", .label = "", .type = .flag },
+        // The time since the last report, for a target that has gone silent. The state
+        // cannot say it: silence ends no alarm, so an old alarm is still an alarm.
+        .{ .key = "heard", .label = "Heard", .type = .duration },
     },
     // The mariner opens this dialog to find out what is closing on the boat.
     .sort = .{ .key = "cpa", .ascending = true },
     .at = .{ .lat = "lat", .lon = "lon" },
 });
+
+/// A ship passes. A coast station does not, and its number begins with 00 (ITU-R M.585).
+/// Nor does somebody in need: the boat goes there.
+pub fn passes(mmsi: u32) bool {
+    return mmsi >= 10_000_000 and distress.kind(mmsi) == null;
+}
 
 /// One vessel. `sol` is null when own ship's fix would not allow a CPA, and
 /// then both approach columns are dashes rather than zeroes: never solved and
@@ -55,24 +66,22 @@ pub fn vessel(
     at: lk.Point,
     own: ?lk.Point,
     sol: ?cpa.Solution,
+    pass: cpa.Pass,
     in_gate: bool,
     old: bool,
 ) void {
     var id_buf: [max_mmsi_text]u8 = undefined;
     const id = std.fmt.bufPrint(&id_buf, "t{d}", .{t.mmsi}) catch return;
 
-    // Only a closing target has a time to closest approach worth reading; a
-    // solution that has already passed is history, not a warning.
-    var cpa_m: ?f64 = null;
-    var tcpa_s: ?f64 = null;
-    if (sol) |s| {
-        if (s.tcpa_s) |tc| {
-            if (tc >= 0) {
-                cpa_m = s.cpa_m;
-                tcpa_s = tc;
-            }
-        }
-    }
+    // Only a pass that is ahead has numbers worth reading. One that is over is history,
+    // not a warning.
+    const s: ?cpa.Solution = if (!passes(t.mmsi) or pass != .ahead) null else sol;
+    const cpa_m: ?f64 = if (s) |x| x.cpa_m else null;
+    const tcpa_s: ?f64 = if (s) |x| x.tcpa_s else null;
+
+    // The danger zone is about ships. A beacon calls for help near and far, and in a test
+    // it calls for none.
+    const alarm = if (distress.kind(t.mmsi) != null) !(t.under_test orelse false) else in_gate;
 
     Targets.upsert(.{
         .id = id,
@@ -87,7 +96,9 @@ pub fn vessel(
         .sog = t.sog_mps,
         .cpa = cpa_m,
         .tcpa = tcpa_s,
-        .state = @as(?[]const u8, if (in_gate or (distress.kind(t.mmsi) != null and !(t.under_test orelse false))) "alarm" else if (old) "old" else null),
+        .pass = if (passes(t.mmsi)) pass.word() else null,
+        .state = @as(?[]const u8, if (alarm) "alarm" else if (old) "old" else null),
+        .heard = heard(t, old),
         .lat = at.lat,
         .lon = at.lon,
     });
@@ -109,9 +120,14 @@ pub fn aid(t: *const lk.Target, at: lk.Point, own: ?lk.Point, old: bool) void {
         // An aid that says it has drifted is worth a coloured row: it is in
         // the wrong place, and the mariner is steering by it.
         .state = @as(?[]const u8, if (t.off_position orelse false) "warning" else if (old) "old" else null),
+        .heard = heard(t, old),
         .lat = at.lat,
         .lon = at.lon,
     });
+}
+
+fn heard(t: *const lk.Target, old: bool) ?f64 {
+    return if (old) @as(f64, @floatFromInt(@divFloor(t.age_ms, 1000))) else null;
 }
 
 fn rangeTo(own: ?lk.Point, at: lk.Point) ?f64 {

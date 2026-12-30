@@ -1,7 +1,8 @@
 # The panel of a position: large, to copy it, to send it, or to give it to the phone of
 # somebody beside you, whose camera reads the code.
 #
-#   here::show             opens it with the position that the bar shows
+#   here::show ?AT?        opens it with the position that the bar shows, or that it
+#                          showed when `here::Now` gave AT
 #   here::shown            1 while it is open
 #
 # The position in the panel stands still, with its time: a code that changed while a
@@ -21,16 +22,23 @@ proc here::Again {} {}
 proc here::Link {} { variable at; lassign $at - lon lat; format geo:%.6f,%.6f $lat $lon }
 proc here::Web {} { variable at; lassign $at - lon lat; format https://maps.google.com/?q=%.6f,%.6f $lat $lon }
 
-proc here::show {} {
-    menu::close
-    variable at
-    if {[shown]} { goto::close; return }
+# {TEXT LON LAT CROSS} of the position that the bar shows, or nothing
+proc here::Now {} {
     set text [hud::written]
     if {$text eq ""} return
     set place [::lookout::parse position $text]
     set cross [expr {$::hud::where ne ""}]
     if {!$cross} { set now [::lookout::boat position]; set place [list [dict get $now lon] [dict get $now lat]] }
-    set at [list $text {*}$place]
+    list $text {*}$place $cross
+}
+
+proc here::show {{now ""}} {
+    variable at
+    if {[shown]} { goto::close; return }
+    if {$now eq ""} { set now [Now] }
+    if {$now eq ""} return
+    lassign $now text - - cross
+    set at [lrange $now 0 2]
     page::close
     goto::close
     set ::goto::kind here

@@ -179,7 +179,7 @@ fn evaluate() void {
     for (all) |*t| {
         const g = judge.gateOf(t.mmsi) orelse continue;
         if (!g.placed) continue;
-        if (t.aton) targets.aid(t, t.at.?, boat.at, judge.isOld(t)) else targets.vessel(t, t.at.?, boat.at, g.sol, g.in_gate, judge.isOld(t));
+        if (t.aton) targets.aid(t, t.at.?, boat.at, judge.isOld(t)) else targets.vessel(t, t.at.?, boat.at, g.sol, judge.passOf(t, g, boat), g.in_gate, judge.isOld(t));
     }
 }
 
@@ -217,12 +217,11 @@ fn drawVessel(
     g: *const judge.Gate,
     set: cfg.Tuned,
 ) void {
-    const sol = g.sol;
     const in_gate = g.in_gate;
     const color: lk.Color = if (in_gate) .target_danger else .target;
     var idb: [id_len]u8 = undefined;
     var pick: judge.Pick = .{};
-    pick.vessel(t, sol);
+    pick.vessel(t, g, own());
     const old = judge.isOld(t);
     // Somebody waits there. It is always red, and it keeps its sign when it is old:
     // the last place is where the search begins. Its words say the age.

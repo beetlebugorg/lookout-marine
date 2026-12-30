@@ -10,13 +10,13 @@
 # `press WORDS` puts a finger on the control with these words, `gone` closes what
 # is open, and `inpage N` is the control number N of the open page.
 
-act settings-open {The page Settings opens from the menu}                 { gone } { page::open Settings }
+act settings-open {The settings open out of their button}                 { gone } { screen::Settings }
 act settings-close {The page Settings closes}                             { gone; page::open Settings; wait 800 } { page::close }
-act charts-open   {The page Charts opens from the menu}                   { gone } { page::open Charts }
-act boat-open     {The page Boat data opens from the menu}                { gone } { page::open "Boat data" }
+act charts-open   {The page Charts opens}                                 { gone } { page::open Charts }
+act boat-open     {The page Boat data opens}                              { gone } { page::open "Boat data" }
 act page-to-page  {From Settings to Charts with one page open}            { gone; page::open Settings; wait 800 } { page::open Charts }
-act night         {Night: the colors change, and no part moves}           { gone; screen::scheme day; wait 700 } { screen::toggle }
-act day           {Day again}                                             { gone; screen::scheme night; wait 700 } { screen::toggle }
+act night         {Night: the colors change, and no part moves}           { gone; screen::scheme day; wait 700 } { screen::scheme night }
+act day           {Day again}                                             { gone; screen::scheme night; wait 700 } { screen::scheme day }
 act zoom-in       {Plus: the chart comes nearer, and no part moves}       { gone } { ::lookout::chart zoom 1 } 900 .scale*
 act north         {A finger on the compass}                               { gone } { press .compass } 900 .scale*
 act alarm-ok      {An alarm is answered with OK}                          { gone; alarm 8000 } { press OK } 900 {.scale* .follow*}

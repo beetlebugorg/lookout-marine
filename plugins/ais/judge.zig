@@ -317,6 +317,39 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
             return s.range_m < wide or s.dangerous(wide, set.tcpa_limit_s * 1.25);
         }
 
+        /// A ship passes. A coast station does not, and its number begins with 00 (ITU-R M.585).
+        /// Nor does somebody in need: the boat goes there.
+        pub fn passes(t: *const Target) bool {
+            return !t.aton and t.mmsi >= 10_000_000 and distress.kind(t.mmsi) == null;
+        }
+
+        /// What the two do from now on, for a target that `passes`
+        pub fn passOf(t: *const Target, g: *const Gate, boat: Own) cpa.Pass {
+            return .of(g.sol, .{
+                .place = boat.at != null,
+                .own_course = boat.state() != null,
+                .own_speed = boat.sog_mps != null,
+                .course = cpa.State.from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg) != null,
+                .speed = t.sog_mps != null,
+                .fresh = !isOld(t),
+                .alarm = g.in_gate,
+            });
+        }
+
+        /// The same in the two numbers of `ships-judge`: {METERS SECONDS}. A pass that is over
+        /// has negative seconds, one that keeps its distance has none, and what nobody knows
+        /// has neither.
+        pub fn found(t: *const Target, g: *const Gate, boat: Own) [2]f64 {
+            const none = std.math.nan(f64);
+            const s = g.sol orelse return @splat(none);
+            if (!passes(t)) return @splat(none);
+            return switch (passOf(t, g, boat)) {
+                .ahead, .away => .{ s.cpa_m, s.tcpa_s.? },
+                .steady => .{ s.cpa_m, none },
+                else => @splat(none),
+            };
+        }
+
         /// True when nobody heard this target for so long that the mariner must see it.
         pub fn isOld(t: *const Target) bool {
             return t.age_ms > limitsOf(t).old_ms;
@@ -344,7 +377,8 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
                     continue;
                 }
                 if (!g.placed) continue;
-                if (!t.aton and g.in_gate) danger += 1;
+                // The line is about ships. A beacon has an alarm of its own, or is in a test.
+                if (!t.aton and g.in_gate and distress.kind(t.mmsi) == null) danger += 1;
                 drawn += 1;
             }
             const own = boat.state();
@@ -471,22 +505,20 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
                 self.n += 1;
             }
 
-            pub fn vessel(self: *Pick, t: *const Target, sol: ?cpa.Solution) void {
+            pub fn vessel(self: *Pick, t: *const Target, g: *const Gate, boat: Own) void {
                 self.add("MMSI", "{d}", .{t.mmsi});
                 if (t.sog_mps) |s| self.add("SOG", "{d:.1} kn", .{nav.knots(s)});
                 if (t.cog_deg) |c| self.add("COG", "{d:.0}\u{00b0}", .{c});
                 if (t.heading_deg) |h| self.add("HDG", "{d:.0}\u{00b0}", .{h});
-                // CPA and TCPA only when own ship's fix allowed the solve, and only
-                // while the target is still closing.
-                if (sol) |s| {
-                    if (s.tcpa_s) |tc| {
-                        if (tc >= 0) {
-                            self.add("CPA", "{d:.0} m", .{s.cpa_m});
-                            self.add("TCPA", "{d:.1} min", .{tc / 60.0});
-                        }
+                // How close it passes and when, or why nobody knows
+                if (passes(t)) {
+                    const pass = passOf(t, g, boat);
+                    if (pass.why()) |why| {
+                        self.add("CPA", "{s}", .{why});
+                    } else if (g.sol) |s| {
+                        self.add("CPA", "{d:.0} m", .{s.cpa_m});
+                        self.add("TCPA", "{d:.1} min", .{s.tcpa_s.? / 60.0});
                     }
-                } else if (cpa.State.from(0, 0, t.sog_mps, t.cog_deg orelse t.heading_deg) == null) {
-                    self.add("CPA", "unknown, as it sends no course", .{});
                 }
                 self.add("Age", "{d} s", .{@divTrunc(t.age_ms, 1000)});
             }

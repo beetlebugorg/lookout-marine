@@ -2,6 +2,7 @@
 # guide.sh starts. All of them are made up. SCENE is the third word:
 #   sail    the boat goes north in the harbor of Annapolis, and three ships pass far off
 #   alarm   one of the ships comes close
+#   ships   the list: two ships come closer, one has no name, one sends no course, two move away
 #   swing   the boat lies at anchor and swings   drag    its anchor does not hold
 #   ring    at anchor, and a neighbor comes close
 # The boat of sail and alarm sends the same place each time, so each run gives the
@@ -42,7 +43,7 @@ set began [clock milliseconds]
 # LAT LON SPEED COURSE HEADING DEPTH
 proc boat {} {
     global scene anchor began
-    if {$scene in {sail alarm}} { return {38.9670 -76.4568 5.0 335 335 6.9} }
+    if {$scene in {sail alarm ships line}} { return {38.9670 -76.4568 5.0 335 335 6.9} }
     set t [expr {([clock milliseconds] - $began) / 1000.0}]
     # Once to and fro in 12 seconds, 34 m from the anchor. The wind is from the north.
     set swing [expr {55 * sin($t * 0.52)}]
@@ -58,9 +59,14 @@ proc all {} {
     set text [line GPRMC,$time.00,A,[position $lat 2],N,[position $lon 3],W,[format %.1f $speed],[format %.1f $course],$day,,,A]
     append text [line HEHDT,[format %.1f $heading],T][line SDDPT,$depth,0.0]
     switch $scene {
-        sail  { append text [ship 999000001 "TEST SHIP A" 38.9850 -76.4350 6.5 100][ship 999000002 "TEST SHIP B" 38.9560 -76.4690 4.0 215][ship 999000003 "TEST SHIP C" 38.9722 -76.4400 0 0] }
-        alarm { append text [ship 999000001 "TEST SHIP A" 38.9752 -76.4635 6.0 150][ship 999000002 "TEST SHIP B" 38.9560 -76.4690 4.0 215][ship 999000003 "TEST SHIP C" 38.9722 -76.4400 0 0] }
-        ring  { append text [ship 999000003 "TEST SHIP C" 38.97665 -76.46690 0.4 200] }
+        sail  { append text [ship 899000001 "TEST SHIP A" 38.9850 -76.4350 6.5 100][ship 899000002 "TEST SHIP B" 38.9560 -76.4690 4.0 215][ship 899000003 "TEST SHIP C" 38.9722 -76.4400 0 0] }
+        alarm { append text [ship 899000001 "TEST SHIP A" 38.9752 -76.4635 6.0 150][ship 899000002 "TEST SHIP B" 38.9560 -76.4690 4.0 215][ship 899000003 "TEST SHIP C" 38.9722 -76.4400 0 0] }
+        ships {
+            append text [ship 899000001 "TEST SHIP A" 38.9930 -76.4710 6.0 160][ship 899000002 "TEST SHIP B" 38.9890 -76.4300 7.0 255]
+            append text [ship 899000003 "" 38.9990 -76.4860 4.0 150][ship 899000004 "TEST SHIP D" 38.9780 -76.4420 5.0 360]
+            append text [ship 899000005 "TEST SHIP E" 38.9560 -76.4690 4.0 215][ship 899000006 "TEST SHIP F" 38.9520 -76.4400 9.0 140]
+        }
+        ring  { append text [ship 899000003 "TEST SHIP C" 38.97665 -76.46690 0.4 200] }
     }
     return $text
 }

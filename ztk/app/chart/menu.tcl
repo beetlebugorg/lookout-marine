@@ -49,6 +49,7 @@ proc chart::Open {mine x y at status mark args} {
     if {[tk windowingsystem] ni {aqua uikit android}} {
         $m add cascade -label "More for the chart" -menu [menu::new $m.more]
         menu::Chart $m.more
+        menu::Items $m full
     }
     letters::menu $m [expr {[winfo width .] - 12}] [expr {[winfo height .] - 12}]
     tk_popup $m [expr {[winfo rootx $widget] + $x}] [expr {[winfo rooty $widget] + $y}]

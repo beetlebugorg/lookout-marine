@@ -46,11 +46,14 @@ finger, and a card stays open. The card follows the ship.
 | Heading | Where the bow points. Missing when the ship does not send it. |
 | Passes at | How close it will pass. |
 | Passes in | How long until then. |
+| Pass | Why it has no distance: the ship moves away, keeps its distance, or its pass is unknown. |
 | Last report | How long since the ship last sent its position. |
 
 The two rows about the pass need the position and the course of your own boat. When
 your boat moves and its course is missing, the chart shows "No own course: no collision
-alarm". The rows go when the ship is past its nearest point.
+alarm". When the ship is past its nearest point, the card shows "moves away" in their
+place. A ship that is under way and sends no course has an unknown pass, and never
+"moves away".
 
 ## Reading the aids to navigation
 
@@ -73,13 +76,17 @@ it now is.
 
 ## Listing the ships around you
 
-Choose **Ships around you** in the menu.
+Press the ships in the bar. The list is also in **Settings**, on the page **Ships**.
 
 ![The list of the ships around you](../img/ships.webp)
 
-Each row has the name, the distance, the bearing, and the speed. It also has how close the
-ship passes and when. Press a button at the top to sort by it, and press it again to
-turn the order around. The closest pass is first at the start.
+Each row has the name of the ship, how close it passes and when, its bearing, and its
+speed. The distance is at the right side. Press a button at the top to sort by it, and
+press it again to turn the order around. The closest pass is first at the start.
+
+When nobody can work out how close a ship passes, its row shows "Pass not known". It
+stands above the ships that move away. A ship with no name has its number, the MMSI, in
+place of it, and so have two ships with the same name.
 
 A ship in the collision alarm stays at the top, with the word **Alarm** in red.
 Press a row to see that ship on the chart. The chart then stops following your
@@ -92,11 +99,11 @@ limits on the page **Alarms** decide when that is an alarm.
 
 ![The page Alarms](../img/settings-alarms.webp)
 
-- **Closest approach (CPA).** Alarm when a ship passes closer than this. It starts
-  at half a nautical mile, and goes from 0.05 to 5.
-- **Time to closest approach (TCPA).** Alarm only when the pass is this soon. It starts
-  at 10 minutes, and goes from 1 to 60.
 - **Collision alarm.** Off silences the tone and takes the red color away.
+- **Closer than.** Alarm when a ship passes closer than this. That distance is the closest
+  approach (CPA). It starts at half a nautical mile, and goes from 0.05 to 5.
+- **Sooner than.** Alarm only when the pass is this soon (TCPA). It starts at 10 minutes,
+  and goes from 1 to 60.
 
 The distance is true only while both keep their course and speed. It goes from one GPS to
 the other, and not from hull to hull. A large ship is some hundred meters long.

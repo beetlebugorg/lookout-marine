@@ -23,5 +23,7 @@ if {$picture ne ""} { set f [open $picture wb]; puts -nonewline $f [binary decod
 puts "$seen at [::lookout::chart view]"
 puts [expr {[llength $seen] >= 2 ? "ok the coast of the world is there" : "FAILED the window is empty"}]
 puts [expr {[winfo exists .start] && [winfo ismapped .start] && [::lookout::library list] eq "" ? "ok the setup is there, and no chart" : "FAILED no setup"}]
-puts [expr {[lrange [::lookout::chart view] 0 1] eq {-72.0 36.0} ? "ok the view begins at the Atlantic, and not in the Arctic" : "FAILED it begins at [::lookout::chart view]"}]
+# The states are in the part of the window that the card leaves free (start::Frame).
+proc across {lon} { lassign [::lookout::chart view] at - zoom; expr {[winfo width .chart] / 2.0 + ($lon - $at) / 360 * 256 * 2 ** $zoom} }
+puts [expr {[across -124] > [winfo x .start] + [winfo width .start] && [across -67] < [winfo width .chart] ? "ok the view begins with the states beside the card" : "FAILED it begins at [::lookout::chart view], with the states from [across -124] to [across -67]"}]
 exit

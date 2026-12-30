@@ -210,6 +210,8 @@ pub const files_per_plugin = storage.files_per_plugin;
 pub const file_read_max = storage.file_read_max;
 
 pub const local_token = natives.local_token;
+pub const ais_reports = natives.ais_reports;
+pub const ais_silent_ms = natives.ais_silent_ms;
 pub const isLocalHost = natives.isLocalHost;
 pub const registerNatives = natives.registerNatives;
 pub const unregisterNatives = natives.unregisterNatives;

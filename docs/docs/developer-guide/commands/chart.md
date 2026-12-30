@@ -74,7 +74,7 @@ ok {-76.50 38.99}
 |---|---|---|
 | `pan DX DY` | Action | Moves the chart by points |
 | `fling VX VY` | Action | Lets the chart glide on after a pan, in points per second |
-| `zoom STEPS ?-at {X Y}? ?-ease BOOL?` | Action | One step makes the chart two times larger, and a step of -1 two times smaller. The point of `-at` stays where it is |
+| `zoom STEPS ?-at {X Y}? ?-ease BOOL? ?-symbol BOOL?` | Action | One step makes the chart two times larger, and a step of -1 two times smaller. The point of `-at` stays where it is. With `-symbol 1` and a symbol at that point, the symbol stays |
 | `rotate X0 Y0 X1 Y1` | Action | Turns the chart as a finger that goes from the first point to the second |
 | `northup` | Action | Puts north up again |
 | `go LON LAT ?-zoom Z? ?-scale N? ?-rotation DEGREES? ?-ease BOOL?` | Action | Goes to a place. Give the zoom or the scale, not both |

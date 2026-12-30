@@ -24,26 +24,26 @@ pub const Alarms = struct {
     pub const group = "Collision alarm";
     pub const tab: lk.Tab = .alarms;
 
+    cpa_alarm: lk.Flag = .{
+        .label = "Collision alarm",
+        .desc = "A sound, and the ship turns red",
+        .default = true,
+    },
     cpa_limit: lk.Num = .{
-        .label = "Closest approach (CPA)",
-        .desc = "Alarm when a ship will pass closer than this.",
+        .label = "Closer than",
+        .desc = "Closest approach (CPA)",
         .unit = "m",
         .min = 93,
         .max = 9260,
         .default = 926,
     },
     tcpa_limit: lk.Num = .{
-        .label = "Time to closest approach (TCPA)",
-        .desc = "Alarm only when that pass is this soon or sooner.",
+        .label = "Sooner than",
+        .desc = "Time until then (TCPA)",
         .unit = "min",
         .min = 1,
         .max = 60,
         .default = 10,
-    },
-    cpa_alarm: lk.Flag = .{
-        .label = "Collision alarm",
-        .desc = "Sound the alarm and color the ship red. Off silences both.",
-        .default = true,
     },
 };
 

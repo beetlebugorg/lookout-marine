@@ -16,7 +16,9 @@
         {"key": "sog", "label": "SOG", "type": "speed"},
         {"key": "cpa", "label": "CPA", "type": "distance"},
         {"key": "tcpa", "label": "TCPA", "type": "duration"},
-        {"key": "state", "label": "", "type": "flag"}
+        {"key": "pass", "label": "Pass", "type": "text"},
+        {"key": "state", "label": "", "type": "flag"},
+        {"key": "heard", "label": "Heard", "type": "duration"}
       ],
       "sort": {"key": "cpa", "ascending": true},
       "at": {"lat": "lat", "lon": "lon"}
@@ -28,9 +30,9 @@
         "label": "Collision alarm",
         "tab": "alarms",
         "fields": [
-          {"key": "cpa_limit", "label": "Closest approach (CPA)", "desc": "Alarm when a ship will pass closer than this.", "kind": "number", "unit": "m", "min": 93, "max": 9260, "default": 926},
-          {"key": "tcpa_limit", "label": "Time to closest approach (TCPA)", "desc": "Alarm only when that pass is this soon or sooner.", "kind": "number", "unit": "min", "min": 1, "max": 60, "default": 10},
-          {"key": "cpa_alarm", "label": "Collision alarm", "desc": "Sound the alarm and color the ship red. Off silences both.", "kind": "toggle", "default": true}
+          {"key": "cpa_alarm", "label": "Collision alarm", "desc": "A sound, and the ship turns red", "kind": "toggle", "default": true},
+          {"key": "cpa_limit", "label": "Closer than", "desc": "Closest approach (CPA)", "kind": "number", "unit": "m", "min": 93, "max": 9260, "default": 926},
+          {"key": "tcpa_limit", "label": "Sooner than", "desc": "Time until then (TCPA)", "kind": "number", "unit": "min", "min": 1, "max": 60, "default": 10}
         ]
       },
       {

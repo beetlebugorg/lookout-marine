@@ -15,15 +15,15 @@ always there. Everything else on the chart is small and stays at the edges.
 
 1. **Scale.** The line is as long as the distance beside it.
 2. **Back to boat.** Shows your boat, and keeps it on the screen.
-3. **Position.** Where your boat is. Press it to copy it, to send it, or to show a code that
-   another phone reads with its camera. With no boat it shows **Connect a GPS**.
+3. **Position.** Where your boat is. Press it to go to another place, to copy the position, or
+   to send it. With no boat it shows **Connect a GPS**.
 4. **Speed.** Over the ground, in knots.
 5. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
    not under the keel.
 6. **Course.** Over the ground, in degrees from true north. When your boat sends the wind,
    the wind stands beside it.
-7. **Menu.** Your charts, your instruments, the colors for the night, all settings, and
-   the other commands.
+7. **Settings.** Your charts, your instruments, the colors for the night, and all else that
+   you can change.
 8. **Compass.** The needle points north. Press it, and north is up again.
 9. **Zoom buttons.** One step closer, or one step away. A narrow window begins without
    them: use two fingers. You can [put them into the bar](#choosing-the-numbers-in-the-bar),
@@ -54,29 +54,42 @@ A GPS that hangs, and sends the same time and place again and again, counts as s
 When the position comes back before you press **OK**, the alarm stays, with
 the words **The position was lost**.
 
-## Using the menu
+## Opening the settings
 
-Press the three lines at the right end of the bar.
+Press **Settings** at the left end of the bar. The [settings](mariner-settings.md) open above the
+bar, so you see your numbers all the time. Press the button again to close them.
 
-![The menu above the bar, with its nine buttons](../img/menu.webp)
+- **Charts** has your charts, the charts of NOAA, and online charts.
+- **Boat data** has the connections to your instruments.
+- **Boat bar** has a switch for each part of the bar.
 
-- **Go to a place**, **Ships around you**, and **Show all charts** change where you look.
-- **Night** or **Day** changes the colors at once. **Full screen** and **Change this bar**
-  are beside it.
-- **Charts** has your charts, the charts of NOAA, and online charts. **Boat data** has the
-  connections to your instruments, and **Settings** has all [settings](mariner-settings.md).
+## Seeing the ships in the bar
 
-On an iPhone and an iPad, **Scale** stands in the place of **Full screen**. On other devices
-it is in **Settings**, on the page **Display**. With a mouse, a right click on the chart has
-**More for the chart**.
+The bar shows the closest ship as soon as your boat hears one. Press it for the
+[list of all ships](ais-traffic.md#listing-the-ships-around-you).
+
+| The bar shows | What it means |
+|---|---|
+| **Pass 0.40 nm**, in 12 min · 3 | Three ships. The closest pass will be 0.40 nautical miles, in 12 minutes. |
+| **0.28 nm** | The closest ship is there now. Lookout cannot tell how close it will pass, or it moves away. |
+| Red letters | A ship is in the [collision alarm](ais-traffic.md#setting-the-collision-alarm). |
+| **Person in the water**, 0.40 nm | Somebody in need, and how far away. A rescue transmitter and an emergency beacon have their own words. |
+| 0.40 nm, **heard 4 min ago** | The last place of somebody in need, or of a ship in the alarm, that went silent. |
+| **No AIS targets** | Your receiver sends, and it hears no ship. |
+| **AIS lost** | No report came for 3 minutes or more. Ships can be there. |
+| **No AIS data** | Nothing was heard since the start. Press it to connect a receiver. |
+
+Many boats have no AIS, so keep a lookout with your eyes too.
 
 ## Choosing the numbers in the bar
 
-1. Press the three lines in the bar, then **Change this bar**. What is not in the bar
-   stands above it.
+1. Hold a finger on the bar, or press the right button of the mouse on it. Then choose
+   **Edit this bar**. What is not in the bar stands above it.
 2. Drag a number, the zoom buttons, or the position into the bar, or out of it. A number
    and the zoom buttons go to another place in it too. A press does it as well.
 3. Press **Done**.
+
+**Day and night** is a button for the colors. It is not in the bar until you put it there.
 
 A number that you put there stays, also with no data. So put **Depth** there, and you see it
 when the depth sounder sends nothing.
@@ -89,7 +102,7 @@ boat sends and what has room.
 
 A thin line on the chart, just above the bar, shows a round distance. When you zoom, it gets
 clear for two seconds and shows the scale too, such as 1:11,406, and the kind of chart, such
-as Harbor. You can [go to another scale](moving-the-chart.md#going-to-a-scale) from the menu.
+as Harbor. Tap it to [go to another scale](moving-the-chart.md#going-to-a-scale).
 
 **Zoomed in ×1.4 past the survey** means that the chart is shown 1.4 times larger
 than its survey supports. What you see is larger, not more accurate.
@@ -105,9 +118,9 @@ as a whole. Do not take gray ground for free water.
 
 ## Using a small window or a phone
 
-A narrow window has the button **Back to boat**, the position, and the menu in one line at
-the foot of the bar. The position of the cross has the sign of the cross. Press the position,
-and it opens large. In each window a warning has a line of its own at the top of the bar.
+A narrow window has the button **Back to boat**, the position, and the settings in one line at
+the foot of the bar. The ships and the chart have a line at the top of it. The position of the cross has the
+sign of the cross. In each window a warning has a line of its own at the top of the bar.
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)
 
@@ -116,13 +129,11 @@ and it opens large. In each window a warning has a line of its own at the top of
 3. **Scale.** The line is as long as the distance beside it.
 4. **Numbers.** What your boat sends, or the numbers that you choose.
 5. **Position.** Of the cross or of your boat. The word before it shows which.
-6. **Menu.** Charts, Boat data, Night, Settings, and more.
+6. **Settings.** Charts, Boat data, the colors, and more.
 7. **Compass.** The needle points north. Press it, and north is up again.
 8. **Back to boat.** Shows your boat, and keeps it on the screen.
 
-The menu and each page fill a small screen, with large signs. The cross at the top closes them.
-
-![The menu on a phone, over the whole screen](../img/phone-menu.webp)
+Each page fills a small screen down to the bar. The cross at the top closes it.
 
 ## Letting the screen rest
 
@@ -163,3 +174,5 @@ gets a name at once. Open the menu on the marker to rename or remove it.
 The first start prepares the symbols of the chart and takes a few seconds. Later
 starts skip that work. The status line shows the progress. You can move the
 chart meanwhile.
+
+<!-- not here: Pass 0.40 nm; heard 4 min ago -->

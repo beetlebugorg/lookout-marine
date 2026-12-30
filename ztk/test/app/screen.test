@@ -104,7 +104,7 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     drive::click "Boat position unknown"
     lappend out [.note.text cget -text] [core::calls {chart follow ?}]
     # The line is a text, and the button for it is one of the buttons above it.
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lappend out [page::at]
     page::close
     drive::Settle
@@ -394,7 +394,7 @@ test pick.cross-14 {a long name has three lines, and an alarm stands below the l
     set was [box .what]
     hud::named "The very long name of a light at the end of a very long pier" "Fl G 4s 4.5m 4M" 1
     drive::Settle
-    set out [list [expr {[lrange [box .what] 0 1] eq [lrange $was 0 1]}] [winfo height .what] [wrong]]
+    set out [list [expr {[lindex [box .what] 0] == [lindex $was 0]}] [winfo height .what] [wrong]]
     set ::core::alerts [list [danger 1 alarm]]
     core::tell Alerts
     drive::Settle
@@ -450,29 +450,39 @@ test chart.follow-2 {no button when the app knows no boat} -body {
     list [drive::sees "Back to boat"] [drive::sees "Stop following the boat"]
 } -result {0 0}
 
-test chart.compass-1 {a turned chart goes to north, and then turns with the boat} -body {
-    screen_on phone view {-76 38 14 40}
+test chart.compass-1 {the compass says which way is up, and a press on it opens the choice} -body {
+    set out {}
+    screen_on computer view {-76 38 14 40}
     core::tell View
-    drive::click "Turn north up"
+    lappend out [.compass cget -text]
+    drive::click "The chart is turned"
+    drive::click "North up"
     set ::core::view {-76 38 14 0}
     core::tell View
-    drive::click "Turn with the boat"
+    lappend out [.compass cget -text]
+    drive::click "North is up"
+    drive::click "Course up"
     set ::core::courseup on
     core::tell Follow
-    drive::click "Turn north up"
-    list {*}[core::calls {chart northup}] {*}[core::calls {chart courseup ?}]
-} -result {{chart northup} {chart northup} {chart courseup 1} {chart courseup 0}}
+    lappend out [.compass cget -text]
+    drive::click "The course is up"
+    drive::click "North up"
+    list {*}$out {*}[core::calls {chart northup}] {*}[core::calls {chart courseup ?}] [turn::shown]
+} -result {Turned North Course {chart northup} {chart northup} {chart courseup 0} {chart courseup 1} {chart courseup 0} 0}
 
-test chart.compass-3 {with no position a press cannot turn the chart, and the name does not offer it} -body {
+test chart.compass-3 {with no position the chart cannot turn with the course, and the choice says why} -body {
     set out {}
     screen_on phone
     foreach fix {{state lost} {state live lon -76.4596 lat 38.9671} {state none}} {
         set ::core::fix $fix
         core::tell Boat
-        lappend out [drive::Name .compass]
+        .compass invoke
+        lappend out [.turn.course cget -state] [drive::Name .turn.course]
+        turn::close
+        drive::Settle
     }
     set out
-} -result {{North is up} {Turn with the boat} {North is up}}
+} -result {disabled {Course up, no position of the boat} normal {Course up} disabled {Course up, no position of the boat}}
 
 test chart.compass-2 {the needle points to the north of the chart} -body {
     screen_on phone view {-76 38 14 90}
@@ -630,8 +640,16 @@ test overlay.pin-1 {a click opens the card of a vessel, in the words of a sailor
     set ::core::symbol {}
     ztk::inject . press 1 900 500; ztk::inject . release 1 900 500
     wait 350
-    lappend out [pick::shown] [core::calls {pick at *}]
+    lappend out [pick::shown] [lsearch -all -inline -not [core::calls {pick at *}] *choose::Got*]
 } -result "{Thunder Bay} {Speed\t4.0 kn\nLast report\t3 s ago} 0 {}"
+
+test overlay.pin-6 {a ship with no nearest point shows why} -body {
+    lmap why {"moves away" "unknown, as it sends no course"} {
+        screen_on phone symbol [vessel ANNE rows [list {SOG "8.0 kn"} [list CPA $why]]]
+        pick::object a/b 100 100; drive::Settle
+        set out [string map [list \t =] [lindex [split [.report.rows get 1.0 end-1c] \n] 0]]; pick::close; set out
+    }
+} -result {{Pass=moves away} {Pass=unknown, as it sends no course}}
 
 test overlay.pin-5 {how near a vessel comes stands first, and the number of one with no name stands there one time} -body {
     screen_on phone symbol [vessel "MMSI 899000001" rows {{MMSI 899000001} {SOG "8.0 kn"} {CPA "12 m"} {TCPA "3.6 min"}}]
@@ -824,7 +842,7 @@ test pick.line-3 {with a report open, the distance from the cross to the boat is
     pick::close
     list [expr {[lindex $seen 0 0] ne ""}] [lindex $seen 0 1] [lindex $seen 1] [expr {[lindex $seen 2 0] ni [list "" [lindex $seen 0 0]]}] [lindex $seen 2 1]
 } -result {1 1 {{} 0} 1 1}
-test pick.line-1 {the report keeps the place and the words of the line, ends above the cross, and leaves the bar and the compass} -body {
+test pick.line-1 {the report opens in the place of the bar at the top with the words of the line, ends above the cross, and leaves the bar and the compass} -body {
     set out {}
     foreach size {320x640 390x844 800x480 1024x600 1280x800} {
         crossover [list $light $beacon $water]
@@ -834,7 +852,7 @@ test pick.line-1 {the report keeps the place and the words of the line, ends abo
         cardpress
         lassign [box .report] x y r b
         lassign [hud::Middle] cx cy
-        lappend out [expr {[list $x $y [.report.title cget -text]] eq $line}] [expr {$b <= $cy - 16 || $r <= $cx - 16}] \
+        lappend out [expr {$x == [winfo rootx .top] && $y == [winfo rooty .top] && [.report.title cget -text] eq [lindex $line 2]}] [expr {$b <= $cy - 16 || $r <= $cx - 16}] \
             [winfo ismapped .bar] [winfo ismapped .compass] [wrong]
         pick::close
     }
@@ -1036,9 +1054,9 @@ test page.close-1 {beside a page of a wide window the chart moves, and the page 
     page::open "Boat data"
     drive::Settle
     set out [winfo exists .page]
-    tap 200 20
+    tap 900 200
     lappend out [winfo exists .page] [llength [core::calls {chart go *}]]
-    tap 200 100
+    tap 900 300
     lappend out [llength [core::calls {chart go *}]]
 } -result {1 1 1 2}
 
@@ -1097,7 +1115,7 @@ test pick.hold-3 {the next touch, a move of the chart, and Escape close the card
     screen_on phone follow off objects [list $light]
     at_rest
     set out {}
-    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click Menu; menu::close}} {
+    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click Settings; page::close}} {
         rest_at 180 400
         lappend out [hold::shown]
         eval $how
@@ -1135,7 +1153,7 @@ test menu.open-3 {the entries for a place, and for a marker} -body {
     lappend out [drive::sees "Lighted Buoy 5"]
     menu_at 300 200
     lappend out [lrange [choices] 1 2]
-} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts} {More for the chart}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
+} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts} {More for the chart} {Full screen}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
 
 test menu.open-4 {a press beside the menu closes it, and does nothing else} -body {
     screen_on computer objects [list $::buoy]
@@ -1369,9 +1387,9 @@ test hud.night-1 {the panels and the chart go to night, and back} -body {
     screen_on computer
     set at [list [expr {[winfo width .bar] / 2}] 8]
     set day [drive::color Chart 640 780]
-    drive::choose Menu Night
+    screen::scheme night; drive::Settle
     set out [list $::core::scheme [scan [drive::color Chart 640 780] %2x]]
-    drive::choose Menu Day
+    screen::scheme day; drive::Settle
     lappend out $::core::scheme [expr {[drive::color Chart 640 780] eq $day}]
 } -match glob -result {night * day 1}
 
@@ -2117,11 +2135,11 @@ test start.view-1 {the first page shows the whole states, in the part of the win
         drive::Settle
         lassign [states_at] left top right bottom
         set card [winfo rooty .start]
-        lappend out [expr {$left >= 0 && $top >= 0 && $right <= $width && ($bottom <= $card || $right <= [winfo rootx .start])}]
+        lappend out [expr {$left >= 0 && $top >= 0 && $right <= $width && ($bottom <= $card || $left >= [winfo rootx .start] + [winfo width .start])}]
         # The first page after it leaves them in sight too, beside itself.
         page::open Terms
         drive::Settle
-        if {$width > 880} { lappend out [expr {$right <= [winfo rootx .page]}] }
+        if {$width > 880} { lappend out [expr {$left >= [winfo rootx .page] + [winfo width .page]}] }
         page::close
     }
     set out
@@ -2528,13 +2546,13 @@ test chart.fit-4 {a chart that is ready right after another one comes into view 
 test chart.open-view-2 {the night of the last time is there at the start} -body {
     screen_on phone scheme night
     set out $screen::night
-    drive::choose Menu Day
+    screen::scheme day; drive::Settle
     lappend out $screen::night
 } -result {1 0}
 
 test boat.connections-1 {one press connects Signal K on this computer} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Signal K on this device"
     set out [list [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]]
     lappend out [drive::sees "Not connected. Trying again…"]
@@ -2548,7 +2566,7 @@ test boat.connections-1 {one press connects Signal K on this computer} -body {
 
 test boat.connections-2 {a second connection, and the first one stays} -body {
     screen_on computer config {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 1}}}}
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Add connection"
     set out [list [drive::sees "New connection"]]
     drive::fill Address 192.168.4.1
@@ -2560,7 +2578,7 @@ test boat.connections-2 {a second connection, and the first one stays} -body {
 
 test boat.connections-3 {a wrong address or port says so, and changes nothing} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Add connection"
     drive::click Connect
     set out [list [drive::sees "Write the address first."]]
@@ -2572,7 +2590,7 @@ test boat.connections-3 {a wrong address or port says so, and changes nothing} -
 
 test boat.connections-4 {change a connection, and remove it with a second press} -body {
     screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 0} {id b name "" host gps port 1 enabled 1}}}}
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Mast: more"
     drive::fill Name Masthead
     drive::click Save
@@ -2587,7 +2605,7 @@ test boat.connections-4 {change a connection, and remove it with a second press}
 
 test boat.connections-5 {an answer that comes while a person writes changes no field} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Add connection"
     drive::fill Address 192.168
     set ::core::answer connected
@@ -2636,7 +2654,7 @@ test waters.map-1 {on the map of the waters no small map and no area covers anot
 
 test boat.discovery-1 {a server on the network is one press away, and then it is in the list} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     set out [list [drive::sees "On the network of the boat"]]
     lan::server _signalk-ws._tcp "Signal K of Aurora" aurora.local. 3000
     lappend out [drive::sees "On the network of the boat"] [drive::sees "aurora.local, port 3000"]
@@ -2647,7 +2665,7 @@ test boat.discovery-1 {a server on the network is one press away, and then it is
 
 test boat.discovery-2 {one server on two networks is one row, and it goes when both are gone} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lan::server _nmea-0183._tcp Gateway gw.local. 10110
     set gone {lost Gateway type _nmea-0183._tcp domain local.}
     lan::says browse _nmea-0183._tcp {found Gateway type _nmea-0183._tcp domain local.}
@@ -2660,7 +2678,7 @@ test boat.discovery-2 {one server on two networks is one row, and it goes when b
 
 test boat.discovery-3 {a server that is in the list already is not offered} -body {
     screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host GW.local port 10110 enabled 1}}}}
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lan::server _nmea-0183._tcp Gateway gw.local. 10110
     set out [list [drive::sees Gateway]]
     lan::server _nmea-0183._tcp Other gw.local. 2000
@@ -2670,7 +2688,7 @@ test boat.discovery-3 {a server that is in the list already is not offered} -bod
 test boat.discovery-4 {the search runs only while the page is open} -body {
     screen_on phone
     set out [dict size $::lan::now]
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lappend out [dict size $::lan::now]
     lan::says browse _nmea-0183._tcp {found Slow type _nmea-0183._tcp domain local.}
     lappend out [dict size $::lan::now]
@@ -2710,7 +2728,7 @@ test boat.discovery-5 {a system with no search shows the page as before, and an 
 
 test boat.discovery-6 {when one search fails and another one finds a server, the page does not say that it finds nothing} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
     set out [list [drive::sees "Add each instrument by its address."]]
     lan::server _signalk-ws._tcp Aurora aurora.local. 3000
@@ -2724,7 +2742,7 @@ test settings.plugin-rows-1 {the pages show what each plugin has for them, with 
     foreach {page name} {Ships "Course line" Alarms "Collision alarm" Display "Upwind angle"} {
         screen_on computer
         page::open Settings
-        drive::click $page
+        drive::click $page -in .page.side
         lappend out [expr {$name in [lmap w [drive::Widgets .page] { drive::Name $w }]}]
     }
     set out
@@ -2734,9 +2752,9 @@ test settings.plugin-reset-1 {a step, its limits, and back to the default} -body
     screen_on computer
     page::open Alarms
     set out [list [drive::sees "0.5 nm"]]
-    drive::click "Closest approach (CPA): more"
+    drive::click "Closer than: more"
     lappend out [drive::sees "0.6 nm"] [dict get $::core::config org.beetlebug.ais cpa_limit]
-    for {set i 0} {$i < 9} {incr i} { drive::click "Closest approach (CPA): less" }
+    for {set i 0} {$i < 9} {incr i} { drive::click "Closer than: less" }
     lappend out [dict get $::core::config org.beetlebug.ais cpa_limit]
     drive::click "Reset to defaults"
     lappend out [dict get $::core::config org.beetlebug.ais cpa_limit] [drive::sees "Reset to defaults"]
@@ -2943,9 +2961,12 @@ test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
 # The boat is at -76.4596 38.9671.
 set ::ships {
     {899000001 ANNE -76.45 38.99 4.1 92.6 250 3}
-    {899000002 "" -76.50 38.95 0 NaN NaN 0}
+    {899000002 "" -76.50 38.95 0 3000 -60 0}
     {899000003 "BAY PILOT" NaN NaN 10.3 1852 4500 0}
 }
+
+# The line of a ship breaks only after a comma.
+proc of_ship {line} { string map [list ", " ", " " " \u00a0] $line }
 
 test ais.target-list-1 {each vessel with what is known, and nothing for what is not} -body {
     screen_on phone
@@ -2954,10 +2975,50 @@ test ais.target-list-1 {each vessel with what is known, and nothing for what is 
     drive::Settle
     after 50 {set ::go 1}; vwait ::go
     drive::Settle
-    list [drive::sees "1.45 nm away, at 018°, 8.0 kn, passes at 93 m, in 4 min, MMSI 899000001"] \
-        [drive::sees "2.15 nm away, at 241°, 0.0 kn"] [drive::sees "20.0 kn, passes at 1.00 nm, in 1 h 15 min, MMSI 899000003"] \
+    list [drive::sees [of_ship "Passes at 93 m, in 4 min, 1.45 nm away, bearing 018°, 8.0 kn"]] \
+        [drive::sees [of_ship "Moves away, bearing 241°, 0.0 kn"]] [dict get [ztk::accessible [drive::find "Ship 899000002" -role button]] -description] [drive::sees [of_ship "Passes at 1.00 nm, in 1 h 15 min, 20.0 kn"]] \
         [dict get [ztk::accessible [drive::find ANNE -role button]] -description] [drive::sees "Ship 899000002"]
-} -result {1 1 1 Alarm 1}
+} -result {1 1 {2.15 nm} 1 Alarm 1}
+
+test ais.pass-1 {a ship under way with no course never moves away, and stands above those that do} -body {
+    set out {}
+    foreach sort {Passes Time} {
+        screen_on phone table [list \
+            {id 1 at {} cells {AWAY 899000001 900 45 4 "" "" away ""}} {id 2 at {} cells {SAME 899000002 900 45 4 "" "" steady ""}} \
+            {id 3 at {} cells {"Buoy" 993672001 900 45 "" "" "" "" ""}} {id 4 at {} cells {UNKNOWN 899000004 900 45 4 "" "" unknown ""}}]
+        table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
+        if {$sort eq "Time"} { drive::click Time; drive::Settle }
+        set rows [lsearch -all -inline -regexp [drive::names] {^(AWAY|SAME|Buoy|UNKNOWN)$}]
+        lappend out $rows [drive::sees [of_ship "Pass not known, bearing 045°, 7.8 kn"]] [drive::sees [of_ship "Moves away, bearing 045°, 7.8 kn"]] [drive::sees [of_ship "Keeps its distance, bearing 045°, 7.8 kn"]] [drive::sees [of_ship "Bearing 045°"]]
+        drive::click Distance; drive::Settle
+        lappend out [drive::sees [of_ship "Bearing 045°, 7.8 kn, pass not known"]]
+        page::close
+    }
+    join [lsort -unique $out] /
+} -result {1/UNKNOWN AWAY SAME Buoy}
+
+test ais.pass-2 {two ships with one name have their numbers} -body {
+    screen_on phone table {{id 1 at {} cells {ANNE 899000001 900 45 4 "" "" away ""}} {id 2 at {} cells {ANNE 899000002 900 45 4 "" "" away ""}} {id 3 at {} cells {BAY 899000003 900 45 4 "" "" away ""}}}
+    table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
+    list [drive::sees [of_ship "Moves away, bearing 045°, 7.8 kn, MMSI 899000001"]] [drive::sees [of_ship "Moves away, bearing 045°, 7.8 kn, MMSI 899000002"]] [drive::sees [of_ship "Moves away, bearing 045°, 7.8 kn"]]
+} -result {1 1 1}
+
+test ais.line-1 {the name of each ship stands close above its line, and a thin line ends the row} -body {
+    screen_on phone table {
+        {id 1 at {-76.45 38.99} cells {"BALTIMORE EXPRESS" 899000001 1703.8 45.2 4.1 92.6 250 ahead alarm}}
+        {id 2 at {-76.45 38.99} cells {SHORT 899000002 900 45 "" "" "" away ""}}
+    }
+    table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
+    set out {}
+    foreach name {"BALTIMORE EXPRESS" SHORT} {
+        set c [drive::find $name -role button]
+        set w [winfo parent $c]
+        lappend out [expr {[winfo rooty $w.sub] - [winfo rooty $w.name] - [winfo height $w.name]}]
+    }
+    # The thin line below the first row is as wide as the row without its edges.
+    set w [winfo parent [drive::find "BALTIMORE EXPRESS" -role button]]
+    list {*}$out [expr {[winfo width $w] - [winfo width $w.rule]}]
+} -result {0 0 40}
 
 test ais.target-list-2 {a second press on a choice turns the order, and one with an alarm stays first} -body {
     screen_on computer
@@ -2976,6 +3037,22 @@ test ais.target-list-2 {a second press on a choice turns the order, and one with
     lappend out $::table::next
 } -setup { proc names_of {} { lmap row $::table::rows { string range [dict get $row name][dict get $row id] 0 2 } } } -cleanup { rename names_of "" } \
     -result {{ANN BAY ZOE 899} {ANN ZOE BAY 899} {ANN ZOE 899 BAY} 1 {ANN BAY ZOE 899} {}}
+
+test ais.target-list-6 {the choices keep their places when another one is chosen} -body {
+    set out {}
+    foreach device {phone computer} {
+        screen_on $device
+        sea $::ships
+        table::open; drive::Settle; after 50 {set ::go 1}; vwait ::go; drive::Settle
+        foreach by {Distance Time Name} {
+            set was [lmap b [lsearch -all -inline [drive::Widgets .page] *.c.b?] { list [winfo rootx $b] [winfo rooty $b] }]
+            drive::click $by; drive::Settle
+            lappend out [expr {$was eq [lmap b [lsearch -all -inline [drive::Widgets .page] *.c.b?] { list [winfo rootx $b] [winfo rooty $b] }]}] [llength $was]
+        }
+        page::close
+    }
+    lsort -unique $out
+} -result {1 4}
 
 test ais.target-list-3 {a press on a vessel shows it on the chart, and one with no place stays} -body {
     screen_on phone
@@ -3013,7 +3090,7 @@ test ais.locate-4 {the card stands beside the list, and without room for both th
         drive::Settle
         set right [expr {[winfo rootx .report] + [winfo width .report]}]
         lappend out [winfo exists .page] [expr {$right <= $width}]
-        if {[winfo exists .page]} { lappend out [expr {[winfo rootx .report] + [winfo width .report] < [winfo rootx .page]}] }
+        if {[winfo exists .page]} { lappend out [expr {[winfo rootx .report] > [winfo rootx .page] + [winfo width .page]}] }
     }
     set out
 } -result {1 1 1 1 1 1 0 1}
@@ -3084,13 +3161,13 @@ test ais.target-list-4 {with no plugin that looks, the page has the ships, and s
     set out
 } -cleanup { set ::table::patience 1500 } -result {1 0 1 1}
 
-test ais.target-list-6 {what the plugin leaves out is not in the list, and a person in the water comes first} -body {
+test ais.target-list-7 {what the plugin leaves out is not in the list, and a person in the water comes first} -body {
     screen_on phone
     sea $::ships
     set ::guest::judged {a {899000001 92.6 250 3 899000003 NaN NaN 1} b {899000003 10 -5 2}}
     lset ::core::ships 0 [concat [lindex $::core::ships 0] {972000001 NaN NaN NaN NaN NaN 5 -1 0 0 0 1 0}]
     dict set ::guest::judged b {899000003 10 -5 2 972000001 NaN NaN 3}
-    lmap row [table::Read] { list [dict get $row name] [dict get $row cpa] [dict get $row flag] }
+    lmap row [table::Sorted [table::Read]] { list [dict get $row name] [dict get $row cpa] [dict get $row flag] }
 } -result {{ANNE 92.6 Alarm} {{Person in the water} {} Alarm} {{BAY PILOT} {} Warning}}
 
 test plugin.list-2 {an app with no plugins says so} -body {
@@ -3189,9 +3266,9 @@ test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and
     screen_on phone
     wm geometry . 360x640
     drive::Settle
-    set where {{} { lmap w {.compass} { list [winfo ismapped $w] [winfo rootx $w] [winfo rooty $w] } }}
+    set where {{} { lmap w {.find .compass} { list [winfo ismapped $w] [winfo rootx $w] [winfo rooty $w] } }}
     set before [apply $where]
-    set out [lmap w $before { lindex $w 0 }]
+    set out [list [lindex $before 0 0]]
     foreach {part open} {
         .note {screen::note "Building the chart of the Chesapeake Bay..."}
         .note {screen::note "This chart did not open." 1}
@@ -3199,7 +3276,7 @@ test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and
     } {
         eval $open
         drive::Settle
-        lappend out [winfo ismapped $part] [expr {[apply $where] eq $before}] [expr {[winfo rooty $part] >= [winfo rooty .compass] + [winfo height .compass]}]
+        lappend out [winfo ismapped $part] [expr {[apply $where] eq $before}] [expr {[winfo rooty $part] >= [winfo rooty .find] + [winfo height .find]}]
     }
     set out
 } -result {1 1 1 1 1 1 1 1 1 1}
@@ -3219,7 +3296,8 @@ test hud.narrow-5 {an alarm in a low window lies on no number, and the buttons c
 
 test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
     set out {}
-    foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209] {
+    set flat {top 0 left 0 bottom 0 right 0 keyboard 0}
+    foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209 568x320 $flat 167] {
         screen_on phone
         page::open "Boat data"
         update
@@ -3228,10 +3306,14 @@ test hud.narrow-2 {the field with the focus stays above the keyboard} -body {
         set port [lsearch -inline -glob [lmap w [drive::Widgets .page] { expr {[winfo class $w] eq "Entry" && [drive::Name $w] eq "Port" ? $w : ""} }] .*]
         focus -force $port
         update
-        lappend out [expr {[winfo rooty $port] + [winfo height $port] <= [lindex [split $size x] 1] - $keyboard && [winfo rooty $port] >= 0}]
+        set top [winfo rooty .page.view]
+        set bottom [expr {$top + [winfo height .page.view]}]
+        set limit [expr {[winfo height .] - $keyboard}]
+        lappend out [expr {[winfo viewable $port] && [winfo rooty $port] >= $top &&
+            [winfo rooty $port] + [winfo height $port] <= min($bottom, $limit)}]
     }
     set out
-} -result {1 1}
+} -result {1 1 1}
 
 # ---- The panel with pages, and the page of the charts
 
@@ -3248,7 +3330,7 @@ proc text_of {{w .page}} {
 
 test library.list-1 {the page names each set, its size, and what is wrong with it} -body {
     screen_on computer sets $two
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set out {}
     foreach l {Annapolis "1 chart, 2 MB" "The Bay" "42 charts, 1 picture, 96 MB. 3 files not ready. 2 charts are damaged and were left out"} { lappend out [expr {$l in [text_of]}] }
     set out
@@ -3257,7 +3339,7 @@ test library.list-1 {the page names each set, its size, and what is wrong with i
 test library.switch-1 {the switch of a set changes the chart, and the place stays} -body {
     set chart::loose {}
     screen_on phone sets $two charts /d/a.pmtiles
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     drive::click "The Bay" -role "check box"
     set ::core::sets [lreplace $::two 1 1 [dict replace [lindex $::two 1] on 1]]
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
@@ -3273,7 +3355,7 @@ test library.remove-1 {a set has a page of its own, and Remove asks first} -setu
     set out {}
     foreach ::answer {cancel ok} {
         screen_on phone sets $two
-        drive::choose Menu Charts
+        page::open Charts; drive::Settle
         drive::click "The Bay: more"
         lappend out [.page.top.title cget -text]
         drive::click "Remove"
@@ -3284,7 +3366,7 @@ test library.remove-1 {a set has a page of its own, and Remove asks first} -setu
 
 test library.stop-2 {the page shows the work, and Stop ends it} -body {
     screen_on phone sets $two
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set ::core::progress {state working path "/d/The Bay.zip" done 1 total 4 chart x reason {} left 170}
     core::tell Library
     set out [list [expr {"Getting ready: The Bay.zip, 1 of 4, about 3 minutes left" in [text_of]}] [expr {[strip] ne ""}]]
@@ -3298,7 +3380,7 @@ test library.stop-2 {the page shows the work, and Stop ends it} -body {
 test settings.about-1 {the version and the chart engine are words alone: a ring is the sign of a thing that is off} -body {
     screen_on computer
     set ::start::version 1.0.0
-    drive::choose Menu Settings
+    page::open Settings; drive::Settle
     drive::click About
     set out {}
     foreach w [dict values $::page::rows] {
@@ -3309,12 +3391,12 @@ test settings.about-1 {the version and the chart engine are words alone: a ring 
 
 test settings.open-1 {on a computer the settings have their list beside the page, on a phone one after the other} -body {
     screen_on computer
-    drive::choose Menu Settings
+    page::open Settings; drive::Settle
     set out [list [winfo ismapped .page.side] [winfo ismapped .page.top.back]]
     drive::click About
     lappend out [.page.top.title cget -text] [expr {"Lookout Marine" in [text_of]}]
     screen_on phone
-    drive::choose Menu Settings
+    page::open Settings; drive::Settle
     # The page ends above the bar, and a person scrolls to the row.
     flex scroll .page.view 0 1000
     drive::Settle
@@ -3324,7 +3406,7 @@ test settings.open-1 {on a computer the settings have their list beside the page
     lappend out [.page.top.title cget -text]
     drive::click Close
     lappend out [winfo exists .page]
-} -result {1 1 Settings 1 0 About Settings 0}
+} -result {1 0 About 1 0 About Settings 0}
 
 # Opens a page of the settings and gives what the core has for NAME after SCRIPT.
 proc setting {name script} { uplevel 1 $script; drive::Settle; lookout::mariner get $name }
@@ -3680,7 +3762,7 @@ test settings.language-1 {no row with no language, a switch with one, and a list
     core::tell Chart
     drive::click "Language of the names" -role button
     lappend out [setting language { drive::click Chinese -role "check box" }] [setting language { drive::click Korean -role "check box" }] [setting language { drive::click English -role "check box" }]
-} -result {4 jpn {} zho kor {}}
+} -result {3 jpn {} zho kor {}}
 
 test settings.quality-1 {the five switches of the warnings} -body {
     screen_on computer
@@ -3721,7 +3803,7 @@ test settings.live-1 {each page has controls with names and sizes for a finger, 
 
 test settings.open-2 {a refresh keeps the rows, the focus, and the scroll} -body {
     screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 1000 bands {} }]
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set last [drive::Widgets .page.view.rows]
     flex scroll .page.view 0 200
     focus -force [drive::find "Set 6" -role "check box"]
@@ -3753,7 +3835,7 @@ test settings.open-3 {each kind of row gives its value to its command} -body {
 
 test library.list-2 {a bar shows how many charts are for each scale} -body {
     screen_on phone sets $two
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set bars [lsearch -all -inline [drive::Widgets .page] *.parts]
     set second [lindex $bars 1]
     set out [list [llength $bars] [expr {[dict get [ztk::accessible $second] -name] eq "General 2, Coastal 10, Harbor 30"}]]
@@ -3765,7 +3847,7 @@ test library.list-2 {a bar shows how many charts are for each scale} -body {
 test library.list-3 {charts of one scale have no bar, as it looks like work that goes on} -body {
     set one [list [list path /d/Bay name "The Bay" on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 2400000 bands {General 0 Coastal 0 Harbor 1}]]
     screen_on phone sets $one
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     lmap w [lsearch -all -inline [drive::Widgets .page] *.parts] { winfo ismapped $w }
 } -result 0
 
@@ -4063,7 +4145,7 @@ test library.lacks-1 {a chart that lacks an update is named on the page, on the 
     screen_on phone sets [list $row] charts /d/Bay/a.pmtiles
     ready::Read
     set out [list [lindex [hud::Status] 0] [charts::About $row]]
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     drive::click "Bay: more"
     lappend out [expr {[string match "*US3CU1EF lacks an update. Its file is damaged or missing,*" [join [text_of]]]}]
     foreach {key value} {incomplete {} on 0} {
@@ -4074,7 +4156,7 @@ test library.lacks-1 {a chart that lacks an update is named on the page, on the 
     set out
 } -result {{Old charts may be missing a danger} {3 charts, 2 MB. 1 chart is missing an update} 1 {} {}}
 
-test library.count-1 {beside a page of a wide window a person sees the count, and on a phone after the page} -body {
+test library.count-1 {a person sees the count beside a page of a wide window, and below one on a phone} -body {
     set out {}
     foreach {form size} {computer 1280x800 computer 1024x600 phone 390x844} {
         screen_on $form
@@ -4090,7 +4172,7 @@ test library.count-1 {beside a page of a wide window a person sees the count, an
         drive::Settle
     }
     set out
-} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 0 {} 1}
+} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} 1}
 
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}
@@ -4174,7 +4256,7 @@ test library.drop-1 {a drop on the window goes the way of the dialog} -body {
 
 test library.list-6 {two sets of one office have the name of their file too} -body {
     screen_on phone sets [list [dict replace [lindex $two 0] name NOAA] [dict replace [lindex $two 1] name NOAA]]
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set out [lmap n {NOAA "NOAA, Annapolis" "NOAA, The Bay.zip"} { expr {$n in [text_of]} }]
     drive::click "NOAA, The Bay.zip: more"
     lappend out [.page.top.title cget -text]
@@ -4274,34 +4356,33 @@ test window.loader-2 {the line in the bar says the work on the first charts, als
 # The width, the height, and the corner of the line, less those at the start
 proc grown {} { lmap a [box .what] b $::start { expr {$a - $b} } }
 
-test hud.what-2 {the line grows with its words at once, gets smaller later, and its left and upper edges never move} -body {
+test hud.what-2 {the line gets higher with its words at once, and lower later. Its left and right edges never move, and one line of words stands in the middle of the bar from the start} -body {
     crossover [list $water]
     set ::start [box .what]
     set out {}
-    foreach {name about} {"Harbor Entrance Light 5" "" "Depth 1.8 to 3.6 m" "" "Annapolis Harbor Channel Lighted Buoy 14" "" "Depth 1.8 to 3.6 m" ""} {
+    set look { list [lindex [grown] 0] [lindex [grown] 2] [winfo height .what] [expr {abs([winfo rooty .what.name] + [winfo height .what.name] / 2 - [winfo rooty .top] - $::hud::size / 2) <= 1}] }
+    foreach {name about} {"Harbor Entrance Light 5" "" "Annapolis Harbor Channel Lighted Buoy 14" "" "Depth 1.8 to 3.6 m" ""} {
         hud::named $name $about 1
         drive::Settle
-        lassign [grown] x y r b
-        lappend out [list $x $y [expr {$r > 0}] $b]
+        lappend out [eval $look]
     }
-    wait 700
-    lappend out [expr {[lindex [grown] 2] > 0}]
-    wait 500
-    lappend out [grown]
-} -result {{0 0 1 0} {0 0 1 0} {0 0 1 16} {0 0 1 16} 1 {0 0 0 0}}
+    wait 1200
+    lappend out [eval $look]
+} -result {{0 0 40 1} {0 0 56 1} {0 0 56 1} {0 0 40 1}}
 
-test hud.what-3 {the edge moves in steps, and the words stay in their place} -setup { moving phone follow off objects [list $water]; at_rest } -body {
+test hud.what-3 {the bar opens in steps, and the words stay in their place in it} -setup { moving phone follow off objects [list $water]; at_rest } -body {
     rename motion::Now motion::Now0
     set ::now 0
     proc motion::Now {} { incr ::now 5 }
+    set ::sizes {}
+    set ::words {}
+    trace add variable ::motion::sizes write { apply {args { lappend ::sizes [lindex [motion::size .top] 0]; lappend ::words [winfo x .what.name] }} }
     event generate .chart <<ChartMoved>> -data touch
     drive::Settle
     walk 400
-    set ::sizes {}
-    trace add variable ::motion::sizes write { apply {args { lappend ::sizes [lindex [motion::size .what] 0]; lappend ::words [winfo x .what.name] }} }
     hud::named "Harbor Entrance Light 5" "Fl G 4s" 1
     grown_out
-    list [expr {[llength $::sizes] > 5}] [expr {$::sizes eq [lsort -integer $::sizes]}] [lsort -unique $::words]
+    list [expr {[llength $::sizes] > 5}] [expr {$::sizes eq [lsort -integer $::sizes]}] [llength [lsort -unique $::words]]
 } -cleanup {
     set ::less 1
     trace remove variable ::motion::sizes write [lindex [trace info variable ::motion::sizes] 0 1]
@@ -4332,6 +4413,6 @@ test window.open-error-2 {a file that is not a chart gives a reason, and the app
     core::tell Chart
     set out [drive::sees "letter.pmtiles did not open: it is not a chart."]
     drive::click "Close the message"
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     lappend out [page::at]
 } -result {1 Charts}

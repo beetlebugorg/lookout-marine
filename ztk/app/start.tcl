@@ -60,7 +60,7 @@ proc start::show {{back 0}} {
 }
 
 # The words stand above the buttons. In a low window, such as a phone on its side,
-# they stand beside them. The card leaves room for the map: at its left in a wide
+# they stand beside them. The card leaves room for the map: at its right in a wide
 # window, and above it on a phone.
 proc start::Place {x0 y0 x1 y1} {
     set w .start
@@ -88,12 +88,12 @@ proc start::Place {x0 y0 x1 y1} {
     # The bar stays free, and the map ends above it.
     set foot [expr {$y1 - [screen::High] - $::screen::gap}]
     if {!$side && $most - $width >= 400} {
-        # The next pages open at the right, 480 points wide. The card stands there too,
+        # The next pages open at the left, 480 points wide. The card stands there too,
         # so the map stays in sight and does not move at any step.
         set strip [expr {$most >= 880 ? 480 : $width}]
         set top [expr {$y0 + $::hud::size + $::screen::gap}]
-        place $w -x [expr {$x1 - $strip / 2}] -y [expr {max($top + $high / 2, ($y0 + $foot) / 2)}] -anchor center -width $width
-        Frame $x0 $y0 [expr {$x1 - $strip}] $foot
+        place $w -x [expr {$x0 + $strip / 2}] -y [expr {max($top + $high / 2, ($y0 + $foot) / 2)}] -anchor center -width $width
+        Frame [expr {$x0 + $strip}] $y0 $x1 $foot
     } elseif {!$side && $foot - $y0 - $high >= 160} {
         place $w -x [expr {($x0 + $x1) / 2}] -y $foot -anchor s -width $width
         Frame $x0 $y0 $x1 [expr {$foot - $high}]

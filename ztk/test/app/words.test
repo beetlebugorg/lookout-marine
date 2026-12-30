@@ -48,6 +48,8 @@ proc cut {} {
         }
         set x [winfo rootx $w]
         for {set p [winfo parent $w]} {$p ne ""} {set p [winfo parent $p]} {
+            # A finger pulls this row to its other parts.
+            if {[winfo class $p] eq "Frame" && "across" in [ztk::class $p]} break
             if {$x < [winfo rootx $p] - 1 || $x + [winfo width $w] > [winfo rootx $p] + [winfo width $p] + 1} { lappend out "$w \"$text\" goes past the side of $p"; break }
         }
     }
@@ -69,7 +71,7 @@ proc under {} {
     drive::Settle
     set out {}
     foreach w [shown] {
-        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w]} continue
+        if {[winfo class $w] ni {Label Button Checkbutton} || [string match .page.* $w] || [string match .report.* $w] || [string match .goto.view.* $w]} continue
         if {[winfo rooty $w] + [winfo height $w] > [winfo rooty .] + [winfo height .] + 1 || [winfo rooty $w] < [winfo rooty .] - 1} { lappend out "$w leaves the window" }
     }
     if {[winfo exists .page.view.rows]} { foreach row [winfo children .page.view.rows] {
@@ -81,35 +83,35 @@ proc under {} {
     } }
     return $out
 }
-test app.words-12 {the title of a page out of the menu is whole beside its sign, at each size of text} -body {
-    set out {}
-    foreach scale {1.0 1.15 1.5 2.0 2.35 3.12} { foreach size {320x568 390x844} { foreach id {ships charts boat settings} {
-        screen_on phone
-        textsize $scale
-        wm geometry . $size
-        drive::Settle
-        menu::Card
-        drive::Settle
-        .menucard.$id invoke
-        drive::Settle
-        if {[winfo manager .page.top.sign] eq ""} { lappend out "$id has no sign" }
-        foreach f [lsearch -all -inline [cut] .page.*] { lappend out "$scale $size $id: $f" }
-        page::close
-        drive::Settle
-    } } }
-    join $out \n
-} -cleanup { textsize 1.0 } -result {}
-
 test app.words-9 {with the largest text no part lies on another one, and none is below the window} -setup { textsize 3.12 } -body { unseen [walk $::states under {390x844 1280x800}] } -cleanup { textsize 1.0 } -result {}
-test app.words-10 {a page has the room of the bar on a phone, and on a larger window only with the largest text there} -body {
-    lmap {scale size} {1.0 390x844 3.12 390x844 1.0 820x1180} {
+test app.words-10 {a page stands above the bar, and has its room only where it would be too low} -body {
+    lmap {scale size} {1.0 390x844 3.12 390x844 1.0 820x1180 3.12 568x320} {
         textsize $scale
         screen_on phone
         wm geometry . $size
         at Settings
         expr {[winfo rooty .page] + [winfo height .page] > [winfo rooty .bar] + 40}
     }
-} -cleanup { textsize 1.0 } -result {1 1 0}
+} -cleanup { textsize 1.0 } -result {0 0 0 1}
+
+test app.words-12 {a number that changes while its page is open stays whole, also with feet} -body {
+    textsize 3.12
+    screen_on phone
+    wm geometry . 320x568
+    at Depths
+    set out {}
+    foreach name {Feet "Safety line: more" Meters "Deep water: more" Feet} {
+        # A person scrolls to it.
+        for {set y 0} {$y < 4000} {incr y 100} {
+            flex scroll .page.view 0 $y
+            drive::Settle
+            if {![set far [catch { drive::click $name -in .page } why]]} break
+        }
+        if {$far} { lappend out $why }
+        foreach y {0 400 800} { flex scroll .page.view 0 $y; lappend out {*}[cut] }
+    }
+    lappend out [lmap w [dict values $::page::rows] { if {![winfo exists $w.c.now]} continue; $w.c.now cget -text }]
+} -cleanup { textsize 1.0 } -result {{{17 ft} {6.6 ft} {36.1 ft} {16.4 ft}}}
 
 # A person can change the size in the system while the app is open. After the largest
 # text and back, each part is where it was.

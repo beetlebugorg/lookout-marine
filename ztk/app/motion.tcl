@@ -76,9 +76,8 @@ namespace eval motion {
     # Milliseconds: a part comes and goes softly, it slides in and out, a small
     # part fades, and the chart goes to another place
     variable soft 220
-    # A page inside of a card comes from the side: milliseconds, and how far
-    variable turn 260
-    variable far 480
+    # Another page in a card that is open fades in: milliseconds
+    variable turn 110
     variable softout 150
     variable in 380
     variable out 240
@@ -144,7 +143,6 @@ proc motion::begin {} {
     variable in
     variable out
     variable turn
-    variable far
     variable fade
     variable step
     variable steps
@@ -169,9 +167,9 @@ proc motion::begin {} {
         .m-gone { opacity: 0; }
         .m-cover { transition: opacity ${veil}ms linear; }
         Frame.m-bare { border-color: transparent; box-shadow: none; }
-        .m-turn { transition: translate ${turn}ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-        .m-right { translate: ${far}px 0px; }
-        .m-left { translate: -${far}px 0px; }
+        .m-turn, .m-turn * { transition: opacity ${turn}ms linear, color ${turn}ms linear; }
+        .m-new, .m-new * { opacity: 0; }
+        .m-new Text { opacity: 1; background: transparent; color: transparent; }
         Frame.m-flat, Button.m-flat { box-shadow: none; }"
     for {set i 1} {$i <= $steps} {incr i} { append css "\n        .m-low$i { translate: 0px [expr {$i * $step}]px; }" }
     ztk::style add $css
@@ -294,6 +292,8 @@ proc motion::Puts {} {
         if {[dict get $p from] ne ""} { Start $w; incr more [Put $w]; continue }
         if {[dict get $p since]} { incr more [Put $w] }
     }
+    # The bar at the top goes with the search, which is its end.
+    if {[dict exists $puts .find] && [winfo manager .top] ne ""} hud::Topped
     if {$more} { set putting [soon motion::Puts] }
 }
 # W rides on a part that moves, such as the bar: OFF points under its place. 0 for a
@@ -327,16 +327,15 @@ proc motion::unput {w} { variable puts; dict unset puts $w; place forget $w }
 # 1 when the system asks for no motion
 proc motion::less {} { ztk::animate reduce }
 
-# The rows W of a card are new: they come in from the right for a page that is
-# deeper (WAY 1), and from the left for the way back (WAY -1), as on a phone.
-proc motion::turn {w way} {
+# The rows W of a card that is open are new, as with another page of the settings. The
+# card stays where it is, and so do they: they only fade in, and fast.
+proc motion::turn {w} {
     variable turn
     if {[less] || ![winfo exists $w]} return
-    set away [expr {$way > 0 ? "m-right" : "m-left"}]
-    ztk::class $w add $away
+    ztk::class $w add m-new
     update idletasks
     ztk::class $w add m-turn
-    ztk::class $w remove $away
+    ztk::class $w remove m-new
     after [expr {$turn + 60}] [list motion::Turned $w [winfo id $w]]
 }
 proc motion::Turned {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { ztk::class $w remove m-turn } }
@@ -478,13 +477,8 @@ proc motion::Bounds {w at} {
     list $x $y [expr {$x + $wide}] [expr {$y + $high}]
 }
 
-# Milliseconds for the way of W. A card is small, so it needs less.
-proc motion::Time {w to} {
-    variable rise
-    variable shrink
-    set ms [expr {$to > 0 ? $rise : $shrink}]
-    expr {$w eq ".menucard" ? $ms * 2 / 3 : $ms}
-}
+# Milliseconds for the way of W
+proc motion::Time {w to} { variable rise; variable shrink; expr {$to > 0 ? $rise : $shrink} }
 
 proc motion::in {w form {from ""}} {
     variable froms
@@ -575,21 +569,6 @@ proc motion::Free {w} {
     bindtags $w {LookoutChart all}
 }
 
-# One card changes into another: what is in W fades, and then W is gone. The card that
-# comes has the place of W, and lies below it.
-proc motion::melt {w} {
-    variable going
-    variable veil
-    if {![here $w]} return
-    dict set going $w ""
-    if {[less]} { end $w; return }
-    if {[string match $w.* [focus]]} { focus . }
-    Free $w
-    ztk::class $w add m-bare
-    Cover $w 1
-    after [expr {$veil + 20}] [list motion::Over $w [winfo id $w]]
-}
-
 # The cover over what is in W. With SOFT it fades in. One cover fades, and not each of
 # the many parts in W, so it is light for a slow computer, and nothing shows through.
 proc motion::Cover {w {soft 0}} {
@@ -614,20 +593,6 @@ proc motion::Uncover {w} {
 }
 proc motion::Uncovered {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { destroy $w } }
 
-# The label W goes from the middle X0 Y0 to the point that the command TO gives, with
-# the part of the way, 0 to 1, and with 1 when W has to go along with that point still.
-# TO gives nothing when there is no way any more. DONE runs at the end.
-proc motion::fly {w x0 y0 to {done ""} {id ""}} {
-    # A second press can make W anew while this way still runs: that one is not ours.
-    if {![winfo exists $w]} return
-    if {$id eq ""} { set id [winfo id $w] } elseif {[winfo id $w] ne $id} return
-    lassign [{*}$to] x y p on
-    if {$y eq ""} { destroy $w; uplevel #0 $done; return }
-    place $w -anchor center -x [expr {round($x0 + ($x - $x0) * $p)}] -y [expr {round($y0 + ($y - $y0) * $p)}]
-    raise $w
-    if {$p >= 1 && $on ne 1} { uplevel #0 $done; return }
-    soon [list motion::fly $w $x0 $y0 $to $done $id]
-}
 # The part of the way that W has behind it, 1 at its place
 proc motion::part {w} { variable cards; expr {[dict exists $cards $w] ? [dict getdef [dict get $cards $w] part [dict get $cards $w from]] : 1.0} }
 
@@ -708,6 +673,15 @@ proc motion::Rise {w new} {
 proc motion::at {w} {
     variable cards
     expr {[dict exists $cards $w] ? [dict get $cards $w place] : [place info $w]}
+}
+
+# 1 while W grows out of a part, to a place with this X and WIDTH
+proc motion::goes {w x width} {
+    variable cards
+    variable came
+    if {![dict exists $cards $w] || [dict getdef $came $w ""] ne "from"} { return 0 }
+    set at [dict get $cards $w place]
+    expr {[dict get $at -x] == $x && [dict get $at -width] eq $width}
 }
 
 proc motion::Bottom {at} { expr {[dict get $at -y] + ([dict get $at -anchor] eq "sw" ? 0 : [dict get $at -height])} }
@@ -870,8 +844,9 @@ proc motion::Freeze {w} {
     if {$row eq ""} return
     foreach i $row { grid rowconfigure $w $i -weight 0 -minsize [expr {max(1, ($free - 2) / [llength $row])}] }
     # A part that scrolls can hold more than fits. It asks for no height on the way, or
-    # the row is higher than at the end, and the last picture jumps.
-    foreach i $row { foreach c [Scrolls $w $i] { flex propagate $c 0; $c configure -height 1 } }
+    # the row is higher than at the end, and the last picture jumps. It keeps the width
+    # that it asks for: else a list beside the rows is gone on the way.
+    foreach i $row { foreach c [Scrolls $w $i] { set across [winfo reqwidth $c]; flex propagate $c 0; $c configure -height 1 -width $across } }
 }
 
 # The parts in the row ROW of W that have rows of their own and scroll
@@ -883,7 +858,7 @@ proc motion::Thaw {w} {
     set row [dict get $cards $w row]
     foreach i $row {
         grid rowconfigure $w $i -weight 1 -minsize 0
-        foreach c [Scrolls $w $i] { flex propagate $c 1; $c configure -height 0 }
+        foreach c [Scrolls $w $i] { flex propagate $c 1; $c configure -height 0 -width 0 }
     }
     variable came
     if {[dict getdef $came $w ""] eq "line"} { grid columnconfigure $w 0 -weight 1 -minsize 0 }

@@ -293,6 +293,11 @@ export fn lookout_zoom_about_logical(h: ?*lookout, dzoom: f64, x_pt: f32, y_pt: 
     defer l.apiUnlock();
     l.zoomAboutLogical(dzoom, x_pt, y_pt);
 }
+export fn lookout_zoom_on_symbol(h: ?*lookout, dzoom: f64, x_pt: f32, y_pt: f32, eases: c_int) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.zoomOnSymbol(dzoom, x_pt, y_pt, eases != 0);
+}
 export fn lookout_screen_to_geo(h: ?*lookout, x_pt: f32, y_pt: f32, lon: *f64, lat: *f64) void {
     const l = locked(h);
     defer l.apiUnlock();

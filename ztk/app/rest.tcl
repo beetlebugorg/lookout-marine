@@ -123,7 +123,7 @@ proc rest::Step {} {
 
 # A person has to answer first: the first start, a guide, an alarm, or a menu.
 proc rest::Asks {} {
-    expr {[winfo exists .alert] || [winfo exists .start] || [winfo exists .splash] || [menu::shown] || $::page::guide ne "" || [grab current] ne ""}
+    expr {[winfo exists .alert] || [winfo exists .start] || [winfo exists .splash] || $::page::guide ne "" || [grab current] ne ""}
 }
 
 proc rest::Quiet {} {
@@ -247,11 +247,12 @@ proc rest::Place {} {
     if {[winfo exists .alert]} { Call; return }
     set n .bar.numbers
     foreach w {.what .picture} { if {[screen::Placed $w]} { place forget $w } }
+    hud::away
     grid forget $n.zoom
     if {[winfo manager .bar.turn] ne ""} { [winfo manager .bar.turn] forget .bar.turn }
-    if {[winfo manager .follow] in {grid pack}} { [winfo manager .follow] forget .follow }
-    foreach side {left right} { pack forget .bar.strip.$side }
-    if {[winfo exists $n.ruleend]} { grid forget $n.ruleend }
+    foreach w {.follow .compass} { if {[winfo manager $w] in {grid pack}} { [winfo manager $w] forget $w } }
+    foreach side {left mid right} { pack forget .bar.strip.$side }
+    foreach r {begin end boat} { if {[winfo exists $n.rule$r]} { grid forget $n.rule$r } }
     lassign [screen::Room [winfo width .chart] [winfo height .chart]] x0 y0 x1 y1
     # The bar keeps its form and all of its numbers, and it is only as wide as they
     # need, so it has room to go to and fro. On a phone it goes up and down.
