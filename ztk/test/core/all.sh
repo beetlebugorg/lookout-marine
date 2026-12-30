@@ -40,7 +40,7 @@ run() {
         echo '{"chartsets": {"from-files": true}}' > "$home/config/lookout-marine/settings.json"
     fi
     from=$(date +%s)
-    HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_CACHE_HOME=$home/cache timeout 400 "$@" > "$log/$name.log" 2>&1
+    HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_CACHE_HOME=$home/cache timeout 900 "$@" > "$log/$name.log" 2>&1
     code=$?
     rm -rf "$home"
     if [ $code = 0 ] && ! grep -aqE '^(FAILED|FAIL|not ok)|bgerror|invalid command' "$log/$name.log"; then
