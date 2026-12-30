@@ -4405,6 +4405,28 @@ test page.mouse-2 {the first finger on a page of a mouse gives its press to the 
     lappend out [$port get] [expr {[focus] eq $port}]
 } -cleanup { app::Mouse 0; set ::app::finger 0; ztk::keyboard configure -mode off; page::close } -result {1 1 1 1 9071 1}
 
+test page.mouse-3 {the first finger on "Symbols along boundaries", down and up at one place, changes that setting and no other one} -body {
+    screen_on computer
+    wm geometry . 1280x800
+    app::Mouse 1
+    set ::app::finger 0
+    page::open Settings
+    page::Choose Display
+    drive::Settle
+    set w [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Checkbutton" || [drive::Name $w] ne "Symbols along boundaries"} continue; set w }] 0]
+    set x [expr {[winfo rootx $w] + [winfo width $w] / 2}]
+    set y [expr {[winfo rooty $w] + [winfo height $w] / 2}]
+    set count [llength [core::calls {mariner set *}]]
+    set down [winfo containing $x $y]
+    event generate $down <<TouchBegan>>
+    event generate $down <ButtonPress-1> -rootx $x -rooty $y
+    drive::Wait 700
+    set up [winfo containing $x $y]
+    event generate $up <ButtonRelease-1> -rootx $x -rooty $y
+    drive::Settle
+    list [expr {$down eq $up}] [lmap c [lrange [core::calls {mariner set *}] $count end] { lindex $c 2 }]
+} -cleanup { app::Mouse 0; set ::app::finger 0; ztk::keyboard configure -mode off; page::close } -result {1 boundaries}
+
 test chart.goto-6 {"Go" and its field stay above the keyboard, also on a phone that lies on its side} -body {
     set out {}
     set flat {top 0 left 0 bottom 0 right 0 keyboard 0}
