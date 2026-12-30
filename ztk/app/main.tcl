@@ -20,9 +20,9 @@ depths::Check
 glass::drift
 rest::watch 180000
 plugin::Hear
-if {[info exists folder]} { record::start $folder }
+if {[info exists folder] && $folder ne ""} { record::start $folder }
 guest::Begin
-if {[info exists folder]} { package::start $folder }
+if {[info exists folder] && $folder ne ""} { package::start $folder }
 bind . <Destroy> {+if {"%W" eq "."} { catch { record::sums } }}
 set files [expr {[info exists argv] ? [lmap f $argv { file normalize $f }] : ""}]
 if {[lsearch -not -glob [string tolower $files] *.lkplug] < 0} {
