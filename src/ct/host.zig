@@ -1201,6 +1201,17 @@ pub const Host = struct {
         return drew;
     }
 
+    /// The time that the chip worked on the last frame that is done, for the
+    /// profile. 0 on a backend that does not say it. After a frame into a
+    /// texture it is the time of that frame, as the call waits for the chip.
+    pub fn chipUs(self: *Host) i64 {
+        if (!@hasDecl(ct.gpu.Gpu, "lastGpuMs")) return 0;
+        self.gpu_mu.lock();
+        defer self.gpu_mu.unlock();
+        const g = if (self.g) |*g| g else return 0;
+        return @intFromFloat(g.lastGpuMs() * 1000);
+    }
+
     /// `renderPresent` into memory: draws the prepared frame offscreen and
     /// copies its RGBA rows to `dst`. False when the frame did not draw or
     /// has more bytes than `dst`.

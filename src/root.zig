@@ -910,16 +910,23 @@ pub const FrameProf = struct {
         ct_pump_us: i64,
         ct_serve_us: i64,
         ct_atlas_us: i64,
+        /// The time that the chip worked on the frame, from the chip itself. 0
+        /// on a backend that does not say it: only Metal does.
+        gpu_us: i64 = 0,
+        /// When the frame was done, from any start, so two rows give the pace.
+        at_us: i64 = 0,
     };
     const cap = 4096;
     const flush_every = 60;
 
+    /// A path, or only a name: then the file goes beside the settings.
     path: []const u8,
     rows: [cap]Row = undefined,
     n: usize = 0,
     since_flush: usize = 0,
 
-    pub fn record(self: *FrameProf, row: Row) void {
+    /// `settings_path` is the settings file, or null with no store.
+    pub fn record(self: *FrameProf, row: Row, settings_path: ?[]const u8) void {
         if (self.n < cap) {
             self.rows[self.n] = row;
             self.n += 1;
@@ -927,26 +934,47 @@ pub const FrameProf = struct {
         self.since_flush += 1;
         if (self.since_flush >= flush_every) {
             self.since_flush = 0;
-            self.write();
+            self.write(settings_path);
         }
     }
 
-    pub fn write(self: *FrameProf) void {
+    /// An app on iOS may write into its own folder only, and nobody outside
+    /// knows its path. So a name with no folder means the folder of the
+    /// settings, and any other path stays as it is.
+    fn target(path: []const u8, settings_path: ?[]const u8, buf: []u8) []const u8 {
+        if (std.fs.path.dirname(path) != null) return path;
+        const dir = std.fs.path.dirname(settings_path orelse return path) orelse return path;
+        return std.fmt.bufPrint(buf, "{s}{c}{s}", .{ dir, std.fs.path.sep, path }) catch path;
+    }
+
+    pub fn write(self: *FrameProf, settings_path: ?[]const u8) void {
         var buf: std.ArrayList(u8) = .empty;
         defer buf.deinit(std.heap.c_allocator);
-        buf.appendSlice(std.heap.c_allocator, "prepare_us,style_us,trim_us,overlay_us,ct_us,ct_update_us,ct_upload_us,ct_present_us,ct_finish_us,ct_cache_us,ct_want_us,ct_refill_us,ct_start_us,ct_pump_us,ct_serve_us,ct_atlas_us\n") catch return;
-        var line: [320]u8 = undefined;
+        buf.appendSlice(std.heap.c_allocator, "prepare_us,style_us,trim_us,overlay_us,ct_us,ct_update_us,ct_upload_us,ct_present_us,ct_finish_us,ct_cache_us,ct_want_us,ct_refill_us,ct_start_us,ct_pump_us,ct_serve_us,ct_atlas_us,gpu_us,at_us\n") catch return;
+        var line: [400]u8 = undefined;
         for (self.rows[0..self.n]) |r| {
-            const s = std.fmt.bufPrint(&line, "{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d}\n", .{
+            const s = std.fmt.bufPrint(&line, "{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d},{d}\n", .{
                 r.prepare_us,   r.style_us,     r.trim_us,       r.overlay_us,   r.ct_us,
                 r.ct_update_us, r.ct_upload_us, r.ct_present_us, r.ct_finish_us, r.ct_cache_us,
                 r.ct_want_us,   r.ct_refill_us, r.ct_start_us,   r.ct_pump_us,   r.ct_serve_us,
-                r.ct_atlas_us,
+                r.ct_atlas_us,  r.gpu_us,       r.at_us,
             }) catch continue;
             buf.appendSlice(std.heap.c_allocator, s) catch return;
         }
         const io = std.Io.Threaded.global_single_threaded.io();
-        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = self.path, .data = buf.items }) catch {};
+        var room: [1024]u8 = undefined;
+        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = target(self.path, settings_path, &room), .data = buf.items }) catch {};
+    }
+
+    test target {
+        var buf: [64]u8 = undefined;
+        const t = std.testing;
+        const sep = std.fs.path.sep_str;
+        const ini = "home" ++ sep ++ "settings.ini";
+        try t.expectEqualStrings("home" ++ sep ++ "prof.csv", target("prof.csv", ini, &buf));
+        try t.expectEqualStrings("/tmp/prof.csv", target("/tmp/prof.csv", ini, &buf));
+        try t.expectEqualStrings("out/prof.csv", target("out/prof.csv", ini, &buf));
+        try t.expectEqualStrings("prof.csv", target("prof.csv", null, &buf));
     }
 };
 
@@ -1269,7 +1297,8 @@ pub const Lookout = struct {
     /// millimetres). Uniform-only in charttable, so it never rebuilds a style.
     render_size_scale: f32 = 1.0,
 
-    /// $LOOKOUT_PHASE_PROF=<path>: per-frame phase timings, written as CSV.
+    /// $LOOKOUT_PHASE_PROF=<path>: per-frame phase timings, written as CSV. A
+    /// name with no folder goes beside the settings, as on iOS.
     /// Null unless asked for, and every probe is behind `if (prof)`. On the
     /// heap: the rows are 512 KB, and a Debug build copies an optional struct
     /// onto the stack to compare it with null.
@@ -4811,7 +4840,9 @@ pub const Lookout = struct {
             .ct_pump_us = self.ct.prof_pump_us,
             .ct_serve_us = self.ct.prof_serve_us,
             .ct_atlas_us = self.ct.prof_atlas_us,
-        });
+            .gpu_us = self.ct.chipUs(),
+            .at_us = clock.ticksUs(),
+        }, if (self.store) |x| x.path else null);
         return ok;
     }
 
@@ -6664,6 +6695,8 @@ test "a frame with the phase profile on stays within the limit of the stack" {
     const th = try std.Thread.spawn(.{ .stack_size = 4 * painted }, Run.run, .{ l, &used });
     th.join();
     try std.testing.expect(l.frame_prof.?.n > 0);
+    const last = l.frame_prof.?.rows[l.frame_prof.?.n - 1];
+    try std.testing.expect(last.at_us >= l.frame_prof.?.rows[0].at_us and last.at_us > 0);
     std.debug.print("frame stack: {d} KB\n", .{used / 1024});
     try std.testing.expect(used < stackprobe.limit);
 }
