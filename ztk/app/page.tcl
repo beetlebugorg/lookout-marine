@@ -124,7 +124,6 @@ proc page::go {name args} {
     variable trail
     set trail [list {*}[Shown] [list $name {*}$args]]
     Turn
-    motion::turn .page.view.rows
 }
 
 proc page::back {} {
@@ -139,7 +138,6 @@ proc page::back {} {
     }
     set trail [lrange $trail 0 end-1]
     Turn
-    motion::turn .page.view.rows
 }
 
 # 1 when the open page has the whole window: a small one has no room for a list beside
@@ -351,11 +349,12 @@ proc page::Side {} {
             button $b -text $name -image icon-$sign -compound left -anchor w -command [list page::Choose $name]
             # An item of the view, so in a low window the list scrolls.
             ztk::class $b add section
+            if {$name in {"Boat data" Plugins}} { ztk::class $b add begins }
             flex $b
             # The value of now, at the right end of the button
             label $b.now
             ztk::class $b.now add worth
-            place $b.now -relx 1 -x -16 -rely 0.5 -anchor e
+            place $b.now -relx 1 -x -12 -rely 0.5 -anchor e
             bind $b.now <ButtonRelease-1> [list page::Press $b %W %x %y]
         }
         set now [expr {$value eq "" ? "" : [{*}$value]}]
@@ -368,7 +367,7 @@ proc page::Side {} {
     }
 }
 
-proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn; motion::turn .page.view.rows }
+proc page::Choose {name} { variable trail; set trail [list Settings [list $name]]; Turn }
 
 # "Settings" on a narrow window: a row for each section.
 proc page::List {} {
@@ -505,7 +504,7 @@ proc page::head {text} {
     if {!$new} return
     label $w.text -text $text -anchor w -justify left
     ztk::class $w.text add group
-    grid $w.text -sticky w -padx 20 -pady {14 2}
+    grid $w.text -sticky w -padx 20 -pady [expr {$::app::mouse ? {20 4} : {14 2}}]
 }
 
 proc page::say {text} {
@@ -530,9 +529,7 @@ proc page::Named {kind name sub} {
         frame $w.rule -height 1
         ztk::class $w.rule add rule
         # The least height of a row, with one line of text or with two
-        grid rowconfigure $w {0 3} -weight 1 -minsize 9
-        grid rowconfigure $w 1 -minsize 21
-        grid rowconfigure $w 2 -minsize 21
+        Least $w
         grid columnconfigure $w 0 -weight 1
         set value($w,below) 0
         grid $w.rule -row 4 -column 0 -columnspan 2 -sticky ew -padx 20
@@ -542,6 +539,12 @@ proc page::Named {kind name sub} {
         Form $w
     }
     list $w $new
+}
+
+# A finger needs 62 for a row with two lines, and a mouse 48.
+proc page::Least {w} {
+    grid rowconfigure $w {0 3} -weight 1 -minsize [expr {$::app::mouse ? 5 : 9}]
+    grid rowconfigure $w {1 2} -minsize [expr {$::app::mouse ? 18 : 21}]
 }
 
 # Where the parts of a row stand. The line under the name is beside the control,
@@ -694,7 +697,7 @@ proc page::step {name sub text command} {
         label $w.c.now -anchor center
         ztk::class $w.c.now add now
         foreach {b say} {less Less more More} {
-            $w.c.$b configure -width 42 -height 42 -repeatdelay 500 -repeatinterval 120
+            $w.c.$b configure -width [expr {$::app::mouse ? 32 : 42}] -height [expr {$::app::mouse ? 30 : 42}] -repeatdelay 500 -repeatinterval 120
             ztk::accessible $w.c.$b -name "$name: [string tolower $say]"
         }
         grid $w.c.less $w.c.now $w.c.more -sticky nsew

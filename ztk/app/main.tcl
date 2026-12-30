@@ -15,6 +15,7 @@ letters::look
 window::size
 window::again
 splash::show
+app::Mouse
 screen::open
 depths::Check
 glass::drift

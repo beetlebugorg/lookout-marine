@@ -15,7 +15,7 @@ person always knows where it comes from and where it goes: out of the bar, and b
   Its left and right edges never move
 - **It goes back the same way,** down into the bar
 - **What is in it moves with its top edge.** Nothing in it is scaled, and nothing fades
-- **340 ms up, 240 ms down.** It starts fast and ends softly
+- **340 ms up, 240 ms down,** and faster with a mouse. It starts fast and ends softly
 
 ## Where it stands
 
@@ -32,6 +32,18 @@ scroll, and a strip with the word "More" stands between them and the bar. So no 
 cut off behind the bar. A press on the strip goes down by one page. At the end of the rows the
 word goes, and the strip stays, so nothing jumps.
 
+## With a finger and with a mouse
+
+On a Mac and on Windows the app begins with the sizes for a mouse. The first touch of a finger
+brings those for a finger, and they stay. Linux has them from the start, as many boat computers
+have a touch screen. The code asks `$app::mouse`.
+
+| | Finger | Mouse |
+|---|---|---|
+| A sheet opens | 340 ms | 200 ms |
+| A sheet closes | 240 ms | 150 ms |
+| A row in the list of the settings | 48 high, words 17 | 32 high, words 15 |
+
 ## Opening, closing, and changing
 
 - **A second press on the same part closes it.** Escape does it too, and so does the cross
@@ -40,7 +52,8 @@ word goes, and the strip stays, so nothing jumps.
   one rises at the same time
 - **A press on another part while a page is open** can bring another page. The first one goes
   at once then, and the new one rises
-- **Another page in the same sheet** keeps the sheet where it is, and only the rows change
+- **Another page in the same sheet** keeps the sheet where it is, and the new rows are there
+  at once. Nothing fades: words that fade beside a switch that doesn't look like a blink
 - **A finger can pull a page down.** After about a third of its height, or with a quick
   push, it closes. With less it goes back up
 - **A press wins at once.** In the middle of a motion it turns the sheet around from where it

@@ -88,6 +88,16 @@ proc barred {device size} {
     set ::less 0
     set ::motion::way grow
 }
+test motion.page-1 {another page of the settings is there at once, with no part that fades} -setup { moving computer } -body {
+    screen::Settings
+    wait 500
+    lmap page {Depths Text Display} {
+        page::Choose $page
+        set f .page.view.rows
+        lsort -unique [concat {*}[lmap w [list $f {*}[winfo children $f]] { lsearch -all -inline [ztk::class $w] m-* }]]
+    }
+} -cleanup rest -result {{} {} {}}
+
 proc sheets {} {
     list settings .page {.bar.turn invoke} {.bar.turn invoke} \
         ships .page ships::Pressed ships::Pressed \

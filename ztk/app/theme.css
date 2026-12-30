@@ -263,6 +263,15 @@ Button.picked, Button.picked:hover { background: var(--go); color: var(--goink);
 Frame.side.tight Button.section { min-height: 44px; }
 Label.worth { font-size: 14px; font-weight: 400; color: var(--soft); }
 Label.worth.picked { color: var(--goink); }
+/* With a mouse (app::Mouse): the row, the words, and the signs of the large size of the Mac, and the
+   list has three groups: the chart, the boat, and the app. */
+:root.mouse Frame.side Button.section { min-height: 32px; min-width: 232px; padding: 0 12px; margin: 0 8px; gap: 8px; border-radius: 6px; font-size: 15px; }
+:root.mouse Frame.side Button.begins { margin-top: 14px; }
+:root.mouse Frame.rows Label.row, :root.mouse Frame.rows Label.now { font-size: 15px; }
+:root.mouse Frame.rows Label.sub, :root.mouse Frame.rows Label.group, :root.mouse Label.worth { font-size: 13px; }
+:root.mouse Frame.rows Button.choice { min-height: 32px; font-size: 14px; }
+:root.mouse Frame.rows Button.to { min-height: 32px; min-width: 32px; font-size: 15px; }
+:root.mouse Frame.rows Checkbutton.switch { min-height: 32px; font-size: 20px; }
 /* The digits have the widths that `font measure` knows, so a large number stays whole when it changes. */
 Label.now { font-variant-numeric: proportional-nums; font-size: 17px; font-weight: 600; border: 0 solid var(--line); border-width: 0 1px; }
 Checkbutton.switch { background: transparent; min-height: 48px; padding: 0; font-size: 25px; outline: 3px solid transparent; }

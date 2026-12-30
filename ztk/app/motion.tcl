@@ -58,6 +58,7 @@ namespace eval motion {
     # from the edge
     variable way grow
     # Milliseconds and the first height of a card that grows
+    # (a computer with a mouse has less way for the eye: app::Mouse makes them 200 and 150)
     variable rise 340
     variable shrink 240
     variable small 44
@@ -75,8 +76,6 @@ namespace eval motion {
     # Milliseconds: a part comes and goes softly, it slides in and out, a small
     # part fades, and the chart goes to another place
     variable soft 220
-    # Another page in a card that is open fades in: milliseconds
-    variable turn 110
     variable softout 150
     variable in 380
     variable out 240
@@ -155,9 +154,6 @@ proc motion::begin {} {
         .m-lift { translate: 0px ${lift}px; }
         Frame.m-under.m-thin { translate: 0px -${lift}px; }
         .m-gone { opacity: 0; }
-        .m-turn, .m-turn * { transition: opacity ${turn}ms linear, color ${turn}ms linear; }
-        .m-new, .m-new * { opacity: 0; }
-        .m-new Text { opacity: 1; background: transparent; color: transparent; }
         Frame.m-flat, Button.m-flat { box-shadow: none; }"
     for {set i 1} {$i <= $steps} {incr i} { append css "\n        .m-low$i { translate: 0px [expr {$i * $step}]px; }" }
     ztk::style add $css
@@ -312,19 +308,6 @@ proc motion::unput {w} { variable puts; dict unset puts $w; place forget $w }
 
 # 1 when the system asks for no motion
 proc motion::less {} { ztk::animate reduce }
-
-# The rows W of a card that is open are new, as with another page of the settings. The
-# card stays where it is, and so do they: they only fade in, and fast.
-proc motion::turn {w} {
-    variable turn
-    if {[less] || ![winfo exists $w]} return
-    ztk::class $w add m-new
-    update idletasks
-    ztk::class $w add m-turn
-    ztk::class $w remove m-new
-    after [expr {$turn + 60}] [list motion::Turned $w [winfo id $w]]
-}
-proc motion::Turned {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { ztk::class $w remove m-turn } }
 
 proc motion::Setting {} {
     variable still

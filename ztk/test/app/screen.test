@@ -4339,6 +4339,27 @@ test hud.what-2 {the line gets higher with its words at once, and lower later. I
     lappend out [eval $look]
 } -result {{0 0 40 1} {0 0 56 1} {0 0 56 1} {0 0 40 1}}
 
+test page.mouse-1 {with a mouse the settings have the rows of the Mac, no word is cut, and the first finger brings the large rows back} -body {
+    screen_on computer
+    wm geometry . 1280x800
+    set tall {{} { list [winfo height .page.side.rows.s0] [expr {[winfo rooty .page.side.rows.s4] - [winfo rooty .page.side.rows.s3]}] [winfo height [lindex [winfo children .page.view.rows] end]] }}
+    app::Mouse 1
+    page::open Settings
+    page::Choose Text
+    drive::Settle
+    set out [list [lrange [apply $tall] 0 1]]
+    foreach page {Display Depths Text Charts "Boat data" Ships "Boat bar" Alarms Plugins Advanced About} {
+        page::Choose $page
+        drive::Settle
+        lappend out {*}[lmap x [wrong] { list $page $x }]
+    }
+    # An odd system name, so that no keyboard of ztk comes on
+    set ::app::finger 0; app::Finger none
+    after 700 {set ::later 1}; vwait ::later
+    drive::Settle
+    lappend out $::app::mouse [lrange [apply $tall] 0 1] [list $::motion::rise $::motion::shrink]
+} -cleanup { set ::app::finger 0; page::close } -result {{32 46} 0 {48 48} {340 240}}
+
 test hud.rest-1 {nothing stands on the chart at the top until a finger moves it, and "Go to" is in the bar on each size} -body {
     set out {}
     foreach size {320x568 390x844 820x560 1280x800} {
