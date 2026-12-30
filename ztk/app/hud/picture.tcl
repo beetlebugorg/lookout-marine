@@ -52,7 +52,8 @@ proc hud::Picture {} {
     variable picture
     variable pictured
     variable label
-    set p [Named]
+    # The cell with the chart says it too (hud/choose.tcl).
+    set p [expr {"chart" in $::hud::cells ? "" : [Named]}]
     set now {"" ""}
     if {$p ne ""} {
         set state [expr {![dict get $p active] ? "off" : [::lookout::raster hidechart] ? "chart hidden" : ""}]

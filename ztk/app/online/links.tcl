@@ -30,7 +30,7 @@ namespace eval online {
     variable label ""
 }
 
-page::define Shown online::Gallery {string cat "Shown now"}
+page::define Shown online::Gallery {string cat "All charts"}
 page::define Online online::One online::Name
 page::define "Add online" online::Add {string cat "Add an online chart"}
 
@@ -108,10 +108,10 @@ proc online::credit {w} {
 # ---- The pictures
 
 # The image of a chart at the place of now. KIND is `list` or `large`.
-proc online::Picture {url kind} {
+proc online::Picture {url kind {on .page}} {
     variable pictures
     variable place
-    if {$pictures eq ""} { bind .page <Destroy> {if {"%W" eq ".page"} online::Rest} }
+    if {$pictures eq ""} { bind $on <Destroy> [format {if {"%%W" eq "%s"} online::Rest} $on] }
     if {$place eq ""} { set place [lrange [::lookout::chart view] 0 1] }
     set key [list $url $kind]
     if {![dict exists $pictures $key]} {
@@ -119,7 +119,7 @@ proc online::Picture {url kind} {
         Ask $key
     }
     lassign [dict get $pictures $key] image state
-    expr {$image eq "" && $kind eq "list" && $state eq "none" ? "icon-charts" : $image}
+    expr {$image eq "" && $kind in {list tile} && $state eq "none" ? "icon-charts" : $image}
 }
 
 proc online::Ask {key} {
@@ -130,7 +130,7 @@ proc online::Ask {key} {
     lassign $key url kind
     if {[dict exists $kinds $key]} { set kind [dict get $kinds $key] }
     # Two pixels for each point, for a screen with small pixels
-    set size [dict get {list {9 144 108 0} drawn {9 144 108 1} large {12 880 360 1}} $kind]
+    set size [dict get {list {9 144 108 0} drawn {9 144 108 1} tile {11 192 144 0} drawntile {11 192 144 1} large {12 880 360 1}} $kind]
     lassign $size zoom w h render
     ::lookout::online picture $url {*}$place $zoom $w $h -render $render -command [list online::Got $key]
 }
@@ -146,20 +146,22 @@ proc online::Got {key ok answer} {
         $image configure -data $data -format ppm
         dict set pictures $key [list $image ready]
         # The rows can be in the making.
-        after idle page::refresh
+        after idle online::Pictured
         return
     }
     # A chart with no tile that is a picture: the core draws one.
-    if {$state eq "none" && [lindex $key 1] eq "list" && [lindex $key 0] ne ""} { Swap $key drawn; return }
+    if {$state eq "none" && [lindex $key 1] in {list tile} && [lindex $key 0] ne ""} { Swap $key [expr {[lindex $key 1] eq "tile" ? "drawntile" : "drawn"}]; return }
     dict set pictures $key [list $image $state]
-    if {$state eq "none"} { after idle page::refresh }
+    if {$state eq "none"} { after idle online::Pictured }
 }
+# The page and the card of the bar show the pictures (hud/choose.tcl).
+proc online::Pictured {} { page::refresh; if {[choose::shown]} choose::Fill }
 
 # The picture of KEY gets another KIND from the core, and keeps its place.
 proc online::Swap {key kind} {
     variable pictures
     variable kinds
-    if {[dict exists $kinds $key]} { dict set pictures $key [list "" none]; after idle page::refresh; return }
+    if {[dict exists $kinds $key]} { dict set pictures $key [list "" none]; after idle online::Pictured; return }
     dict set kinds $key $kind
     dict set pictures $key [list "" ask]
     Ask $key
@@ -206,17 +208,13 @@ proc online::open {} {
 }
 
 proc online::Row {} {
-    set url [dict get [State] active]
-    page::to "Shown now: [expr {$url eq "" ? "Lookout chart" : [Name $url]}]" [About $url] "" online::open
+    set now [choose::Now]
+    page::to "Shown now: [dict get $now name]" [dict get $now about] "" online::open
 }
 
 proc online::Gallery {} {
-    set s [State]
-    foreach {url name} [list "" "Lookout chart" {*}[All]] {
-        page::choice $name [About $url] [expr {$url eq [dict get $s active]}] [list online::Select $url] [Picture $url list] \
-            [expr {$url eq "" ? "" : [list page::go Online $url]}]
-    }
-    Problem $s
+    choose::page
+    Problem [State]
     page::to "Add an online chart" "From a link or a file" "" [list page::go "Add online"]
 }
 proc online::Problem {s} {

@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/choose hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 # With no display a picture comes at another time than a timer, and a test steps the timers. The
@@ -110,7 +110,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
-        variable water [lrepeat 48 60] outdated {} refused {} lacking {} coming 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable water [lrepeat 48 60] outdated {} refused {} lacking {} coming 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -303,6 +303,7 @@ proc core::screen {} {
         switch $verb {
             list { return $::core::layers }
             hidechart { if {$args eq ""} { return $::core::alone }; set ::core::alone $args }
+            select { set i -1; set ::core::layers [lmap p $::core::layers { incr i; dict replace $p active [expr {$i == $args}] shown [expr {$i == $args}] }] }
         }
         return
     }

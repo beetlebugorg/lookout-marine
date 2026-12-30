@@ -21,9 +21,10 @@
 #   page::step NAME SUB TEXT COMMAND             minus and plus: -1 or 1
 #   page::pick NAME SUB {KEY TEXT ...} KEY COMMAND      one of two to four. With
 #                                                no NAME it takes the whole line
-#   page::choice NAME SUB BOOL COMMAND IMAGE ?MORE?      one of the rows that a
+#   page::choice NAME SUB BOOL COMMAND IMAGE ?MORE? ?STAR?   one of the rows that a
 #                                                person chooses from, with a
-#                                                picture. The arrow runs MORE
+#                                                picture. The arrow runs MORE.
+#                                                STAR is {BOOL COMMAND}: a favorite
 #   page::field NAME SUB TEXT COMMAND ENTER ?WRONG?      a line to type in. COMMAND
 #                                                gets each new text, and ENTER runs
 #                                                at the key Return. With WRONG, SUB
@@ -589,7 +590,7 @@ proc page::on {name sub is command {more ""}} {
     $w.c configure -command [list page::Switched $w $command]
     if {$more ne ""} { $w.both.more configure -command $more }
 }
-proc page::choice {name sub is command image {more ""}} {
+proc page::choice {name sub is command image {more ""} {star ""}} {
     lassign [Named choice $name $sub] w new
     if {$new} {
         label $w.picture
@@ -609,15 +610,18 @@ proc page::choice {name sub is command image {more ""}} {
             ztk::accessible $w.both.more -name "$name: more"
             pack $w.both.more -side left
         }
+        if {$star ne ""} {
+            button $w.both.star -image icon-star -width 44 -height 48
+            ztk::class $w.both.star add to
+            pack $w.both.star -side left
+        }
         Control $w $w.both
         grid configure $w.both -padx {0 8}
         Words $w $w.c
         bind $w.picture <ButtonRelease-1> [list page::Press $w.c %W %x %y]
     }
-    # Very large words need the room of the picture.
-    set thumb [expr {![letters::huge]}]
-    if {$thumb} { place $w.picture -x 20 -rely 0.5 -y -1 -width 72 -height 54 -anchor w } else { place forget $w.picture }
-    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx [list [expr {$thumb ? 104 : 20}] 8] } }
+    variable across
+    Thumb $w $across
     if {[$w.picture cget -image] ne $image} { $w.picture configure -image $image }
     set image [expr {$is ? "icon-chosen" : "icon-none"}]
     if {[$w.c cget -image] ne $image} { $w.c configure -image $image }
@@ -625,6 +629,20 @@ proc page::choice {name sub is command image {more ""}} {
     ztk::class $w.c [expr {$is ? "add" : "remove"}] chosen
     $w.c configure -command $command
     if {$more ne ""} { $w.both.more configure -command $more }
+    if {$star ne ""} {
+        lassign $star on command
+        $w.both.star configure -image [expr {$on ? "icon-starred" : "icon-star"}] -command [list {*}$command [expr {!$on}]]
+        ztk::accessible $w.both.star -name "$name: favorite" -description [expr {$on ? "On" : "Off"}]
+        ztk::class $w.both.star [expr {$on ? "add" : "remove"}] chosen
+    }
+}
+
+# The picture of a choice, in a page of ALL points. Very large words need its room, and so do
+# those beside a star on the smallest phones.
+proc page::Thumb {w all} {
+    set thumb [expr {![letters::huge] && !([winfo exists $w.both.star] && $all < 340)}]
+    if {$thumb} { place $w.picture -x 20 -rely 0.5 -y -1 -width 72 -height 54 -anchor w } else { place forget $w.picture }
+    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx [list [expr {$thumb ? 104 : 20}] 8] } }
 }
 
 proc page::Switched {w command} { variable value; {*}$command $value($w) }
@@ -942,7 +960,11 @@ proc page::Wrap {} {
             set room [expr {max(40, $room - 8 - min([winfo reqwidth $c], $most + 40))}]
             break
         } }
-        if {[winfo exists $w.picture] && ![letters::huge]} { set room [expr {max(40, $room - 72)}] }
+        if {[winfo exists $w.picture] && [winfo exists $w.name]} {
+            Thumb $w $all
+            # On the smallest phones there is no picture beside a star.
+            if {[winfo manager $w.picture] ne ""} { set room [expr {max(40, $room - 84)}] }
+        }
         set wrap [list $w.name $room $w.sub $room $w.text $room]
         if {[winfo exists $w.rule] && ![winfo exists $w.picture]} {
             # Two lines stand beside the control. A longer text has the full width.

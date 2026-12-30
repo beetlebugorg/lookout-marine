@@ -68,6 +68,7 @@ proc change::done {} {
         ztk::accessible $f -role "" -name ""
         $f configure -takefocus 0
     }
+    choose::Role
     focus .chart
     screen::layout
 }
@@ -104,7 +105,7 @@ proc change::Fill {} {
         app::class [Part $id] remove loose
         # The short name, where large text has no room for the long one
         $b configure -text [hud::title $id]
-        if {[winfo reqwidth $b] > $width} { $b configure -text [lindex [dict getdef $::hud::data $id [expr {$id eq "fix" ? "Position" : "Zoom"}]] 0] }
+        if {[winfo reqwidth $b] > $width} { $b configure -text [lindex [dict getdef $::hud::data $id [dict getdef {fix Position chart Chart} $id Zoom]] 0] }
         set w [winfo reqwidth $b]
         if {$x && $x + $w > $width} { set x 0; incr row }
         place $b -x $x -y [expr {$row * 54 + 3}]

@@ -425,6 +425,11 @@ proc screen::Place {} {
             $panel.do.copy configure -image [expr {[letters::huge] ? "" : "icon-copy"}] -compound [expr {[letters::huge] ? "none" : "left"}]
             foreach b [winfo children $panel.do] { letters::whole $b [expr {($room - 48) / 2 - 6}] 17 }
             place $panel -x $x0 -y [expr {[letters::huge] ? $y1 : $above}] -anchor sw -width $room
+        } elseif {[choose::shown]} {
+            # The choice of the chart stands on the bar, over its cell. On a phone it has the whole width.
+            set room [expr {$wide ? $room : $x1 - $x0}]
+            set x [expr {[winfo rootx .bar.numbers.chart] - [winfo rootx .]}]
+            place $panel -x [expr {$wide && [winfo ismapped .bar.numbers.chart] ? max($x0, min($x - 13, $x1 - $room)) : $x0}] -y [expr {[alarm::low] ? $above : $y1 - $high}] -anchor sw -width $room
         } else {
             place $panel -x $center -y $under -anchor n -width $room -height {}
             Above $panel $under $h
@@ -671,6 +676,8 @@ proc screen::Bar {width h} {
     set zoom [expr {$mine eq "" ? $::hud::zooms : "zoom" in $mine}]
     if {$one && $zoom} { set rest [expr {$rest - 104}] }
     set most [expr {max(1, int($rest / $least))}]
+    # On a phone the numbers need the room.
+    set ::hud::charts $one
     set ids [hud::shows [expr {$one ? $most : max(3, $most)}]]
     # A drag of the chart with an open report lays out the screen at each step.
     set is [list $width $one $low $slim $ids $grown $wide $fix]
@@ -679,6 +686,7 @@ proc screen::Bar {width h} {
     set bare [hud::bare]
     # A number that comes by itself leaves the tray.
     if {$ids ne $::hud::cells && [change::on]} { after idle change::Fill }
+    if {("chart" in $ids) != ("chart" in $::hud::cells)} { after idle hud::Picture }
     set ::hud::cells $ids
     if {[hud::bare] != $bare} hud::Fix
     foreach w [grid slaves $n] { grid forget $w }
@@ -687,6 +695,7 @@ proc screen::Bar {width h} {
     foreach w [winfo children $n] { if {[string match $n.rule* $w]} { destroy $w } }
     for {set i 0} {$i < 40} {incr i} { grid columnconfigure $n $i -weight 0 -uniform "" -minsize 0 }
     set numbers [lsearch -all -inline -exact -not $ids zoom]
+    set known [lsearch -all -inline -exact -not $numbers chart]
     # In one line the buttons of the zoom have their own width, and in more lines they
     # stand in a cell as the others do.
     set apart [expr {$one && $zoom && [llength $numbers] <= $most}]
@@ -695,7 +704,7 @@ proc screen::Bar {width h} {
     # The numbers are as high as the position, where their cells have the room.
     set even [expr {$one && $lines == 1}]
     set tall [expr {$even && $rest / max(1, $across - $apart) >= 126 * $grown}]
-    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text] {
+    foreach w [list $n {*}[lmap id $known { set _ $n.$id.value }] $n.chart.value .bar.fix.text] {
         foreach {class on} [list large [expr {!$one}] low $low slim $slim tall $tall] { app::class $w [expr {$on ? "add" : "remove"}] $class }
     }
     set y [expr {$low ? 5 : $h < 600 ? 7 : $one ? 13 : 8}]
@@ -710,8 +719,9 @@ proc screen::Bar {width h} {
         if {$id eq "zoom"} {
             grid $n.zoom -row $row -column $column -padx {4 0} -pady [expr {$even ? 0 : [list $y 0]}]
         } else {
-            # As high as the position, and in the middle beside it
-            grid $n.$id -row $row -column $column -sticky [expr {$even ? "ew" : "new"}] -padx [expr {$one ? {13 5} : {10 0}}] -pady [expr {$even ? 0 : [list $y [expr {$y - 4}]]}]
+            # As high as the position, and in the middle beside it. The one of the chart is a
+            # button, so it has the whole height.
+            grid $n.$id -row $row -column $column -sticky [expr {$id eq "chart" ? "news" : $even ? "ew" : "new"}] -padx [expr {$one ? {13 5} : {10 0}}] -pady [expr {$even ? 0 : [list $y [expr {$y - 4}]]}]
         }
         if {$apart && $id eq "zoom"} { grid columnconfigure $n $column -minsize 98 } else { grid columnconfigure $n $column -weight 1 -uniform cell }
         incr i
@@ -767,7 +777,9 @@ proc screen::Bar {width h} {
     place .bar.work -x 6 -y 0 -relwidth 1 -width -12 -height 3
     raise .bar.work
     update idletasks
-    foreach id $numbers { hud::Fit $n.$id }
+    foreach id $known { hud::Fit $n.$id }
+    # Its name stands on the line of the other names.
+    pack configure $n.chart.value -pady [list 0 [expr {$known ne "" ? max(0, [winfo reqheight $n.[lindex $known 0]] - [winfo reqheight $n.chart.name] - [winfo reqheight $n.chart.value]) : 0}]]
 }
 
 # The parts that stand in the bar lie above it, also when the bar comes above a page.

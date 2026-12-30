@@ -37,12 +37,14 @@ namespace eval hud {
         warmth {"Water temp." environment.water.temperature 1 warmth °C}
     }
     # Where a short name says too little: for a screen reader, and in the choice
-    variable long {fix "Position" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" water "Speed through the water" warmth "Water temperature"}
+    variable long {fix "Position" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" chart "Chart" zoom "Zoom buttons" water "Speed through the water" warmth "Water temperature"}
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
-    variable order {speed depth wind apparent course heading water warmth zoom}
+    variable order {speed depth wind apparent course heading water warmth chart zoom}
     # 1 when the choice of the app has the buttons for the zoom (app/screen.tcl)
     variable zooms 0
+    # The same for the cell with the chart (hud/choose.tcl)
+    variable charts 0
 }
 
 proc hud::title {id} { variable long; dict get $long $id }
@@ -69,11 +71,14 @@ proc hud::shows {most} {
     set sent [lmap id $order { if {[dict getdef $states $id none] eq "none"} continue; set id }]
     # One wind is enough for a choice of the app.
     if {"wind" in $sent} { set sent [lmap id $sent { if {$id eq "apparent"} continue; set id }] }
-    concat [lrange $sent 0 [expr {max(1, $most) - 1}]] [expr {$zooms ? "zoom" : ""}]
+    # Three numbers go before the chart.
+    variable charts
+    set chart [expr {$charts && ([llength $sent] < $most || $most >= 4)}]
+    concat [lrange $sent 0 [expr {max(1, $most) - 1 - $chart}]] [expr {$chart ? "chart" : ""}] [expr {$zooms ? "zoom" : ""}]
 }
 
 # 1 while the bar has no number, and so more room for the position
-proc hud::bare {} { variable cells; expr {[lsearch -exact -not $cells zoom] < 0} }
+proc hud::bare {} { variable cells; expr {[lsearch -exact -not [lsearch -all -inline -exact -not $cells zoom] chart] < 0} }
 
 proc hud::numbers {w} {
     variable numbers $w
@@ -97,6 +102,7 @@ proc hud::numbers {w} {
         ztk::accessible $f.value -name [title $id]
     }
     zoomcell $w.zoom
+    choose::cell $w.chart
     app::on $w <<LookoutBoat>> hud::Numbers
     app::on $w <<LookoutMariner>> hud::Numbers
     Numbers

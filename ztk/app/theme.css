@@ -118,6 +118,7 @@ Label.place.foot { font-size: 14px; font-weight: 600; }
 Label.place.foot.slim { font-size: 13px; }
 Label.place.foot.tight { font-size: 12px; }
 Label.place.low { font-size: 17px; }
+Label.place.small { font-size: 15px; }
 Label.place.lost { color: var(--warn); }
 Label.place.none { color: var(--go); }
 Label.far { font-size: 13px; font-weight: 600; color: var(--soft); }
@@ -212,6 +213,9 @@ Entry.field:focus { border: 2px solid var(--go); outline: none; }
 
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
+Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 20px 12px 20px; }
+Button.look { flex-shrink: 0; min-width: 110px; padding: 4px; font-size: 14px; font-weight: 600; border: 3px solid transparent; border-radius: 6px; }
+Button.look.chosen { border-color: var(--go); color: var(--go); }
 Frame.foot { background: var(--card); border: 0; padding: 0; }
 Frame.rows { background: transparent; flex-shrink: 0; padding: 0 0 16px 0; }
 Frame.parts { background: transparent; border: 1px solid var(--soft); border-radius: 4px; }

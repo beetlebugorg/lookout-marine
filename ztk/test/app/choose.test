@@ -1,0 +1,108 @@
+# The choice of the chart: its cell in the bar, the card with the favorites, and the stars.
+# The core is a stand-in.
+
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+proc scans {args} { lmap {name active} $args { dict create name $name here 1 shown $active active $active } }
+proc bar {size args} {
+    foreach {name value} {wanted "" begun 0 link "" pictures {} place {}} { set ::online::$name $value }
+    set ::choose::here ""
+    screen_on [expr {[scan $size %d] < 800 ? "phone" : "computer"}] objects {{title Depth cell US5MD1MC}} {*}$args
+    wm geometry . $size
+    core::tell Raster
+    core::tell View
+    drive::Wait 300
+    drive::Settle
+}
+proc tiles {} { lmap w [lsearch -all -inline [winfo children .goto.row] *.t*] { list [lindex [split [$w cget -text] \n] 0] [expr {"chosen" in [ztk::class $w]}] } }
+
+test choose.cell-1 {the cell says the chart in the middle, the scan, or the online chart, and it takes the place of the label of the scan} -body {
+    set out {}
+    foreach more {{} {objects {}} {layers {{name NOAA_RNC_1.kap here 1 shown 1 active 1}}} {online {active https://a.example/s.json credit C links {https://a.example/s.json "Harbor map"}}}} {
+        bar 1280x800 {*}$more
+        lappend out [.bar.numbers.chart.value cget -text] [winfo ismapped .picture]
+    }
+    set out
+} -result {US5MD1MC 0 {No chart here} 0 {NOAA RNC 1} 0 {Harbor map} 0}
+
+test choose.cell-2 {on a phone the numbers have the room, and a person can put the chart into the bar} -body {
+    bar 390x844
+    set out [winfo ismapped .bar.numbers.chart]
+    hud::chosen {speed chart}
+    drive::Settle
+    lappend out [winfo ismapped .bar.numbers.chart] [expr {[winfo width .bar.numbers.chart] >= [winfo reqwidth .bar.numbers.chart.value]}]
+} -result {0 1 1}
+
+test choose.cell-3 {a long name is never cut at the edge, and a screen reader has it whole} -body {
+    set out {}
+    foreach {size cells name} {390x844 {speed depth chart} "" 320x568 {speed depth chart} "" 390x844 {speed depth chart} Annapolis_Harbor_From_Above.mbtiles 1280x800 {} Annapolis_Harbor_From_Above.mbtiles} {
+        bar $size {*}[expr {$name eq "" ? "" : [list layers [scans $name 1]]}]
+        hud::chosen $cells
+        drive::Settle
+        set w .bar.numbers.chart
+        lappend out [expr {[winfo reqwidth $w.value] <= [winfo width $w] && [winfo width $w.value] >= [winfo reqwidth $w.value]}]
+    }
+    lappend out [string match *… [$w.value cget -text]] [dict get [ztk::accessible $w] -name]
+} -result {1 1 1 1 1 {Chart: Annapolis Harbor From Above}}
+
+test choose.cell-4 {its name stands on the line of the other names, and the whole height of the bar is the button} -body {
+    lmap size {390x844 1024x768 1440x900} {
+        bar $size
+        hud::chosen {speed depth chart}
+        drive::Settle
+        set n .bar.numbers
+        list [expr {abs([winfo rooty $n.chart.name] - [winfo rooty $n.speed.name]) <= 1}] [expr {[winfo height $n.chart] >= 44}]
+    }
+} -result {{1 1} {1 1} {1 1}}
+
+test choose.card-1 {a press on the cell opens the card on the bar with the favorites, and another press closes it} -body {
+    set out {}
+    foreach size {1280x800 1024x600} {
+        bar $size layers [scans NOAA_RNC_1 0]
+        drive::click "Chart: US5MD1MC"
+        drive::Settle
+        lappend out [tiles] [expr {[winfo rooty .goto] + [winfo height .goto] <= [winfo rooty .bar]}] [expr {[winfo rootx .goto] + [winfo width .goto] <= [winfo width .]}]
+        drive::click "Chart: US5MD1MC"
+        lappend out [choose::shown]
+    }
+    set out
+} -result {{{Normal 1} {{NOAA RNC 1} 0}} 1 1 0 {{Normal 1} {{NOAA RNC 1} 0}} 1 1 0}
+
+test choose.card-2 {one press changes the chart: a scan shows alone, and the own chart comes on it with the switch} -body {
+    bar 1280x800 layers [scans NOAA_RNC_1 0]
+    choose::show
+    drive::click "NOAA RNC 1" -in .goto
+    core::tell Raster
+    drive::Settle
+    set out [list [tiles] $::core::alone [.bar.numbers.chart.value cget -text]]
+    drive::click "Your charts on top" -role "check box"
+    lappend out $::core::alone
+    drive::click Normal -in .goto
+    core::tell Raster
+    drive::Settle
+    lappend out [tiles] $::core::alone [winfo exists .goto.top]
+} -result {{{Normal 0} {{NOAA RNC 1} 1}} 1 {NOAA RNC 1} 0 {{Normal 1} {{NOAA RNC 1} 0}} 0 0}
+
+test choose.star-1 {the star puts a chart into the row, and takes it out, and one stays} -body {
+    bar 1280x800 layers [scans NOAA_RNC_1 0]
+    page::open Shown
+    drive::Settle
+    set out {}
+    foreach {name role} {"Seamap: favorite" button "NOAA RNC 1: favorite" button} { drive::click $name; drive::Settle }
+    choose::show
+    lappend out [tiles]
+    foreach c [choose::all] { choose::star [dict get $c id] 0 }
+    lappend out [tiles] $::core::setup_favorites
+} -result {{{Normal 1} {Seamap 0}} {{Normal 1}} own}
+
+test choose.scan-1 {a scan never has the picture of another chart} -body {
+    bar 1280x800 layers [scans NOAA_RNC_1 0] pictures [list "" [list ready "P6 2 1 255\nabcdef"]]
+    choose::show
+    drive::Settle
+    set out [list [expr {[.goto.row.t0 cget -image] eq "icon-tilecharts"}] [.goto.row.t1 cget -image]]
+    set was [.goto.row.t0 cget -image]
+    drive::click "NOAA RNC 1" -in .goto
+    core::tell Raster
+    drive::Settle
+    lappend out [expr {[.goto.row.t0 cget -image] eq $was}] [.goto.row.t1 cget -image]
+} -result {0 icon-tilecharts 1 icon-tilecharts}
