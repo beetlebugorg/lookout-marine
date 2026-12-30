@@ -101,6 +101,10 @@ Online charts take 500 MB at most. The page **Charts** shows how much they take 
 Press that row, then **Remove them**, to make room. The parts that you look at again
 then need the internet.
 
+Lookout asks a chart service for six parts at one time, at most. When the service says that it has too much
+to do, Lookout asks it for nothing until the time that the service wants is over. The parts that you
+have already seen still show, and the line at the edge of the chart says that others are missing.
+
 You can delete the folder with the symbols and the online charts while Lookout is
 closed. The next start takes longer, as Lookout makes or loads them again. Do that at
 the dock: the list of NOAA and the online charts need the internet.

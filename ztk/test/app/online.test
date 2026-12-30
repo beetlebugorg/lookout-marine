@@ -180,6 +180,23 @@ test hud.credit-2 {parts that do not come are missing on the chart, so the app s
 } -result {{Parts of this chart are missing: no answer from its service.
 © The mappers} {} {© The mappers} {Parts of this chart are missing. Trying again…} {} {}}
 
+test hud.credit-3 {a service that is busy and wants no request for a time: the app says so, and reads the chart again when the time is over} -body {
+    screen_on phone {*}$::harbor
+    core::tell Online
+    dict set kept::resting https://maps.example [expr {[clock milliseconds] + 60000}]
+    dict set ::core::online missing 1
+    core::tell Online
+    set out [list [.credit cget -text] [word .credit]]
+    dict set kept::resting https://maps.example 1
+    kept::Back https://maps.example
+    lappend out [core::calls {online refresh *}]
+    dict set ::core::online missing 0
+    core::tell Online
+    kept::Back https://maps.example
+    lappend out [llength [core::calls {online refresh *}]]
+} -cleanup { set kept::resting {} } -result {{Parts of this chart are missing: its service is busy.
+© The mappers} {} {{online refresh https://maps.example.org/style.json}} 1}
+
 test setup.online-1 {the first screen leads to the online charts} -body {
     screen_on phone
     start::show
@@ -214,14 +231,14 @@ test online.kept-1 {the page "Charts" shows the room of the online charts, and l
 test online.network-1 {a file is read only when the core says so, and nothing else than http goes out} -body {
     screen_on computer
     set small [info body ::net::small]
-    proc ::net::small {id url command} { lappend ::sent $url }
+    proc ::net::small {id url command args} { lappend ::sent $url }
     set ::sent {}
     set path [file join $::root app/theme.css]
     online::Load ok [list get 1 $path 0]
     online::Load ok [list get 2 $path 1]
     online::Load ok [list get 3 ftp://example.org/a 0]
     online::Load ok [list get 4 HTTP://boat.local/a 0]
-    proc ::net::small {id url command} $small
+    proc ::net::small {id url command args} $small
     list [lmap c [core::calls {online give *}] { list [lindex $c 2] [string match "*Frame.card*" [lindex $c 3]] [lindex $c 4] }] $::sent
 } -result {{{1 0 0} {2 1 200} {3 0 0}} HTTP://boat.local/a}
 
