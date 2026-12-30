@@ -916,7 +916,7 @@ proc page::Wrap {} {
             foreach c {0 2} { grid columnconfigure $w.c $c -minsize [expr {$low1 ? 60 : 0}] }
             Under $w [expr {$low1 || $all - 48 - [winfo reqwidth $w.c] < 75}]
             grid columnconfigure $w.c 1 -weight 1
-            letters::whole $w.c.now [expr {$all - 40 - ($low1 ? 128 : 92)}] 17 bold
+            letters::whole $w.c.now [expr {$all - 40 - ($low1 ? 128 : 92)}] 17 bold \n
         }
         if {[letters::huge] && [winfo exists $w.rule] && ![winfo exists $w.picture] && ![winfo exists $w.c.b0]} {
             foreach c [list $w.both $w.c $w.word] { if {[winfo exists $c]} { Under $w [Tight $w $c $all]; break } }
