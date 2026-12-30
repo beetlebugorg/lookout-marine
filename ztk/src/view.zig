@@ -213,12 +213,13 @@ fn show(w: *Widget, f: surface.Frame) void {
 }
 
 /// The frame is not on the screen. The first time this asks for another one, as a chart at
-/// rest draws none by itself. After that the next frame of the core has to do.
+/// rest draws none by itself. After that the next frame of the core has to do. The memory can
+/// be full here, so this takes none.
 fn lose(d: *Data) void {
     screen.lost();
     if (d.lost) return;
     d.lost = true;
-    ch.act(kickJob, {}) catch {};
+    chart.Chart.wake(ch);
 }
 
 /// Ends a picture that shows no more.
