@@ -76,6 +76,24 @@ test choose.cell-5 {on a phone it shares one line with the ships, above the numb
     }
 } -result {{1 1 1 1} {1 1 1 1}}
 
+test choose.cell-6 {with no number in the bar the chart keeps its width in each window, and the free room is beside it} -body {
+    set out {}
+    foreach size {1280x800 1920x1080} {
+        bar $size
+        change::Mark chart 1
+        set ::hud::states {}
+        set ::screen::form ""
+        screen::layout
+        drive::Wait 300
+        drive::Settle
+        set c .bar.chart
+        lappend wide [winfo width $c]
+        # The buttons stay at the right end.
+        lappend out [hud::bare] [expr {[winfo rootx .follow] - [winfo rootx $c] - [winfo width $c] > 200}] [expr {[winfo rootx .bar] + [winfo width .bar] - [winfo rootx .compass] - [winfo width .compass] < 20}]
+    }
+    concat $out [expr {[lindex $wide 0] == [lindex $wide 1]}]
+} -result {1 1 1 1 1 1 1}
+
 test choose.maps-1 {the cell comes by itself with the first raster map, stays in each water, goes with the last map, and leaves the speed and the depth} -body {
     lmap size {320x568 390x844 852x393 1024x768 1280x800} {
         bar $size

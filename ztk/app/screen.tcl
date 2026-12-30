@@ -813,8 +813,12 @@ proc screen::Bar {width h} {
     $n configure -height 1
     if {$one} {
         set tail [expr {$begin + 2 * $across - 1}]
-        # The free room is never at the right of the buttons, also with no number.
-        if {![llength $numbers]} { grid columnconfigure $n [expr {$begin - 2}] -weight 1 }
+        # The free room is never at the right of the buttons, also with no number. Beside the
+        # chart or the ships it is an empty column, so no part of them grows with the window.
+        if {![llength $numbers]} {
+            if {[llength $upper]} { incr tail }
+            grid columnconfigure $n [expr {[llength $upper] ? $tail - 1 : $begin - 2}] -weight 1
+        }
         # In a wide window a line stands below the position, so it is in the middle too.
         if {$fix} {
             grid .bar.fix -in $n -row 0 -column 2 -rowspan $lines -sticky nsew
