@@ -30,8 +30,7 @@ proc commands::Has {id flag} { variable all; expr {$flag in [lindex [dict get $a
 proc commands::can {id} {
     # Nothing works below the page of a computer that cannot draw. See `nodraw`.
     if {[winfo exists .nodraw]} { return 0 }
-    # With no picture on the screen nobody would see the change, and it would stay for later.
-    if {[Has $id picture] && 1 ni [lmap p [hud::pictures] { dict get $p active }]} { return 0 }
+    if {[Has $id picture] && [hud::pictures] eq ""} { return 0 }
     if {[Has $id pictures] && [charts::WithPictures] eq ""} { return 0 }
     expr {![Has $id chart] || [chart::There]}
 }

@@ -89,6 +89,7 @@ tcl water "$made" -76.47 38.97
 boat boat
 boat follow MOVE=1 QUIET=16
 boat symbols QUIET=30
+boat ships QUIET=60
 chart=$made
 boat rest QUIET=40 MOVE=1
 cp "$made" "$all/other.${made##*.}"

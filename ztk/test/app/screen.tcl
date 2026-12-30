@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/choose hud/facts hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/ships qr hud/here hud/change hud/choose hud/facts hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins settings/bar boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 # With no display a picture comes at another time than a timer, and a test steps the timers. The
@@ -238,7 +238,7 @@ proc core::screen {} {
             return
         }
         set rows [expr {$::core::open ? $::core::table : ""}]
-        {*}[lindex $args end] ok [expr {[dict get $args -down] ? [lreverse $rows] : $rows}]
+        {*}[lindex $args end] ok [expr {[dict getdef [lrange $args 0 end-2] -down 0] ? [lreverse $rows] : $rows}]
     }
     # The core gives each key of a set, and a test only those that it is about.
     does library {verb args} {

@@ -12,7 +12,7 @@
 # All of it is one text, so a screen reader says it as one: the digits of Inter are all
 # as wide as the space U+2007, which fills a place with no digit.
 #
-# A press on it opens the panel of the position (app/hud/here.tcl). When the source is
+# A press on it opens "Go to a place" (app/chart/goto.tcl). When the source is
 # silent, the time since then stands in its place, and never an old position: a boat
 # length matters here. With no source a press opens "Boat data".
 
@@ -55,8 +55,14 @@ bind HudFix <Key-Return> hud::Pressed
 
 proc hud::Pressed {} {
     variable written
-    if {[change::on]} return
-    if {$written eq ""} { page::open "Boat data" } else { here::show }
+    if {![change::free]} return
+    if {[goto::shown]} { goto::close; return }
+    if {$written eq ""} { page::open "Boat data" } else { goto::place bar }
+}
+# Blue while the panel of the position is open
+proc hud::Lit {on} {
+    variable fix
+    foreach w [list $fix {*}[winfo children $fix]] { app::class $w [expr {$on ? "add" : "remove"}] chosen }
 }
 proc hud::written {} { variable written; return $written }
 
@@ -106,8 +112,8 @@ proc hud::Narrows {on} {
     app::class $fix.text [expr {$on ? "add" : "remove"}] foot
     foreach w [winfo children $fix] { grid forget $w }
     if {$on} {
-        grid $fix.who -row 0 -column 0 -padx {0 5}
-        grid $fix.text -row 0 -column 2 -sticky ns
+        grid $fix.who -row 0 -column 0 -padx {0 5} -pady 0 -sticky e
+        grid $fix.text -row 0 -column 2 -sticky ns -padx {0 10} -pady 0
     } else {
         grid $fix.who -row 0 -column 0 -sticky w -padx 0
         grid $fix.far -row 0 -column 1 -sticky w -padx {8 0}
@@ -117,6 +123,8 @@ proc hud::Narrows {on} {
     $fix.text configure -font TkDefaultFont
     set ::hud::fitted ""
     grid rowconfigure $fix 0 -weight $on
+    grid columnconfigure $fix 0 -weight $on
+    grid columnconfigure $fix 1 -weight [expr {!$on}]
     Fix
     Strip
 }

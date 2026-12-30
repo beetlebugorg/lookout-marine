@@ -97,7 +97,7 @@ proc start {source args} { set ::noaa::agreed 0; start::show; drive::Settle; if 
 
 # The chart and the bar
 state "the chart" Settings {}
-state "the position large" "Close the position" { hud::Pressed }
+state "the position large" "Close the position" here::show
 state "the choice of the numbers" Done { change::show }
 state "the chart at rest" Settings at_rest
 state "with no boat" "North is up" {} fix {state none}
@@ -107,8 +107,8 @@ state "away from the boat, at rest" "Back to boat" { at_rest; core::tell Follow 
 state "that follows the boat" "North is up" { core::tell Follow } follow on
 state "a turned chart" "The chart is turned" { core::tell View } view {-76.4 38.9 14 40}
 state "at night" Settings { core::tell Mariner } scheme night
-state "a picture under the chart" "The picture under the chart: Bing" { hud::chosen speed; core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
-state "a picture that is off" "The picture under the chart: Bing, off" { hud::chosen speed; core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
+state "a picture under the chart" "The picture under the chart: Bing" { change::Mark chart 0; core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
+state "a picture that is off" "The picture under the chart: Bing, off" { change::Mark chart 0; core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
 state "an online chart" "" { core::tell Online } online $::harbor
 state "a fault" "Close the message" { screen::note "The marker did not change." 1 }
 state "old charts" "" { core::tell Library } sets $::sets
@@ -137,6 +137,9 @@ state "a finger on a marker" "Copy the position" hold on {200 300} marks {{id 1 
 state "the menu of a place" "What is here?" { chart::menu 200 300; update }
 state "the menu of a marker" "Remove “Reef”" { chart::menu 200 300; update } on {200 300} marks {{id 1 name Reef lon -76.4 lat 38.9}}
 state "go to a place" "Close the place" goto::place
+state "go to a place, on the bar" "Close the place" {hud::Pressed}
+state "the card of the bar" "Edit this bar" {change::menu speed 180}
+state "the page of the bar" "Let Lookout choose" {page::open Settings; page::Choose "Boat bar"}
 state "the scale" "Close the scale" goto::scale
 proc facts {args} { set ::facts::cell ""; set ::choose::here US5MD1MC; choose::show; drive::Settle; {*}$args; drive::Settle }
 set ::known {name US5MD1MC edition 12 update 3 from list at 1766000000 hash ab title {Approaches to Annapolis Harbor and the Severn River} scale 12000 issued 20251114 loaded 1766000000 newer behind}

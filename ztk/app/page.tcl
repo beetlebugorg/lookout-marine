@@ -74,6 +74,8 @@ namespace eval page {
     variable guide {}
     # The width that the page goes to
     variable across 0
+    # The height of a short page since it opened
+    variable tallest 0
     # Where a finger touched the title
     variable press 0
     # The value of each switch, by its path
@@ -99,6 +101,7 @@ proc page::open {name args} {
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     if {[shown]} Leave
     set trail [list [list $name {*}$args]]
+    variable tallest 0
     Make
     screen::layout
 }
@@ -150,6 +153,8 @@ proc page::Large {} {
 }
 # 1 when such a page has a part at the left of its rows: the window is low and wide.
 proc page::Split {} { variable parts; variable trail; expr {[Large] && [lindex $trail end 0] in $parts && $::screen::wide && [winfo width .] >= 720 && ![letters::huge]} }
+# 1 for the list that opens out of the ships in the bar: a card as high as its rows
+proc page::Short {} { variable trail; expr {[lindex $trail 0 0] eq "Table" && [winfo manager .bar.ships] ne ""} }
 proc page::beside {key} {
     set w .page.beside
     if {[winfo exists $w]} { return [list $w 0] }
@@ -162,7 +167,7 @@ proc page::beside {key} {
 # into it.
 proc page::close {} {
     if {![shown]} return
-    if {[dict getdef $::motion::came .page ""] eq "from"} { motion::from .page .bar.turn }
+    if {[dict getdef $::motion::came .page ""] eq "from"} { motion::from .page [expr {[Short] ? ".bar.ships" : ".bar.turn"}] }
     motion::out .page { array unset ::page::value }
     variable trail {}
     variable rows {}
@@ -422,6 +427,9 @@ proc page::Place {x y width height is} {
     # points at most above the bar, so that a part of the chart stays in sight. A
     # short page has free room at its end.
     set high [expr {$sheet && ![letters::huge] && ![Large] ? min($height, 720) : $height}]
+    # Rows that go leave their room, so that nothing jumps under a finger.
+    variable tallest
+    if {[Short]} { set sheet 1; set high [set tallest [expr {min($height, max($tallest, $need))}]] }
     # All four sides again: a layout can run inside `update` above, and then the page stands
     # at the start of its way already.
     place .page -x $x -y [expr {$sheet ? $y + $height - $high : $y}] -width $width -height $high

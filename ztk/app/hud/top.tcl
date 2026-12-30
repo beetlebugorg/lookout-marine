@@ -31,7 +31,7 @@ proc hud::top {w search command} {
     # What stands there while the cross is on nothing that has a name
     button $w.hint -text "Go to a place" -anchor w -command $command
     ztk::class $w.hint add hint
-    button $search -image icon-search -command $command
+    button $search -image icon-place -command $command
     ztk::class $search add round ontop
     ztk::accessible $search -name "Go to a place"
 }

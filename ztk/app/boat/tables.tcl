@@ -132,7 +132,8 @@ proc table::Shut {} {
     variable at
     variable rows {}
     variable known 0
-    if {$at ne ""} { ::lookout::table open {*}$at 0 }
+    # The bar can show the ships too, and then the plugin goes on.
+    if {$at ne "" && !($at eq $::ships::list && [ships::needs])} { ::lookout::table open {*}$at 0 }
     set at ""
 }
 
