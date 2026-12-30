@@ -12,6 +12,9 @@ source [file join $root test/app/plugins.tcl]
 foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix qr hud/here hud/change hud/work hud/what hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
+# With no screen the scripts of `ztk::animate next` run in groups of three or four, and
+# not one for each picture. So a motion in a test makes its steps with the timer of 12 ms.
+set ::motion::pictures 0
 set f [open [file join $root app/theme.css]]
 fconfigure $f -encoding utf-8
 ztk::style add [read $f]
