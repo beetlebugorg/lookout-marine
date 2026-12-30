@@ -122,6 +122,9 @@ jobs:
           start=$(date +%s)
           CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png" prepare
           CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png"
+          # The two drawings of the parts. A part that is gone, or a list in the guide
+          # with other names, makes the run red.
+          sh design/parts.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png"
           echo "The pictures took $(( $(date +%s) - start )) s." >> "$GITHUB_STEP_SUMMARY"
       - name: Make the set
         run: sh docs/pictures.sh pack "$RUNNER_TEMP/png" "$RUNNER_TEMP/out" "$(echo "$GITHUB_SHA" | cut -c1-12)"

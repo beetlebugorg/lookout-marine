@@ -42,6 +42,23 @@ mkdir "$t/lone"; cp "$t/in/ready.webp" "$t/lone/"
 is "and a WebP with no JPEG for the book" "$(pics pack "$t/lone" "$t/o3" lone && echo made || grep -c 'has no JPEG beside it' "$t/out")" 1
 is "and an ID with a slash" "$(pics pack "$t/in" "$t/o4" 'a/b' && echo made || grep -c 'an ID of' "$t/out")" 1
 
+# An SVG with a PNG inside, as design/parts.tcl writes it: the PNG has noise, and far
+# more than 200 KB. A printf of it passes the limit of one argument.
+mkdir "$t/svgin" "$t/svgx"
+convert -size 2200x1400 plasma:fractal -seed 3 "$t/inner.png"
+{ printf '<svg xmlns="http://www.w3.org/2000/svg"><image width="1100" height="700" href="data:image/png;base64,'
+  base64 < "$t/inner.png" | tr -d '\n'; printf '"/><text>Boat</text></svg>\n'; } > "$t/svgin/window-parts.svg"
+pics pack "$t/svgin" "$t/svgout" svg1
+is "an SVG goes into the set with its name" "$(tar -tf "$t/svgout/pictures-svg1.tar" | tr '\n' ' ')" "window-parts.svg "
+tar -xf "$t/svgout/pictures-svg1.tar" -C "$t/svgx"
+is "with at most 200 KB" "$(find "$t/svgx" -type f -size +200k | wc -l | tr -d ' ')" 0
+is "a JPEG inside, for the book, and no PNG" "$(grep -c 'href="data:image/jpeg;base64,' "$t/svgx/window-parts.svg")/$(grep -c 'data:image/png' "$t/svgx/window-parts.svg")" 1/0
+is "and the rest as it was" "$(grep -c '<image width="1100" height="700" href=.*"/><text>Boat</text></svg>$' "$t/svgx/window-parts.svg")" 1
+awk '{ p = index($0, "data:image/jpeg;base64,"); r = substr($0, p + 23); print substr(r, 1, index(r, "\"") - 1) }' "$t/svgx/window-parts.svg" | base64 -d > "$t/inner.jpg"
+is "a JPEG of 1500 wide" "$(identify -format '%m %w' "$t/inner.jpg")" "JPEG 1500"
+mkdir "$t/svgbad"; echo '<svg xmlns="http://www.w3.org/2000/svg"><text>1</text></svg>' > "$t/svgbad/a.svg"
+is "an SVG with no PNG inside: pack stops" "$(pics pack "$t/svgbad" "$t/o5" bad && echo made || grep -c 'needs one PNG inside' "$t/out")" 1
+
 # ---- fetch ----
 export PICTURES_LIST=$t/release/pictures.tsv
 pics fetch

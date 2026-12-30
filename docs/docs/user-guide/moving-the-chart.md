@@ -11,10 +11,10 @@ sidebar_position: 3
 Hold Shift and drag with a mouse, or twist two fingers on a touch screen. The
 chart turns about the center of the view.
 
-The needle of the compass points north the whole time. Press the compass on a
+The needle of the button **North** points north the whole time. Press it on a
 turned chart, and north is up again. Ctrl+↑ does the same.
 
-Press the compass when north is up already, and the chart turns with your boat.
+Press **North** when north is up already, and the chart turns with your boat.
 See [turning the chart course up](your-boat.md#turning-the-chart-course-up).
 
 On a touch screen, the chart starts to turn after a twist of about 18 degrees.

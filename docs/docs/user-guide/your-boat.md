@@ -61,18 +61,18 @@ The track is not saved. It begins empty each time the app starts.
 
 ## Holding the boat on the screen
 
-Press **Back to boat**, and the chart follows your boat. The boat then stays in the
+Press **Boat**, and the chart follows your boat. The boat then stays in the
 lower part of the screen, so you see more of the water ahead.
 
-The button has the outline of a boat, and it stands at the left end of the bar. While the
+The button has the outline of a boat, and it stands near the right end of the bar. While the
 chart follows, it is quiet, and a press ends it.
 
 Drag the chart, and it stops following. Zoom, and it goes on.
 
 ## Turning the chart course up
 
-Press the compass while north is up. The chart turns so that your course points
-up, and goes on turning with your boat. Press the compass again for north up.
+Press **North** while north is up. The chart turns so that your course points
+up, and goes on turning with your boat. Press **North** again for north up.
 
 ## Losing the position and getting it back
 
