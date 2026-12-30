@@ -177,7 +177,9 @@ foreach {name picture} $pictures {
     if {$finger} {
         # A finger moves the chart, so the cross comes.
         # With no display the timers run at once, and the cross would go again.
-        set ::hud::hold 1
+        # So it stays, also when the app arranges the window anew.
+        proc ::hud::Wait {on} {}
+        after cancel $::hud::stop
         set x [expr {$wide / 2}]
         set y [expr {$high / 2}]
         ztk::inject . touch down 1 $x $y
