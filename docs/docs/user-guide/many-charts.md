@@ -157,8 +157,9 @@ Lookout fetches only the charts that changed, so three charts take some seconds.
 can use the chart meanwhile.
 
 The line also comes at the next start, and without the internet, until you have the new
-editions. With nothing new, the page says **Up to date** and **Checked today**. Read this
-before a passage: after more than a week with no look, it says **NOAA may have newer charts**.
+editions. With nothing new, the page **Charts** says **Up to date** and **Checked today**.
+Read this before a passage: after more than a week with no look, it says **NOAA may have
+newer charts**.
 
 :::warning No message does not mean that your charts are new
 Lookout looks only for the charts of NOAA. Our server can be behind NOAA for a time: the
