@@ -117,6 +117,25 @@ turn busy 0
 dict set kept::resting [net::Host $server] 1
 check "and when it comes, the others come too" {[many {*}$paths] eq {{200 20} 20} && [kept::pause] == 0 && $kept::resting eq ""}
 settled
+# An older request gets its answer while the first one asks: the service wants an hour more.
+foreach status {429 503} {
+    dict set kept::resting [net::Host $server] 1
+    turn slow 1
+    forget
+    set ends {}
+    kept::get p $server/keep/never/3.png {apply {{bytes status} { dict set ::ends p $status }}}
+    until {[dict exists $kept::first [net::Host $server]]}
+    kept::get h $server/keep/never/4.png {apply {{bytes status} { dict set ::ends h $status }}}
+    until {[dict exists $kept::held [net::Host $server]]}
+    dict set kept::wants late [list $server/keep/never/5.png {apply {{args} {}}} "" "" ""]
+    kept::Loaded late "" $status {retry-after 3600}
+    set ready [expr {![dict exists $ends p]}]
+    until {[dict size $ends] == 2}
+    until 0 300
+    check "$status while the first one asks: its good answer does not end the new rest" {$ready && [dict get $ends p] == 200 && [dict get $ends h] == 429 && [rests] - [clock milliseconds] > 3500000 && ![string match */4.png* [asked]]}
+    turn slow 0
+    set kept::resting {}
+}
 # Nobody needs the first one any more, so the next one asks.
 dict set kept::resting [net::Host $server] 1
 set end ""

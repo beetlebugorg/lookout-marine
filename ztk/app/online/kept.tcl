@@ -259,7 +259,11 @@ proc kept::Loaded {id bytes status {meta ""}} {
     if {$was_first} { dict unset first $host }
     if {$status == 429 || $status == 503 && [dict exists $meta retry-after] || $status == 0 && $was_first} {
         Rest $url [dict getdef $meta retry-after ""]
-    } elseif {$was_first} { variable resting; dict unset resting $host }
+    } elseif {$was_first && ![Rests $url]} {
+        # An answer to another file can have asked for a new rest since. That one stays.
+        variable resting
+        dict unset resting $host
+    }
     if {$was_first} { after idle [list kept::Held $host] }
     if {$status == 304 && $was ne ""} {
         dict unset down [net::Host $url]
