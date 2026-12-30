@@ -70,6 +70,8 @@ pub const Ring = struct {
     pub const Drew = union(enum) {
         frame: *ztk.external.Texture,
         no_frame,
+        /// It would be the last one again (`lookout_set_keeps_picture`).
+        same,
         /// ztk still has each texture.
         busy,
         failed,
@@ -83,6 +85,7 @@ pub const Ring = struct {
         return switch (c.lookout_render_texture(h, s.core)) {
             1 => .{ .frame = &s.shown.tex },
             0 => .no_frame,
+            2 => .same,
             else => .failed,
         };
     }

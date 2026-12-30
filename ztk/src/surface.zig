@@ -49,6 +49,9 @@ pub const Screen = struct {
     ring: ?shared.Ring = null,
     /// The size that `ring` was made for, in pixels.
     ring_size: [2]u32 = .{ 0, 0 },
+    /// What the last frame was put for. While that is as now, the core has not to draw the
+    /// same picture again.
+    held: ?Held = null,
 
     lock: std.Io.Mutex = .init,
     // Under `lock`:
@@ -59,8 +62,12 @@ pub const Screen = struct {
     leaps: ?way.Way = null,
     /// A widget shows the frames.
     viewed: bool = false,
+    /// How often a widget began or ended to show the frames. A new one has no picture yet.
+    views: u32 = 0,
     /// Memory for the pixels of the next frames.
     spare: [2][]u8 = .{ &.{}, &.{} },
+
+    const Held = struct { w: u32, h: u32, trip: u32, views: u32, texture: bool };
 
     pub fn surface(s: *Screen, arrive: *const fn () void, motion: *const fn () ?way.Motion, at: *const fn () ?u32) chart.Surface {
         return .{ .ctx = s, .open = open, .draw = draw, .close = close, .leap = leap, .arrive = arrive, .motion = motion, .trip = at };
@@ -81,6 +88,7 @@ pub const Screen = struct {
     pub fn setViewed(s: *Screen, on: bool) void {
         s.lock.lockUncancelable(s.io);
         s.viewed = on;
+        s.views += 1;
         s.lock.unlock(s.io);
         if (!on) s.discard(s.take().frame);
     }
@@ -137,6 +145,7 @@ pub const Screen = struct {
     /// The textures of a chart end before it.
     fn close(ctx: ?*anyopaque, h: *c.Handle) void {
         const s: *Screen = @ptrCast(@alignCast(ctx.?));
+        s.held = null;
         if (!shared.available) return;
         if (s.ring) |*r| r.destroy(@ptrCast(h));
         s.ring = null;
@@ -144,16 +153,19 @@ pub const Screen = struct {
 
     fn draw(ctx: ?*anyopaque, h: *c.Handle, size: chart.Size) chart.Surface.Drawn {
         const s: *Screen = @ptrCast(@alignCast(ctx.?));
-        const viewed = blk: {
+        const viewed, const views, const trips = blk: {
             s.lock.lockUncancelable(s.io);
             defer s.lock.unlock(s.io);
             // The main thread is behind: a frame that nobody sees is lost work.
             if (s.viewed and s.next != null) return .busy;
-            break :blk s.viewed;
+            break :blk .{ s.viewed, s.views, s.trips };
         };
         const w = px(size.w, size.density);
         const ht = px(size.h, size.density);
-        if (shared.available and s.share and viewed) {
+        const texture = shared.available and s.share and viewed;
+        const now: Held = .{ .w = w, .h = ht, .trip = trips, .views = views, .texture = texture };
+        c.lookout_set_keeps_picture(h, @intFromBool(viewed and std.meta.eql(s.held, now)));
+        if (texture) {
             if (s.ring != null and !std.meta.eql(s.ring_size, .{ w, ht })) close(s, h);
             if (s.ring == null) s.ring = shared.Ring.create(@ptrCast(h));
             s.ring_size = .{ w, ht };
@@ -161,10 +173,11 @@ pub const Screen = struct {
                 .frame => |t| {
                     t.retain();
                     s.put(.{ .w = r.w, .h = r.h, .of = .{ .texture = t } });
+                    s.held = now;
                     return .drawn;
                 },
                 .busy => return .busy,
-                .no_frame => return .later,
+                .no_frame, .same => return .later,
                 .failed => {},
             };
             s.refuse(h);
@@ -177,6 +190,7 @@ pub const Screen = struct {
             return .later;
         }
         s.put(.{ .w = w, .h = ht, .of = .{ .pixels = pixels } });
+        s.held = now;
         return .drawn;
     }
 

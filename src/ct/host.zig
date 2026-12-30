@@ -145,6 +145,9 @@ pub const Host = struct {
     sprite: ?ct.sprite.Sprite = null,
     glyph_atlas: ?ct.glyphs.GlyphAtlas = null,
     sprite_uploaded: u32 = 0,
+    /// One more for each change of what the GPU draws from. With the same number and the
+    /// same uniforms it draws the same picture.
+    sent: u64 = 0,
     /// The scene that was up when the sheets last changed. It has the places of
     /// its signs in the old sheets, so the GPU keeps those until the next scene.
     sheets_after: ?u64 = null,
@@ -255,6 +258,7 @@ pub const Host = struct {
             .native_handle = opts.native_handle,
             .native_kind = opts.native_kind,
         }) catch return Error.SurfaceFailed;
+        self.sent += 1;
         // A fresh device holds none of the old one's buffers or textures.
         self.uploaded = .{};
         self.sprite_uploaded = 0;
@@ -296,6 +300,7 @@ pub const Host = struct {
             defer self.gpu_mu.unlock();
             const g = if (self.g) |*g| g else return;
             g.resize(width_pt, height_pt);
+            self.sent += 1;
         }
         self.m.setViewport(@floatFromInt(width_pt), @floatFromInt(height_pt));
     }
@@ -307,6 +312,7 @@ pub const Host = struct {
         defer self.gpu_mu.unlock();
         const g = if (self.g) |*g| g else return;
         g.setPixelDensity(d);
+        self.sent += 1;
     }
 
     pub fn pixelDensity(self: *const Host) f32 {
@@ -627,7 +633,13 @@ pub const Host = struct {
         const g = if (self.g) |*g| g else return;
         if (!self.sheetsFit()) return;
         self.syncAtlases();
-        _ = self.m.uploadIfChanged(g, &self.uploaded) catch {};
+        self.upload(g) catch {};
+    }
+
+    fn upload(self: *Host, g: *ct.gpu.Gpu) !void {
+        // Also with an error: a part of the scene can be there.
+        errdefer self.sent += 1;
+        if (try self.m.uploadIfChanged(g, &self.uploaded)) self.sent += 1;
     }
 
     /// Before a sheet changes. The worker reads the sheets, so its build ends
@@ -948,6 +960,7 @@ pub const Host = struct {
         const g = if (self.g) |*gg| gg else return;
         if (self.sprite) |*sp| {
             if (self.sprite_uploaded != sp.generation) {
+                self.sent += 1;
                 // Only the rows the batch touched, when the resident texture
                 // still has the sheet's shape. The full sheet at library
                 // scale measured 20-64 ms a send, once per missing-symbol
@@ -963,6 +976,7 @@ pub const Host = struct {
         }
         if (self.glyph_atlas) |*ga| {
             if (self.glyphs_dirty) {
+                self.sent += 1;
                 const rgba = ga.toRgba(self.alloc) catch return;
                 defer self.alloc.free(rgba);
                 g.uploadGlyphAtlas(rgba, ga.width, ga.height) catch return;
@@ -1042,6 +1056,7 @@ pub const Host = struct {
 
     pub fn clearOverlay(self: *Host) void {
         if (self.g) |*g| g.clearOverlay();
+        self.sent += 1;
     }
 
     // ---- the frame ------------------------------------------------------------
@@ -1180,7 +1195,7 @@ pub const Host = struct {
         const t0 = clock.ticksUs();
         self.update();
         const t1 = clock.ticksUs();
-        _ = self.m.uploadIfChanged(&self.g.?, &self.uploaded) catch return null;
+        self.upload(&self.g.?) catch return null;
         const t2 = clock.ticksUs();
         self.prof_update_us = t1 - t0;
         self.prof_upload_us = t2 - t1;
@@ -1272,7 +1287,7 @@ pub const Host = struct {
         self.gpu_mu.lock();
         defer self.gpu_mu.unlock();
         const g = if (self.g) |*g| g else return Error.SurfaceFailed;
-        _ = try self.m.uploadIfChanged(g, &self.uploaded);
+        try self.upload(g);
         return g.renderOffscreen(self.alloc, self.m.uniforms());
     }
 
