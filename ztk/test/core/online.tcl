@@ -7,6 +7,9 @@ set f [open $dir/port]
 set server http://127.0.0.1:[read $f]
 close $f
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+# The page "Shown now" loads a picture of each chart that Lookout offers. Here this server
+# gets those requests too, and never the true one.
+set net::instead [list https://tiles.openwaters.io $server]
 # The clock with no screen jumps from timer to timer, so 30 seconds are over
 # before a file is here.
 set net::quiet 1000000000
