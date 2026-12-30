@@ -1101,6 +1101,8 @@ test "a person in the water sounds with the first signal, whatever the boat does
     }
     try std.testing.expectEqual(@as(usize, 1), distressAlarms(rig.log));
     try must(!alarmed(rig.log), "no alarm about a ship");
+    try must(picksHave(rig.ov, "Person in the water"), "the symbol says what it is");
+    try must(!picksHave(rig.ov, "CPA"), "a person does not pass");
     try must(!rig.log.has("trapped"), "nothing trapped");
 }
 
@@ -1149,6 +1151,15 @@ test "the list has the time since the last report of a silent target, and the al
         try rig.ais.upsert(.{ .mmsi = mmsi, .lat = latAt(5_000), .lon = lonAt(5_000), .sog = 5, .ts_ms = broker.wallMs() - age_ms }, test_source);
         try Row.wait(&rig, mmsi, state, silent);
     }
+    // Somebody tests a beacon right ahead of the boat, inside the limit of the collision
+    // alarm. That is about ships, and nobody waits there.
+    try rig.ais.upsert(.{ .mmsi = 974899001, .lat = latAt(1_500), .lon = lonAt(0), .sog = 0, .under_test = true, .ts_ms = broker.wallMs() }, test_source);
+    try Row.wait(&rig, 974899001, null, false);
+    for (0..10) |_| {
+        try publishOwnShip(rig.vessels, 1_000);
+        broker.sleepMs(50);
+    }
+    try must(try Row.has(&rig, 974899001, null, false), "a test is no alarm");
 }
 
 test "a beacon calls with no place, a test is silent, and the place comes later" {

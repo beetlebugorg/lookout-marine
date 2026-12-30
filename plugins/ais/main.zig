@@ -707,7 +707,7 @@ const Pick = struct {
         if (t.cog_deg) |c| self.add("COG", "{d:.0}\u{00b0}", .{c});
         if (t.heading_deg) |h| self.add("HDG", "{d:.0}\u{00b0}", .{h});
         // How close it passes and when, or why nobody knows
-        if (t.mmsi >= 10_000_000) {
+        if (targets.passes(t.mmsi)) {
             const pass = passOf(t, sol, if (gateOf(t.mmsi)) |g| g.in_gate else false);
             if (pass.why()) |why| {
                 self.add("CPA", "{s}", .{why});

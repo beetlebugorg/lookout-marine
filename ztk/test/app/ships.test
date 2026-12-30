@@ -73,17 +73,6 @@ test ships.distress-4 {a ship that must be met comes first, and one that went si
     list [lindex [both [list $gate [last 7 972899001 alarm ""]] $::live] 0 0] [lindex [both [list $silent] $::live] 0]
 } -result {{Ships {Pass 0.22 nm} {4 min} 1} {{Ship {Ship 2 min ago} {0.92 nm} {}} 1 {Alarm. Ship, 0.92 nm, heard 2 min ago}}}
 
-test ships.distress-5 {the list says where a person in the water is, and no pass} -body {
-    set row [last 7 972899001 alarm 240]
-    dict set row cells [lreplace [dict get $row cells] 0 0 "Person in the water"]
-    foreach {at value} {5 2 6 240 7 ahead} { dict set row cells [lreplace [dict get $row cells] $at $at $value] }
-    fleet 390x844 [list $row]
-    ships::Pressed
-    drive::Settle
-    set out [string map [list \u00a0 " "] [drive::names]]
-    list [string match "*Person in the water*" $out] [string match -nocase "*pass*" $out] [regexp -nocase {heard 4 min ago} $out]
-} -cleanup { page::close } -result {1 0 1}
-
 test ships.words-4 {no ship never reads like an all clear: each reason has its own words} -body {
     set out {}
     foreach {rows reports} [list {} {state none} {} $::live {} {value 0 age 250 state lost}] {

@@ -77,7 +77,7 @@ Your script must show an alarm and sound it. The commands do neither.
 ok {{plugin org.beetlebug.ais key targets title {AIS Targets} ... columns {{key name label Ship type text} {key mmsi label MMSI type text} {key range label Range type distance} ...
 % lookout::table open org.beetlebug.ais targets 1
 % lookout::table rows org.beetlebug.ais targets -sort range -command answer
-ok {{id t899000001 at {... ...} cells {{} 899000001 ... alarm}}}
+ok {{id t899000001 at {... ...} cells {{} 899000001 ... alarm {}}}}
 % lookout::table open org.beetlebug.ais targets 0
 ```
 
