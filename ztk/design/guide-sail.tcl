@@ -1,5 +1,9 @@
 go 38.9690 -76.4590 12000
 take chart
+size tall
+go 38.9760 -76.4590 12000
+take chart-tall
+size desktop
 go 38.9690 -76.4590 12000
 screen::scheme night
 take night
