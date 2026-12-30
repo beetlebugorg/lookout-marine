@@ -47,6 +47,7 @@ export PICTURES_LIST=$t/release/pictures.tsv
 pics fetch
 is "fetch puts each picture of the list into the folder" "$(ls "$t/img" | tr '\n' ' ')" "phone-menu.jpg phone-menu.webp ready.jpg ready.webp rest.jpg rest.webp "
 is "the same bytes" "$(sum "$t/img/rest.jpg")" "$(sum "$t/x/rest.jpg")"
+is "git ignores each picture of the set, and the file that says so" "$(grep -v '^#' "$t/img/.gitignore" | tr '\n' ' ')" "/.gitignore /phone-menu.jpg /phone-menu.webp /ready.jpg /ready.webp /rest.jpg /rest.webp "
 is "and the set stays in the cache" "$(ls "$t/cache/lookout-pictures")" pictures-test1.tar
 mv "$t/release/pictures-test1.tar" "$t/release/away"
 pics fetch

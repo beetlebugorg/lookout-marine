@@ -75,6 +75,11 @@ fetch() {
   mkdir -p "$img"
   n=0
   while IFS="$(printf '\t')" read -r f s; do cp "$t/set/$f" "$img/$f"; n=$((n + 1)); done < "$t/want"
+  # git ignores the pictures of the set, and this file, but no picture
+  # that a person keeps in git beside them.
+  { echo "# Written by docs/pictures.sh fetch: the pictures of the set $1."
+    echo "/.gitignore"
+    cut -f1 "$t/want" | sed 's|^|/|'; } > "$img/.gitignore"
   say "put $n pictures of $1 into $img"
 }
 
