@@ -230,9 +230,20 @@ Button.choice { min-height: 46px; min-width: 76px; }
 Button.to { min-height: 48px; min-width: 48px; font-weight: 400; color: var(--soft); }
 Button.to.low { min-height: 28px; }
 Button.chosen { color: var(--go); }
+Frame.tile { background: transparent; border: 1px solid var(--line); border-radius: 6px; }
+Frame.tile.chosen { border: 3px solid var(--go); }
+Button.name { min-height: 48px; border-radius: 0; }
 Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; }
-Button.section { min-height: 48px; min-width: 176px; padding: 0 14px; }
-Button.picked, Button.picked:hover { background: var(--line); }
+Frame.side { background: var(--press); border: 0; }
+Frame.rows.beside { max-width: 640px; }
+Label.sign, Button.section { color: var(--soft); }
+Button.section { flex-shrink: 0; min-height: 48px; min-width: 264px; padding: 0 16px; border-radius: 0; gap: 12px; color: var(--ink); }
+Button.section:hover { background: var(--line); }
+Button.picked, Button.picked:hover { background: var(--go); color: var(--goink); }
+Frame.side.tight Button.section { min-height: 44px; }
+Label.worth { font-size: 14px; font-weight: 400; color: var(--soft); }
+Label.worth.picked { color: var(--goink); }
+Label.now { font-size: 17px; font-weight: 600; border: 0 solid var(--line); border-width: 0 1px; }
 Checkbutton.switch { background: transparent; min-height: 48px; padding: 0; font-size: 25px; outline: 3px solid transparent; }
 Checkbutton.switch:focus-visible { outline-color: var(--go); border-radius: 6px; }
 Checkbutton.switch::indicator { background-color: var(--soft); color: var(--card); border: 0; border-radius: 16px; }

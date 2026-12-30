@@ -11,7 +11,7 @@ namespace eval charts {
 
 page::define Charts charts::Page
 page::define Set charts::One charts::Name
-page::section Charts charts::Short
+page::section Charts charts::Short charts
 
 proc charts::Short {} {
     set n [llength [::lookout::library list]]

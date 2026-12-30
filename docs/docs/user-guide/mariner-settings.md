@@ -9,13 +9,13 @@ sidebar_position: 4
 Press the three lines in the bar, then **Settings**, or Ctrl+, (Command on a Mac). Every change shows on
 the chart at once, and Lookout keeps it. There is no button to save.
 
-## Choosing the colors and the detail
+## Choosing the colors, and how much the chart shows
 
 ![The page Display](../img/settings-display.webp)
 
 **Colors.** Day, dusk, or night. At night the bar and the pages are dark too.
 
-**Detail.**
+**How much the chart shows.**
 
 - **Base** is the least that a chart may show. It is not enough to find your way:
   many marks and dangers are not on it.
@@ -64,7 +64,7 @@ at your number, it draws the next **deeper** one. Ask for 7 m, and you can get t
 shallowest water. Water from the second number on has the color of the deep. They do not
 move the safety line.
 
-**Bold depth numbers.** Numbers up to this depth are bold. It changes only the
+**Bold numbers.** Numbers up to this depth are bold. It changes only the
 numbers, and not the colors.
 
 **Colors of the water.** Two or four. With two, there is only safe and not safe.

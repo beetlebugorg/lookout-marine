@@ -8,4 +8,4 @@ proc about {} {
     page::to Licenses "The parts of this app, and their terms" "" {page::go Licenses}
 }
 page::define About about
-page::section About
+page::section About "" notice

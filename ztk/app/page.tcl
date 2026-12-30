@@ -1,8 +1,9 @@
 # The panel with pages: the settings, the charts, and what else a person opens.
 #
 #   page::define NAME BODY ?TITLE?   a page. BODY is a command that writes its rows
-#   page::section NAME ?VALUE?       puts the page into the list of "Settings".
-#                                    VALUE is a command that gives a short text
+#   page::section NAME ?VALUE? ?SIGN?      puts the page into the list of "Settings".
+#                                    VALUE is a command that gives a short text, and
+#                                    SIGN is the name of an icon
 #   page::open NAME ?ARGUMENT ...?   opens the panel at a page
 #   page::go NAME ?ARGUMENT ...?     a page behind the one that is open
 #   page::back    page::close
@@ -47,7 +48,7 @@
 namespace eval page {
     # NAME to {BODY TITLE}
     variable pages {}
-    # NAME VALUE ... of the list "Settings"
+    # NAME {VALUE SIGN} ... of the list "Settings"
     variable sections {}
     # The pages from the first one to the open one, each {NAME ARGUMENT ...}
     variable trail {}
@@ -80,7 +81,7 @@ namespace eval page {
 }
 
 proc page::define {name body {title ""}} { variable pages; dict set pages $name [list $body $title] }
-proc page::section {name {value ""}} { variable sections; dict set sections $name $value }
+proc page::section {name {value ""} {sign settings}} { variable sections; dict set sections $name [list $value $sign] }
 
 proc page::shown {} { motion::here .page }
 
@@ -199,9 +200,15 @@ proc page::Make {} {
     button .page.top.close -image icon-close -width 44 -height 56 -command page::close
     ztk::accessible .page.top.close -name Close
     frame .page.side
+    label .page.side.title -text Settings -anchor w
+    ztk::class .page.side.title add title
+    frame .page.side.rows
+    pack .page.side.title -fill x -padx {16 4} -pady {21 7}
+    pack .page.side.rows -fill both -expand 1
     frame .page.line -width 1
     # In a low window the list is longer than the panel, so it scrolls too.
-    ztk::class .page.side add view
+    ztk::class .page.side add side
+    ztk::class .page.side.rows add view
     ztk::class .page.line add rule
     # The part that scrolls
     frame .page.view
@@ -298,7 +305,6 @@ proc page::Fill {} {
     Side
     set deep [expr {[llength $trail] > ([Beside] ? 2 : 1)}]
     if {$title ne ""} { set name [{*}$title {*}$args] }
-    if {[Beside] && !$deep} { set name Settings }
     # The first page of the setup has a page before it too.
     if {$guide ne ""} { set deep 1 }
     set word [expr {$guide eq "" ? "" : [{*}[dict get $guide close] [lindex $trail end 0]]}]
@@ -312,7 +318,7 @@ proc page::Fill {} {
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
     pack forget .page.top.back
     if {$deep} { pack .page.top.back -side left -before .page.top.title }
-    pack configure .page.top.title -padx [list [expr {$deep ? 4 : 19}] 4]
+    pack configure .page.top.title -padx [list [expr {$deep ? 4 : [Beside] ? 20 : 19}] 4]
     Wrap
 }
 
@@ -321,18 +327,34 @@ proc page::Side {} {
     set trail [Shown]
     if {[winfo exists .page.beside]} { grid .page.beside -row 1 -column 0 -sticky nsew }
     grid .page.view -rowspan [expr {[winfo exists .page.beside] ? 2 : 1}]
-    if {![Beside]} { grid remove .page.side .page.line; return }
-    grid .page.side -row 1 -column 0 -sticky ns -padx {12 0}
-    grid .page.line -row 1 -column 1 -sticky ns -padx {12 0} -pady {0 16}
+    # With the list beside it, a page has its own name above its rows.
+    set is [Beside]
+    grid configure .page.top -column [expr {$is ? 2 : 0}] -columnspan [expr {$is ? 1 : 3}] -padx [expr {$is ? {0 1} : 1}]
+    if {$is} { ztk::class .page.view.rows add beside } else { ztk::class .page.view.rows remove beside }
+    if {!$is} { grid remove .page.side .page.line; return }
+    grid .page.side -row 0 -rowspan 3 -column 0 -sticky ns -padx {1 0} -pady 1
+    grid .page.line -row 0 -rowspan 3 -column 1 -sticky ns
     set n 0
-    foreach name [dict keys $sections] {
-        set b .page.side.s$n
+    dict for {name about} $sections {
+        lassign $about value sign
+        set b .page.side.rows.s$n
         if {![winfo exists $b]} {
-            button $b -text $name -anchor w -command [list page::Choose $name]
+            button $b -text $name -image icon-$sign -compound left -anchor w -command [list page::Choose $name]
+            # An item of the view, so in a low window the list scrolls.
             ztk::class $b add section
             flex $b
+            # The value of now, at the right end of the button
+            label $b.now
+            ztk::class $b.now add worth
+            place $b.now -relx 1 -x -16 -rely 0.5 -anchor e
+            bind $b.now <ButtonRelease-1> [list page::Press $b %W %x %y]
         }
-        ztk::class $b [expr {[lindex $trail 1 0] eq $name ? "add" : "remove"}] picked
+        set now [expr {$value eq "" ? "" : [{*}$value]}]
+        Set $b.now $now
+        ztk::accessible $b -name $name -description $now
+        set is [expr {[lindex $trail 1 0] eq $name ? "add" : "remove"}]
+        ztk::class $b $is picked
+        ztk::class $b.now $is picked
         incr n
     }
 }
@@ -342,9 +364,26 @@ proc page::Choose {name} { variable trail; set trail [list Settings [list $name]
 # "Settings" on a narrow window: a row for each section.
 proc page::List {} {
     variable sections
-    dict for {name value} $sections {
+    dict for {name about} $sections {
+        lassign $about value sign
         to $name "" [expr {$value eq "" ? "" : [{*}$value]}] [list page::go $name]
+        Sign $sign
     }
+}
+
+# The row before gets a sign at its left.
+proc page::Sign {sign} {
+    variable rows
+    variable order
+    variable value
+    set w [dict get $rows [lindex $order end]]
+    if {[winfo exists $w.sign]} return
+    label $w.sign -image icon-$sign
+    ztk::class $w.sign add sign
+    place $w.sign -x 20 -rely 0.5 -y -1 -anchor w
+    bind $w.sign <ButtonRelease-1> [list page::Press $w.c %W %x %y]
+    set value($w,left) 60
+    Form $w
 }
 page::define Settings page::List
 
@@ -359,7 +398,9 @@ proc page::Place {x y width height is} {
     variable sections
     set sheet [expr {!$is}]
     # With no height for the list beside it, the page is narrow, and keeps its left edge.
-    # Larger text needs the width for the words of the page. In a low window the list scrolls.
+    # Larger text needs the width for the words of the page. In a low window the list has
+    # lower rows, and it scrolls.
+    ztk::class .page.side [expr {[dict size $sections] * 48 + 60 > $height ? "add" : "remove"}] tight
     if {[letters::huge] || $width < 640 || $height < 200} { set is 0; if {!$sheet && $width > 480 && ![Large]} { set width 480 } }
     variable across $width
     variable stands
@@ -387,7 +428,7 @@ proc page::Place {x y width height is} {
 }
 
 proc page::Need {} {
-    set rows [expr {max([winfo reqheight .page.view.rows], [Beside] ? [winfo reqheight .page.side] + 16 : 0)}]
+    set rows [expr {max([winfo reqheight .page.view.rows], [Beside] ? [winfo reqheight .page.side.rows] + 16 : 0)}]
     set pad [dict get [grid info .page.view] -pady]
     set low [expr {$::page::foot ne "" && !$::page::typing ? [winfo reqheight .page.foot] + [lindex [dict get [grid info .page.foot] -pady] end] : 0}]
     expr {[winfo reqheight .page.top] + 8 + $rows + $low + [lindex $pad end] + 4}
@@ -470,13 +511,16 @@ proc page::Named {kind name sub} {
 proc page::Form {w} {
     variable value
     set below $value($w,below)
+    set left [expr {[info exists value($w,left)] ? $value($w,left) : 20}]
     # The thin line below the row lies in this column too.
     set control [lindex [lsearch -all -inline -not -exact [grid slaves $w -column 1] $w.rule] 0]
+    # In a line of its own below the words, a control keeps its place.
+    if {[info exists value($w,under)]} { set control "" }
     # An arrow over a long line is as low as the name: the whole row takes the press.
     # With larger text (2) it is higher than its room there, and stays above the line.
     set arrow [expr {$below < 2 && $control ne "" && "to" in [ztk::class $control]}]
     if {[$w.sub cget -text] eq ""} {
-        grid $w.name -row 0 -column 0 -rowspan [expr {[info exists value($w,under)] ? 3 : 4}] -sticky w -padx {20 8}
+        grid $w.name -row 0 -column 0 -rowspan [expr {[info exists value($w,under)] ? 3 : 4}] -sticky w -padx [list $left 8]
         grid remove $w.sub
     } elseif {$below} {
         grid $w.name -row 0 -column 0 -rowspan 2 -sticky [expr {$arrow ? "sw" : "w"}] -padx {20 8}
@@ -787,7 +831,7 @@ proc page::Choices {w all} {
     # Four stand better as two and two, and three below each other: none is alone.
     if {$line > 1 && $line < $n && $n % $line} { set line [expr {$n % 2 ? 1 : 2}] }
     set named [winfo exists $w.rule]
-    set under [expr {$named && $all - 6 - $n * $one < 90}]
+    set under [expr {$named && ([Narrow [expr {$all + 42}]] || $all - 6 - $n * $one < 90)}]
     if {[dict getdef [array get value $w,form] $w,form ""] eq [list $line $under]} return
     set value($w,form) [list $line $under]
     set i 0
@@ -796,6 +840,8 @@ proc page::Choices {w all} {
     for {set i 0} {$i < $line} {incr i} { grid columnconfigure $w.c $i -weight 1 -uniform one }
     Under $w $under
 }
+
+proc page::Narrow {all} { expr {$all < 430} }
 
 # The control of a row in a line of its own, below the words
 proc page::Under {w under} {
@@ -854,19 +900,23 @@ proc page::Wrap {} {
     if {$all < 100} return
     # Beside a map the foot stands below the map, and has at most the half of the page. With
     # the width of the rows, the two sides took width from each other for ever.
-    set rest $all
+    # A long line is hard to read, so the rows stop at this width (theme.css too).
+    set rest [expr {[Beside] ? min($all, 640) : $all}]
     # The width at the end of its way: a page grows out of a small button.
     variable across
     set low [expr {[Split] && [winfo exists .page.beside] ? $across * 49 / 100 : $all}]
-    set room [expr {$across - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66)}]
+    set room [expr {max(40, $across - ([Beside] ? [winfo reqwidth .page.side] + 3 : 0) - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66))}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {
         set all [expr {[string match .page.foot.* $w] ? $low : $rest}]
         if {[winfo exists $w.c.b0]} { Choices $w $all } elseif {[winfo exists $w.b0]} { Buttons $w $all } elseif {[winfo exists $w.c.now]} {
-            Under $w [expr {$all - 48 - [winfo reqwidth $w.c] < 75}]
+            # In a narrow page the number has a line of its own, with large buttons.
+            set low1 [Narrow $all]
+            foreach c {0 2} { grid columnconfigure $w.c $c -minsize [expr {$low1 ? 60 : 0}] }
+            Under $w [expr {$low1 || $all - 48 - [winfo reqwidth $w.c] < 75}]
             grid columnconfigure $w.c 1 -weight 1
-            letters::whole $w.c.now [expr {$all - 40 - 108}] 17
+            letters::whole $w.c.now [expr {$all - 40 - ($low1 ? 128 : 92)}] 17 bold
         }
         if {[letters::huge] && [winfo exists $w.rule] && ![winfo exists $w.picture] && ![winfo exists $w.c.b0]} {
             foreach c [list $w.both $w.c $w.word] { if {[winfo exists $c]} { Under $w [Tight $w $c $all]; break } }
@@ -881,21 +931,22 @@ proc page::Wrap {} {
         }
         if {[winfo exists $w.bnight]} {
             # The three schemes have letters of one size: those of the longest name.
-            letters::whole $w.bnight [expr {($all - 64) / 3 - 4}] 17
+            letters::whole $w.bnight [expr {($all - 64) / 3 - 10}] 17
             foreach b [list $w.bday $w.bdusk] { $b configure -font [$w.bnight cget -font] }
         }
-        set room [expr {$all - 40}]
+        set room [expr {$all - 20 - ([info exists value($w,left)] ? $value($w,left) : 20)}]
         foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c] && ![info exists value($w,under)]} {
             # A long value has two lines, and leaves the name its room.
             set most [expr {$all * 3 / 5}]
             if {$c eq "$w.c" && [winfo class $c] eq "Button" && [$c cget -text] ne ""} { if {[$c cget -wraplength] != $most} { $c configure -wraplength $most -justify right } } else { set most $all }
-            set room [expr {max(40, $all - 48 - min([winfo reqwidth $c], $most + 40))}]
+            set room [expr {max(40, $room - 8 - min([winfo reqwidth $c], $most + 40))}]
             break
         } }
         if {[winfo exists $w.picture] && ![letters::huge]} { set room [expr {max(40, $room - 72)}] }
         set wrap [list $w.name $room $w.sub $room $w.text $room]
         if {[winfo exists $w.rule] && ![winfo exists $w.picture]} {
-            set below [expr {[winfo exists $w.parts] ? 0 : [font measure [letters 14] [$w.sub cget -text]] > $room}]
+            # Two lines stand beside the control. A longer text has the full width.
+            set below [expr {[winfo exists $w.parts] ? 0 : [font measure [letters 14] [$w.sub cget -text]] > ([letters::larger] ? 1 : 1.8) * $room}]
             if {$below} { dict set wrap $w.sub [expr {$all - 40}]; if {[letters::larger]} { set below 2 } }
             if {$below != $value($w,below)} { set value($w,below) $below; Form $w }
         }
