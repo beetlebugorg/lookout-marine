@@ -9,7 +9,7 @@ name: Release
 # file until the app in ztk/ runs there. A tag carrying a suffix (v0.2.0-rc1)
 # publishes as a prerelease and leaves the tap alone. A workflow_dispatch run builds the
 # artifacts (versioned 0.0.0) without touching a release, for trying the
-# pipeline from a branch.
+# pipeline from a branch, and signs the Windows zip with a trial certificate.
 #
 # Secrets, all in the repository settings:
 #   MACOS_CERT_P12             base64 of the exported Developer ID Application .p12
@@ -23,16 +23,42 @@ name: Release
 #   HOMEBREW_TAP_TOKEN         write access to the homebrew-tap repo; without
 #                              it the release stands and the tap goes stale
 #
-# Windows ships unsigned: there is no Windows certificate yet, so SmartScreen
-# warns on first run. iOS has no artifact here — it needs App Store Connect.
+# Windows: each program of the zip gets a signature of Artifact Signing of
+# Microsoft. windows-sign has no build and runs no script of the repository:
+# it gets the zip of the build, compares its checksum with the one of the
+# build job, signs each .exe and .dll that came with no signature, and zips it
+# again. The DLLs of Microsoft keep their own signature. It runs only for a
+# tag, in the environment windows-signing, and waits there for the yes of the
+# owner. It logs in to Azure with OIDC, so GitHub holds no key and no password.
+# windows-check then compares the signed zip with the zip of the build
+# (scripts/check-windows-signatures.ps1), and the release gets only a zip
+# that passed. A run with no tag signs in windows-trial, with a certificate
+# that the job makes itself, and its zip has "unsigned" in its name.
+#
+# The environment windows-signing: deployment only from tags v*, the owner as
+# the required reviewer, and these variables (none of them is a secret):
+#   AZURE_CLIENT_ID            the app in Microsoft Entra that may sign; its
+#                              federated credential has the subject
+#                              repo:OWNER/lookout-marine:environment:windows-signing
+#   AZURE_TENANT_ID            its tenant
+#   ARTIFACT_SIGNING_ENDPOINT  the endpoint of the region of the account,
+#                              such as https://eus.codesigning.azure.net/
+#   ARTIFACT_SIGNING_ACCOUNT   the name of the signing account
+#   ARTIFACT_SIGNING_PROFILE   the name of the certificate profile
+# A variable of the repository:
+#   WINDOWS_SIGNER_NAME        the name in the certificate, which windows-check
+#                              wants in each signature
+#
+# iOS has no artifact here: it needs App Store Connect.
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
+# Only publish may change a release.
 permissions:
-  contents: write
+  contents: read
 
 env:
   ZIG_VERSION: "0.17.0"
@@ -42,7 +68,7 @@ jobs:
     name: macOS dmg
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -82,9 +108,9 @@ jobs:
           [ "$GITHUB_REF_TYPE" = tag ] || VERSION="0.0.0"
           sh scripts/package-mac.sh "$VERSION" "$GITHUB_RUN_NUMBER"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: macos-dmg
+          name: release-macos-dmg
           path: LookoutMarine-*-macos-arm64.dmg
 
   linux:
@@ -97,7 +123,7 @@ jobs:
           - { arch: x86_64, runner: ubuntu-24.04 }
           - { arch: aarch64, runner: ubuntu-24.04-arm }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -115,9 +141,9 @@ jobs:
           [ "$GITHUB_REF_TYPE" = tag ] || version=0.0.0
           scripts/package-linux.sh "$version"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: linux-${{ matrix.arch }}
+          name: release-linux-${{ matrix.arch }}
           path: |
             LookoutMarine-*-linux-*.tar.gz
             lookout-marine_*.deb
@@ -129,36 +155,218 @@ jobs:
     # x64, not ARM64: the aarch64-windows Zig 0.16.0 binary segfaults whenever
     # it resolves the MSVC libc.
     runs-on: windows-latest
+    outputs:
+      zip: ${{ steps.package.outputs.zip }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
           use-cache: false
 
       - name: Build and package
+        id: package
         shell: bash
         run: |
           version=${GITHUB_REF_NAME#v}
           [ "$GITHUB_REF_TYPE" = tag ] || version=0.0.0
           sh scripts/package-windows.sh "$version"
+          zip=LookoutMarine-$version-windows-x64.zip
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v5
+      # The zip with no signature yet, for windows-sign or windows-trial.
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: windows-zip
+          name: windows-build
           path: LookoutMarine-*-windows-x64.zip
+
+  windows-sign:
+    name: Windows signature
+    # Only these steps see the pass of Azure: no checkout, no build, and each
+    # action with its full hash.
+    if: github.ref_type == 'tag'
+    needs: windows
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      id-token: write
+      contents: read
+    timeout-minutes: 30
+    env:
+      ZIP: ${{ needs.windows.outputs.zip }}
+      SHA256: ${{ needs.windows.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-build
+          path: build
+
+      # Each .exe and .dll with no signature is ours.
+      - name: Unpack the zip of the build
+        id: unpack
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash "build/$env:ZIP" -Algorithm SHA256).Hash
+          if ($hash -ne $env:SHA256) { throw "the zip is not the one of the build job: $hash" }
+          7z x -bd -bso0 -ofiles "build/$env:ZIP"
+          if ($LASTEXITCODE) { throw "7z: $LASTEXITCODE" }
+          $ours = @(Get-ChildItem files -Recurse -File -Include *.exe, *.dll |
+            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' })
+          if (-not $ours) { throw 'the zip has no program to sign' }
+          $ours | ForEach-Object { "to sign: $($_.FullName)" }
+          "files=$($ours.FullName -join ',')" >> $env:GITHUB_OUTPUT
+
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ steps.unpack.outputs.files }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Zip it again
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory signed | Out-Null
+          Push-Location files
+          7z a -tzip -bd -bso0 "../signed/$env:ZIP" .
+          if ($LASTEXITCODE) { throw "7z: $LASTEXITCODE" }
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: windows-signed
+          path: signed/
+
+  windows-trial:
+    name: Windows trial signature
+    # A run with no tag: the steps of windows-sign, with no way to Azure and a
+    # certificate that the job makes itself. Windows trusts no such
+    # certificate, so the zip has "unsigned" in its name.
+    if: github.ref_type != 'tag'
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      ZIP: ${{ needs.windows.outputs.zip }}
+      SHA256: ${{ needs.windows.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-build
+          path: build
+
+      - name: Unpack the zip of the build
+        id: unpack
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash "build/$env:ZIP" -Algorithm SHA256).Hash
+          if ($hash -ne $env:SHA256) { throw "the zip is not the one of the build job: $hash" }
+          7z x -bd -bso0 -ofiles "build/$env:ZIP"
+          if ($LASTEXITCODE) { throw "7z: $LASTEXITCODE" }
+          $ours = @(Get-ChildItem files -Recurse -File -Include *.exe, *.dll |
+            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' })
+          if (-not $ours) { throw 'the zip has no program to sign' }
+          $ours | ForEach-Object { "to sign: $($_.FullName)" }
+          "files=$($ours.FullName -join ',')" >> $env:GITHUB_OUTPUT
+
+      # The time stamp comes from the same server as in windows-sign.
+      - name: Sign with a trial certificate
+        shell: pwsh
+        env:
+          FILES: ${{ steps.unpack.outputs.files }}
+        run: |
+          $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1).FullName
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Lookout trial' `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)
+          New-Item -ItemType Directory signed | Out-Null
+          Export-Certificate -Cert $cert -FilePath signed/trial.cer | Out-Null
+          foreach ($f in $env:FILES -split ',') {
+            & $signtool sign /q /fd SHA256 /sha1 $cert.Thumbprint /tr http://timestamp.acs.microsoft.com /td SHA256 $f
+            if ($LASTEXITCODE) { throw "signtool: $LASTEXITCODE" }
+          }
+
+      - name: Zip it again
+        shell: pwsh
+        run: |
+          Push-Location files
+          7z a -tzip -bd -bso0 "../signed/$($env:ZIP -replace '\.zip$', '-unsigned.zip')" .
+          if ($LASTEXITCODE) { throw "7z: $LASTEXITCODE" }
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: windows-signed
+          path: signed/
+
+  windows-check:
+    name: Windows signature check
+    # No rights. The release gets only a zip that passed, with the list of
+    # its signatures: each program, its checksum, and the time.
+    needs: [windows, windows-sign, windows-trial]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (needs.windows-sign.result == 'success' || needs.windows-trial.result == 'success') }}
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-build
+          path: build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-signed
+          path: signed
+
+      - name: Check each program of the zip
+        shell: pwsh
+        env:
+          ZIP: ${{ needs.windows.outputs.zip }}
+          SIGNER_NAME: ${{ vars.WINDOWS_SIGNER_NAME }}
+        run: |
+          $signed = @(Get-ChildItem signed/*.zip)
+          if ($signed.Count -ne 1) { throw "windows-signed has $($signed.Count) zips" }
+          $trial = @{ Name = 'Lookout trial'; TrialCertificate = 'signed/trial.cer' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if (-not $env:SIGNER_NAME) { throw 'the repository has no variable WINDOWS_SIGNER_NAME' }
+            $trial = @{ Name = $env:SIGNER_NAME }
+          }
+          New-Item -ItemType Directory release | Out-Null
+          $list = "release/$($signed[0].BaseName)-signatures.txt"
+          ./scripts/check-windows-signatures.ps1 -Built "build/$env:ZIP" -Signed $signed[0].FullName -List $list @trial
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item $signed[0].FullName release/
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: release-windows
+          path: release/
 
   publish:
     name: Release
     if: github.ref_type == 'tag'
-    needs: [macos, linux, windows]
+    needs: [macos, linux, windows-check]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Not assets/: the repo has one, and the upload glob must see only the
       # built artifacts.
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: release-*
           path: dist
           merge-multiple: true
       - env:
@@ -180,9 +388,10 @@ jobs:
     if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: release-*
           path: dist
           merge-multiple: true
 
