@@ -675,6 +675,15 @@ proc motion::at {w} {
     expr {[dict exists $cards $w] ? [dict get $cards $w place] : [place info $w]}
 }
 
+# 1 while W grows out of a part, to a place with this X and WIDTH
+proc motion::goes {w x width} {
+    variable cards
+    variable came
+    if {![dict exists $cards $w] || [dict getdef $came $w ""] ne "from"} { return 0 }
+    set at [dict get $cards $w place]
+    expr {[dict get $at -x] == $x && [dict get $at -width] eq $width}
+}
+
 proc motion::Bottom {at} { expr {[dict get $at -y] + ([dict get $at -anchor] eq "sw" ? 0 : [dict get $at -height])} }
 
 proc motion::Fall {w} {

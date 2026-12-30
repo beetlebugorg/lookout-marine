@@ -419,7 +419,9 @@ proc page::Place {x y width height is} {
     grid configure .page.view -padx 0
     # A new page is measured below the window, where nobody sees it. With its place
     # of the start, a picture could show it at the top in full before it came in (#138).
-    if {[winfo manager .page] eq ""} { place .page -x $x -y [expr {[winfo height .] + 100}] -width $width } else { place .page -x $x -width $width }
+    # A page on its way to this place keeps its edges. With the width of the end here, the
+    # next line drew it wide, and the step after that made it narrow again.
+    if {[winfo manager .page] eq ""} { place .page -x $x -y [expr {[winfo height .] + 100}] -width $width } elseif {![motion::goes .page $x $width]} { place .page -x $x -width $width }
     update idletasks
     Wrap
     set need [Need]
