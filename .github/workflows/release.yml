@@ -37,9 +37,9 @@ name: Release
 #
 # The environment windows-signing: deployment only from tags v*, the owner as
 # the required reviewer, and these variables (none of them is a secret):
-#   AZURE_CLIENT_ID            the app in Microsoft Entra that may sign; its
-#                              federated credential has the subject
-#                              repo:OWNER/lookout-marine:environment:windows-signing
+#   AZURE_CLIENT_ID            the client id of the managed identity that may
+#                              sign; its federated credential has the subject
+#                              repo:beetlebugorg@81675/lookout-marine@1305815267:environment:windows-signing
 #   AZURE_TENANT_ID            its tenant
 #   ARTIFACT_SIGNING_ENDPOINT  the endpoint of the region of the account,
 #                              such as https://eus.codesigning.azure.net/
@@ -55,6 +55,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      only:
+        description: "windows: only the Windows jobs, with no Mac signature and no Linux"
+        type: choice
+        options: [all, windows]
+        default: all
 
 # Only publish may change a release.
 permissions:
@@ -62,10 +68,14 @@ permissions:
 
 env:
   ZIG_VERSION: "0.17.0"
+  # Our programs in the Windows zip, which get our signature. A program of
+  # others with no good signature of its own stops the release.
+  WINDOWS_PROGRAMS: LookoutMarine.exe
 
 jobs:
   macos:
     name: macOS dmg
+    if: inputs.only != 'windows'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,6 +125,7 @@ jobs:
 
   linux:
     name: Linux ${{ matrix.arch }}
+    if: inputs.only != 'windows'
     runs-on: ${{ matrix.runner }}
     # The app of ztk/ (scripts/package-linux.sh), on a runner of its own kind.
     strategy:
@@ -185,8 +196,10 @@ jobs:
   windows-sign:
     name: Windows signature
     # Only these steps see the pass of Azure: no checkout, no build, and each
-    # action with its full hash.
-    if: github.ref_type == 'tag'
+    # action with its full hash. GitHub makes a missing environment itself,
+    # with no reviewer, so the job runs only when the owner has set
+    # WINDOWS_SIGNER_NAME, the last step of the setup.
+    if: github.ref_type == 'tag' && vars.WINDOWS_SIGNER_NAME != ''
     needs: windows
     runs-on: windows-latest
     environment: windows-signing
@@ -203,7 +216,8 @@ jobs:
           name: windows-build
           path: build
 
-      # Each .exe and .dll with no signature is ours.
+      # The programs of WINDOWS_PROGRAMS get our signature. Each other program
+      # has a good signature of its own, or the release stops.
       - name: Unpack the zip of the build
         id: unpack
         shell: pwsh
@@ -212,11 +226,22 @@ jobs:
           if ($hash -ne $env:SHA256) { throw "the zip is not the one of the build job: $hash" }
           7z x -bd -bso0 -ofiles "build/$env:ZIP"
           if ($LASTEXITCODE) { throw "7z: $LASTEXITCODE" }
-          $ours = @(Get-ChildItem files -Recurse -File -Include *.exe, *.dll |
-            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' })
-          if (-not $ours) { throw 'the zip has no program to sign' }
-          $ours | ForEach-Object { "to sign: $($_.FullName)" }
-          "files=$($ours.FullName -join ',')" >> $env:GITHUB_OUTPUT
+          $list = $env:WINDOWS_PROGRAMS -split ','
+          $root = (Resolve-Path files).Path
+          $ours = @()
+          foreach ($f in Get-ChildItem files -Recurse -File -Include *.exe, *.dll) {
+            $path = [IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
+            $status = (Get-AuthenticodeSignature -LiteralPath $f.FullName).Status
+            if ($list -contains $path) {
+              if ($status -ne 'NotSigned') { throw "${path}: a program of ours, and it has the signature $status" }
+              $ours += $f.FullName
+            } elseif ($status -ne 'Valid') {
+              throw "${path}: a program of others with the signature $status, and not in WINDOWS_PROGRAMS"
+            }
+          }
+          if ($ours.Count -ne $list.Count) { throw "the zip lacks a program of WINDOWS_PROGRAMS: $env:WINDOWS_PROGRAMS" }
+          $ours | ForEach-Object { "to sign: $_" }
+          "files=$($ours -join ',')" >> $env:GITHUB_OUTPUT
 
       - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
@@ -233,6 +258,19 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+          # No tools out of the cache of GitHub, which other workflows can fill.
+          cache-dependencies: false
+          # Only the login of azure/login counts.
+          exclude-azure-cli-credential: false
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
 
       - name: Zip it again
         shell: pwsh
@@ -273,11 +311,22 @@ jobs:
           if ($hash -ne $env:SHA256) { throw "the zip is not the one of the build job: $hash" }
           7z x -bd -bso0 -ofiles "build/$env:ZIP"
           if ($LASTEXITCODE) { throw "7z: $LASTEXITCODE" }
-          $ours = @(Get-ChildItem files -Recurse -File -Include *.exe, *.dll |
-            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' })
-          if (-not $ours) { throw 'the zip has no program to sign' }
-          $ours | ForEach-Object { "to sign: $($_.FullName)" }
-          "files=$($ours.FullName -join ',')" >> $env:GITHUB_OUTPUT
+          $list = $env:WINDOWS_PROGRAMS -split ','
+          $root = (Resolve-Path files).Path
+          $ours = @()
+          foreach ($f in Get-ChildItem files -Recurse -File -Include *.exe, *.dll) {
+            $path = [IO.Path]::GetRelativePath($root, $f.FullName).Replace('\', '/')
+            $status = (Get-AuthenticodeSignature -LiteralPath $f.FullName).Status
+            if ($list -contains $path) {
+              if ($status -ne 'NotSigned') { throw "${path}: a program of ours, and it has the signature $status" }
+              $ours += $f.FullName
+            } elseif ($status -ne 'Valid') {
+              throw "${path}: a program of others with the signature $status, and not in WINDOWS_PROGRAMS"
+            }
+          }
+          if ($ours.Count -ne $list.Count) { throw "the zip lacks a program of WINDOWS_PROGRAMS: $env:WINDOWS_PROGRAMS" }
+          $ours | ForEach-Object { "to sign: $_" }
+          "files=$($ours -join ',')" >> $env:GITHUB_OUTPUT
 
       # The time stamp comes from the same server as in windows-sign.
       - name: Sign with a trial certificate
@@ -313,12 +362,21 @@ jobs:
     # No rights. The release gets only a zip that passed, with the list of
     # its signatures: each program, its checksum, and the time.
     needs: [windows, windows-sign, windows-trial]
-    if: ${{ !cancelled() && needs.windows.result == 'success' && (needs.windows-sign.result == 'success' || needs.windows-trial.result == 'success') }}
+    if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: windows-latest
     permissions:
       contents: read
     timeout-minutes: 15
     steps:
+      - name: Stop when the zip has no signature
+        shell: pwsh
+        env:
+          SIGN: ${{ needs.windows-sign.result }}
+          TRIAL: ${{ needs.windows-trial.result }}
+        run: |
+          if ($env:SIGN -ne 'success' -and $env:TRIAL -ne 'success') {
+            throw "windows-sign: $env:SIGN, windows-trial: $env:TRIAL. For a tag, the owner sets up the environment windows-signing and WINDOWS_SIGNER_NAME first."
+          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -344,7 +402,8 @@ jobs:
           }
           New-Item -ItemType Directory release | Out-Null
           $list = "release/$($signed[0].BaseName)-signatures.txt"
-          ./scripts/check-windows-signatures.ps1 -Built "build/$env:ZIP" -Signed $signed[0].FullName -List $list @trial
+          ./scripts/check-windows-signatures.ps1 -Built "build/$env:ZIP" -Signed $signed[0].FullName `
+            -Programs $env:WINDOWS_PROGRAMS -List $list @trial
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item $signed[0].FullName release/
 
@@ -355,7 +414,9 @@ jobs:
 
   publish:
     name: Release
-    if: github.ref_type == 'tag'
+    # A skipped job, as windows-trial for a tag, skips each job after it
+    # unless the condition names the results itself.
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.macos.result == 'success' && needs.linux.result == 'success' && needs.windows-check.result == 'success' }}
     needs: [macos, linux, windows-check]
     runs-on: ubuntu-24.04
     permissions:
@@ -385,7 +446,7 @@ jobs:
   homebrew:
     name: Homebrew cask
     needs: publish
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ !cancelled() && needs.publish.result == 'success' && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

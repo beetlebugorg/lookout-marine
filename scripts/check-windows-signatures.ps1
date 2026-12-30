@@ -5,14 +5,17 @@
 # and stops the release when one file is wrong:
 #
 #   pwsh scripts/check-windows-signatures.ps1 -Built BUILT.zip -Signed SIGNED.zip
-#        -Name NAME [-TrialCertificate TRIAL.cer] [-List LIST.txt]
+#        -Programs PATH,... -Name NAME [-TrialCertificate TRIAL.cer] [-List LIST.txt]
 #
-# - Both zips hold the same files, and each file that is no program is the same.
-# - A program (.exe or .dll) that has no signature in the build is ours. In the
-#   signed zip it has a good signature, with NAME as the name of the
-#   certificate, and a time stamp.
-# - A program that came with a signature, as the DLLs of Microsoft, is the
-#   same file as in the build.
+# - Both zips hold the same files, and each file that is no program of ours is
+#   the same.
+# - PROGRAMS are the paths of our programs in the zip, such as
+#   LookoutMarine.exe. Each one has no signature in the build, and in the
+#   signed zip a good signature, with NAME as the name of the certificate, and
+#   a time stamp.
+# - Each other program (.exe or .dll), as the DLLs of Microsoft, has a good
+#   signature of its own in the build. So a program of others with no
+#   signature never gets ours.
 # - A trial run of release.yml signs with a certificate that it makes itself,
 #   and Windows trusts no such certificate. With -TrialCertificate, a
 #   signature with that certificate counts as good.
@@ -23,6 +26,7 @@
 param(
     [Parameter(Mandatory)] [string] $Built,
     [Parameter(Mandatory)] [string] $Signed,
+    [Parameter(Mandatory)] [string[]] $Programs,
     [Parameter(Mandatory)] [string] $Name,
     [string] $TrialCertificate,
     [string] $List
@@ -57,6 +61,10 @@ foreach ($d in Compare-Object $before $after) {
     $faults.Add("$($d.InputObject): $where")
 }
 
+$Programs = @($Programs | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+foreach ($p in $Programs) {
+    if ($before -notcontains $p) { $faults.Add("${p}: a program of the list, and the build has no such file") }
+}
 $signedByUs = 0
 foreach ($f in $before) {
     if ($after -notcontains $f) { continue }
@@ -64,12 +72,17 @@ foreach ($f in $before) {
     $b = "$work/signed/$f"
     $hashA = (Get-FileHash -LiteralPath $a -Algorithm SHA256).Hash
     $hashB = (Get-FileHash -LiteralPath $b -Algorithm SHA256).Hash
-    $program = $f -match '\.(exe|dll)$'
-    $ours = $program -and (Get-AuthenticodeSignature -LiteralPath $a).Status -eq 'NotSigned'
+    $ours = $Programs -contains $f
     if (-not $ours) {
         if ($hashA -ne $hashB) { $faults.Add("${f}: changed by the signing, and it is no program of ours") }
+        if ($f -match '\.(exe|dll)$') {
+            $own = Get-AuthenticodeSignature -LiteralPath $a
+            if ($own.Status -ne 'Valid') { $faults.Add("${f}: a program of others with the signature $($own.Status), and not on the list of ours") }
+        }
         continue
     }
+    $own = (Get-AuthenticodeSignature -LiteralPath $a).Status
+    if ($own -ne 'NotSigned') { $faults.Add("${f}: a program of ours, and the build gave it the signature $own"); continue }
     $signedByUs++
     $s = Get-AuthenticodeSignature -LiteralPath $b
     $cert = $s.SignerCertificate
