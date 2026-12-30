@@ -13,6 +13,7 @@ namespace eval hud {
     variable size 56
     variable compass ""
     variable angle 0
+    variable turned 0
     variable follow ""
     # none (no boat), on, or back
     variable form ""
@@ -53,6 +54,7 @@ proc hud::Turned {} {
 
 proc hud::Needle {} {
     variable compass
+    variable turned
     variable angle
     set to [expr {round([lindex [::lookout::chart view] 3])}]
     if {$to != $angle} {
@@ -67,8 +69,14 @@ proc hud::Needle {} {
     }
     # The word under the needle says which way is up.
     lassign [dict get {north {North "North is up"} course {Course "The course is up"} heading {Heading "The heading is up"} "" {Turned "The chart is turned"}} [turn::now]] word name
+    # With no words at the buttons it comes back on a turned chart, as the sign alone is easy to miss.
     variable narrow
-    Set $compass -text [expr {$narrow ? "" : $word}]
+    if {$narrow || ($word eq "North" && ![words])} { set word "" }
+    Set $compass -text $word
+    Set $compass -compound [expr {$word eq "" ? "none" : "top"}]
+    # A person took it out, and the chart turned, or north is up again.
+    set out [expr {"nonorth" in [marks] && [Turned]}]
+    if {$out != $turned} { set turned $out; after idle { set ::screen::form ""; screen::layout } }
     if {[dict get [ztk::accessible $compass] -name] ne $name} { ztk::accessible $compass -name $name }
 }
 

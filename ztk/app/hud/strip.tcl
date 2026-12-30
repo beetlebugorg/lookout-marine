@@ -42,8 +42,6 @@ proc hud::strip {w} {
     foreach r {.bar.between .bar.under} { frame $r -height 1; ztk::class $r add rule }
     ztk::class .bar.words add thin
     pack $w.rule -fill x -padx 16
-    # Between the parts of a narrow window
-    foreach side {left mid right} { frame $w.$side -width 1; ztk::class $w.$side add rule }
     Strip
 }
 
@@ -96,7 +94,7 @@ proc hud::Lined {} { variable narrow; expr {$narrow && [uppers] ne ""} }
 # The lines at the top
 proc hud::Said {} { lmap w {.bar.lost .bar.words} { if {[winfo manager $w] eq ""} continue; set w } }
 # The widths of the settings, of the place, of the button of the boat, and of the compass
-proc hud::Ends {} { expr {[winfo reqwidth .bar.turn] + [winfo reqwidth .bar.goto] + [winfo reqwidth .follow] + [winfo reqwidth .compass]} }
+proc hud::Ends {} { expr {[winfo reqwidth .bar.turn] + [tcl::mathop::+ {*}[lmap id [concat {*}[sides]] { winfo reqwidth [act $id] }]]} }
 proc hud::Foot {} {
     variable narrow
     expr {$narrow ? 45 : 0}

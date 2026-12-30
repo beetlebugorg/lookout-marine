@@ -26,7 +26,7 @@ always there. Everything else on the chart is small and stays at the edges.
    you can change.
 8. **Compass.** The needle points north. Press it, and north is up again.
 9. **Zoom buttons.** One step closer, or one step away. A narrow window begins without
-   them: use two fingers. You can [put them into the bar](#choosing-the-numbers-in-the-bar),
+   them: use two fingers. You can [put them into the bar](#choosing-what-stands-in-the-bar),
    and also take them out.
 
 **Back to boat** is blue when a press brings the chart back to your boat. While the chart
@@ -56,7 +56,7 @@ the words **The position was lost**.
 
 ## Opening the settings
 
-Press **Settings** at the left end of the bar. The [settings](mariner-settings.md) open above the
+Press **Settings** at the right end of the bar. The [settings](mariner-settings.md) open above the
 bar, so you see your numbers all the time. Press the button again to close them.
 
 - **Charts** has your charts, the charts of NOAA, and online charts.
@@ -81,13 +81,20 @@ The bar shows the closest ship as soon as your boat hears one. Press it for the
 
 Many boats have no AIS, so keep a lookout with your eyes too.
 
-## Choosing the numbers in the bar
+## Choosing what stands in the bar
 
 1. Hold a finger on the bar, or press the right button of the mouse on it. Then choose
    **Edit this bar**. What is not in the bar stands above it.
-2. Drag a number, the zoom buttons, or the position into the bar, or out of it. A number
-   and the zoom buttons go to another place in it too. A press does it as well.
+2. Drag a number, a button, or the position into the bar, or out of it. The numbers, **Go to**,
+   **Boat**, **North**, and the zoom buttons go to any other place in it too. A press does it
+   as well.
 3. Press **Done**.
+
+**Settings** always stays at the right end. While the chart is turned, **North** is in the bar,
+also when you took it out.
+
+Switch **Words under the signs** off, and the buttons show only their signs. The bar is a little
+lower then. The numbers and the position keep their names.
 
 **Day and night** is a button for the colors. It is not in the bar until you put it there.
 

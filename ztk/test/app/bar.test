@@ -693,17 +693,106 @@ test bar.strip-5 {words that are too long are cut once, and not for each step of
     set ::cuts
 } -result 0
 
-test bar.right-1 {the menu is at the left edge and north at the right one at each width, whatever a person put in the bar, and the zoom buttons stand beside "Go to" when they are last} -body {
+# The signs of the bar from the left to the right
+proc signs {} {
+    set all {}
+    foreach {id w} [concat $::hud::act {settings .bar.turn fix .bar.fix chart .bar.chart ships .bar.ships} {*}[lmap id {speed depth wind} { list $id .bar.numbers.$id }]] {
+        if {[winfo ismapped $w]} { lappend all [list [winfo rootx $w] $id] }
+    }
+    lmap x [lsort -integer -index 0 $all] { lindex $x 1 }
+}
+# A drag of the part W to the point X Y of the screen
+proc pulled {w x y} {
+    change::Press $w [winfo rootx $w] [winfo rooty $w]
+    change::Move $x $y
+    change::Release $w $x $y
+    drive::Settle
+}
+test bar.sides-1 {the settings are the last part at each width, and nothing takes them out or moves them} -body {
+    set out {}
+    foreach size {320x568 390x844 820x560 1280x800 1920x1080} {
+        bar $size
+        foreach mine {{} {l-north l-boat l-goto l-zoom} {r-zoom r-goto r-north r-boat} {nogoto noboat nonorth nozoom} {speed goto depth north boat} nowords} {
+            hud::chosen $mine
+            drive::Settle
+            lappend out [lindex [signs] end]
+            foreach x [crowded] { lappend out "$size $mine: $x" }
+        }
+    }
+    lsort -unique [concat $out [expr {"settings" in [change::All]}]]
+} -result {0 settings}
+test bar.sides-2 {a drag brings each button to the left end, between two numbers, and to the right end} -body {
+    bar 1600x900
+    hud::chosen {speed depth wind}
+    change::show
+    drive::Settle
+    set out {}
+    foreach {id w} {goto .bar.goto boat .follow north .compass zoom .bar.numbers.zoom} {
+        if {![change::In $id]} { change::Add $id; drive::Settle }
+        set y [expr {[winfo rooty .bar.numbers] + 30}]
+        pulled $w [expr {[winfo rootx .bar] + 3}] $y
+        lappend out [lindex [signs] 0]
+        set f .bar.numbers.depth
+        pulled $w [expr {[winfo rootx $f] + 10}] $y
+        set there [signs]
+        lappend out [lindex $there [lsearch -exact $there $id]-1] [lindex $there [lsearch -exact $there $id]+1]
+        pulled $w [expr {[winfo rootx .bar.turn] + 5}] $y
+        lappend out [lindex [signs] end-1]
+        # Out of the bar, and back with a press in the tray
+        pulled $w [expr {[winfo rootx .bar] + 200}] [expr {[winfo rooty .bar] - 200}]
+        lappend out [expr {$id in [signs]}] [winfo ismapped .tray.all.$id]
+        change::Tap .tray.all.$id
+        drive::Settle
+        lappend out [expr {$id in [signs]}]
+    }
+    lappend out [crowded]
+    # After "Done" each has its own name and its own press again.
+    change::done
+    drive::Settle
+    lappend out [lmap id $::hud::moves { dict get [ztk::accessible [hud::act $id]] -name }]
+    drive::click "Go to a place"
+    lappend out [goto::shown]
+} -cleanup { goto::close; change::done; hud::chosen {} } -result {goto speed depth goto 0 1 1 boat speed depth boat 0 1 1 north speed depth north 0 1 1 zoom speed depth zoom 0 1 1 {} {{Go to a place} {Back to boat} {North is up}} 1}
+test bar.sides-3 {with no words under the signs the bar is lower, the numbers keep their names, and a turned chart still says so} -body {
+    bar 1280x800
+    set high [winfo height .bar.numbers]
+    hud::words 0
+    drive::Settle
+    set out [list [expr {[winfo height .bar.numbers] < $high}] [lmap w {.bar.goto .follow .compass .bar.turn} { $w cget -text }] [.bar.numbers.depth.name cget -text]]
+    foreach w {.bar.goto .follow .compass .bar.turn} { lappend out [expr {[winfo width $w] >= 44 && [winfo height $w] >= 44}] [expr {[dict get [ztk::accessible $w] -name] ne ""}] }
+    set ::core::view {-76.4767 38.9763 14 40}
+    core::tell View
+    drive::Settle
+    lappend out [.compass cget -text] [crowded]
+    hud::words 1
+    drive::Settle
+    lappend out [.bar.goto cget -text]
+} -cleanup { set ::core::view {-76.4767 38.9763 14 0}; core::tell View; hud::chosen {} } -result {1 {{} {} {} {}} Depth 1 1 1 1 1 1 1 1 Turned {} {Go to}}
+test bar.sides-4 {north that a person took out comes back on a turned chart, and goes again} -body {
+    bar 1280x800
+    change::Take north
+    drive::Settle
+    set out [winfo ismapped .compass]
+    set ::core::view {-76.4767 38.9763 14 40}
+    core::tell View
+    drive::Settle
+    lappend out [winfo ismapped .compass] [crowded]
+    set ::core::view {-76.4767 38.9763 14 0}
+    core::tell View
+    drive::Settle
+    lappend out [winfo ismapped .compass]
+} -cleanup { hud::chosen {} } -result {0 1 {} 0}
+test bar.right-1 {the position is at the left edge and the settings at the right one at each width, whatever a person put in the bar, and the zoom buttons stand beside "Go to" when they are last} -body {
     set bad {}
     foreach size {700x700 1000x800 1400x900 2560x1300} {
         foreach mine {{} zoom {speed zoom} {zoom speed} {speed depth wind apparent course heading water warmth zoom}} {
             bar $size
             hud::chosen $mine
             drive::Settle
-            set gap [expr {[lindex [box .bar] 2] - [lindex [box .compass] 2]}]
-            if {$gap > 4} { lappend bad "$size $mine: north ends $gap before the edge" }
-            set gap [expr {[winfo rootx .bar.turn] - [lindex [box .bar] 0]}]
-            if {$gap > 4} { lappend bad "$size $mine: the menu begins $gap behind the edge" }
+            set gap [expr {[lindex [box .bar] 2] - [lindex [box .bar.turn] 2]}]
+            if {$gap > 4} { lappend bad "$size $mine: the settings end $gap before the edge" }
+            set gap [expr {[winfo rootx .bar.fix] - [lindex [box .bar] 0]}]
+            if {$gap > 4} { lappend bad "$size $mine: the position begins $gap behind the edge" }
             if {[llength $mine] <= 2 && [lindex $::hud::cells end] eq "zoom"} {
                 set gap [expr {[winfo rootx .bar.goto] - [lindex [box .bar.numbers.zoom.in] 2]}]
                 if {$gap > 24} { lappend bad "$size $mine: the zoom buttons end $gap before it" }
@@ -739,7 +828,7 @@ test bar.zoom-1 {the buttons for the zoom go to another place in the bar, out of
     set out [list [core::calls {chart zoom ?}]]
     change::show
     drive::Settle
-    drag .bar.numbers.zoom.in {*}[middle .bar.numbers.speed]
+    drag .bar.numbers.zoom.in [expr {[winfo rootx .bar.numbers.speed] + 10}] [lindex [middle .bar.numbers.speed] 1]
     lappend out [lsearch $::hud::cells zoom] [core::calls {chart zoom ?}]
     drag .bar.numbers.zoom.in {*}[middle .chart]
     lappend out [lsearch $::hud::cells zoom]

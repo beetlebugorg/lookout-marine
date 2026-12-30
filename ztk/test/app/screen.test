@@ -4446,6 +4446,25 @@ test chart.goto-6 {"Go" and its field stay above the keyboard, also on a phone t
     set out
 } -result {1 1 1 1 1 1}
 
+test page.right-1 {the settings stand at the right, and a report has its place at their left, on none of the two} -body {
+    set out {}
+    foreach size {1280x800 1600x900 1920x1080} {
+        screen_on computer objects [list $light]
+        wm geometry . $size
+        drive::Settle
+        screen::Settings
+        drive::Settle
+        lappend out [expr {[winfo x .page] + [winfo width .page] >= [winfo width .] - 8}]
+        pick::ask 200 300
+        drive::Settle
+        lappend out [expr {![page::shown] || [winfo x .report] + [winfo width .report] < [winfo x .page]}] [expr {[winfo x .report] >= 0}]
+        pick::close
+        page::close
+        drive::Settle
+    }
+    lsort -unique $out
+} -result 1
+
 test hud.rest-1 {nothing stands on the chart at the top until a finger moves it, and "Go to" is in the bar on each size} -body {
     set out {}
     foreach size {320x568 390x844 820x560 1280x800} {
