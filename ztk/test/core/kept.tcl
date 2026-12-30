@@ -58,8 +58,9 @@ check "a damaged file loads again" {$all eq {200 2 200 1 200 1} || $all eq {200 
 settled
 
 # The room: the oldest ones go first.
-kept::Row
+page::open Charts
 check "the page knows the room" {[until {$kept::room > 1000}]}
+page::close
 for {set i 10} {$i < 30} {incr i} { keeps fresh/$i.png }
 settled
 check "each file is there" {[until {[llength [kept_files]] == 24}]}
