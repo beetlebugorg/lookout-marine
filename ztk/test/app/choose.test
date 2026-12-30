@@ -121,6 +121,21 @@ proc touch {x y} {
     drive::Wait 500
     drive::Settle
 }
+test choose.over-7 {the button stays blue when the card of the chart, or another one, opens and closes} -body {
+    bar 1280x800 layers [scans NOAA_RNC_1 1]
+    change::Mark chart 1
+    drive::Settle
+    set ::core::alone 0
+    core::tell Raster
+    set out {}
+    foreach act {update choose::show choose::show goto::place goto::close} {
+        $act
+        drive::Settle
+        lappend out [expr {"chosen" in [ztk::class .bar.chart.over]}]
+    }
+    lappend out $::core::alone
+} -result {1 1 1 1 1 0}
+
 test choose.over-5 {on a phone each touch of the button is one of the button, also on the edge above it} -body {
     set out {}
     foreach size {320x568 390x844} {

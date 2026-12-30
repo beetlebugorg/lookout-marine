@@ -102,7 +102,7 @@ proc change::menu {id x} {
     ztk::class .edit.title add name
     pack .edit.title -anchor w -padx 16 -pady {12 6}
     foreach {b text command} [list edit "Edit this bar" change::show \
-            {*}[expr {$id ne "" && [In $id] ? [list less "Remove [Short $id]" [list change::Take $id]] : ""}]] {
+            {*}[expr {$id ne "" && [In $id] ? [list less "Remove from bar" [list change::Take $id]] : ""}]] {
         button .edit.$b -text $text -anchor w -command "change::shut; $command"
         ztk::class .edit.$b add way
         pack .edit.$b -fill x -padx 4 -pady {0 4}

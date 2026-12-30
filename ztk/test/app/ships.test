@@ -190,8 +190,8 @@ test bar.edit-1 {a right click on a number opens the card, and it can remove tha
     set f .bar.numbers.depth.value
     event generate $f [expr {[tk windowingsystem] eq "aqua" ? "<Button-2>" : "<Button-3>"}] -x 4 -y 4
     drive::Settle
-    set out [list [change::shown] [drive::sees "Remove Depth"]]
-    drive::click "Remove Depth"
+    set out [list [change::shown] [drive::sees "Remove from bar"]]
+    drive::click "Remove from bar"
     lappend out $::core::setup_bar [change::shown]
     change::menu "" 400; drive::Settle
     lappend out [winfo exists .edit.less]

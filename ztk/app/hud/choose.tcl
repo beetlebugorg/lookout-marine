@@ -152,10 +152,11 @@ proc choose::form {narrow {pad 0}} {
     grid columnconfigure $cell 1 -weight 1
     Role
 }
-# Blue while its card is open
+# Blue while its card is open. The button in it is blue for the own chart on the scan, so it
+# keeps its color.
 proc choose::Lit {on} {
     variable cell
-    foreach w [list $cell {*}[winfo children $cell]] { app::class $w [expr {$on ? "add" : "remove"}] chosen }
+    foreach w [list $cell $cell.icon $cell.name $cell.value] { app::class $w [expr {$on ? "add" : "remove"}] chosen }
 }
 # Presses the button at X of the screen, and says if there is one.
 proc choose::Above {x} {
