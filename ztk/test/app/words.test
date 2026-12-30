@@ -92,6 +92,25 @@ test app.words-10 {a page ends at the bar at each size of the text, as the speed
     }
 } -cleanup { textsize 1.0 } -result {0 0 0}
 
+test app.words-12 {a number that changes while its page is open stays whole, also with feet} -body {
+    textsize 3.12
+    screen_on phone
+    wm geometry . 320x568
+    at Depths
+    set out {}
+    foreach name {Feet "Safety line: more" Meters "Deep water: more" Feet} {
+        # A person scrolls to it.
+        for {set y 0} {$y < 4000} {incr y 100} {
+            flex scroll .page.view 0 $y
+            drive::Settle
+            if {![set far [catch { drive::click $name -in .page } why]]} break
+        }
+        if {$far} { lappend out $why }
+        foreach y {0 400 800} { flex scroll .page.view 0 $y; lappend out {*}[cut] }
+    }
+    lappend out [lmap w [dict values $::page::rows] { if {![winfo exists $w.c.now]} continue; $w.c.now cget -text }]
+} -cleanup { textsize 1.0 } -result {{{17 ft} {6.6 ft} {36.1 ft} {16.4 ft}}}
+
 # A person can change the size in the system while the app is open. After the largest
 # text and back, each part is where it was.
 proc boxes {} {
