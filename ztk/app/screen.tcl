@@ -827,8 +827,9 @@ proc screen::Bar {width h} {
         } elseif {$id eq "light"} {
             grid $n.light -row $row -column $column -sticky nw -padx [expr {$one ? {13 5} : {10 0}}] -pady [list $y [expr {$even ? 0 : $y - 4}]]
         } else {
-            # As high as the position, and in the middle beside it
-            grid $n.$id -row $row -column $column -sticky [expr {$even ? "ew" : "new"}] -padx [expr {$one ? {13 5} : {10 0}}] -pady [expr {$even ? 0 : [list $y [expr {$y - 4}]]}]
+            # As high as the position, and in the middle beside it. Smaller ones have their names on
+            # the line of all others.
+            grid $n.$id -row $row -column $column -sticky [expr {$tall ? "ew" : "new"}] -padx [expr {$one ? {13 5} : {10 0}}] -pady [expr {$tall ? 0 : $even ? [list $y 0] : [list $y [expr {$y - 4}]]}]
         }
         if {$apart && $id in $::hud::others} { grid columnconfigure $n $column -minsize [expr {$id eq "zoom" ? 98 : int(90 * $grown)}] } else { grid columnconfigure $n $column -weight 1 -uniform cell }
         incr i
