@@ -69,7 +69,7 @@ prepared=$made
 for name in source gestures moving nocharts; do tcl $name; done
 tcl corner "$made"
 tcl sharp 1
-for name in alone away dusk jump night pick tap way screen; do tcl $name "$made"; done
+for name in alone away dusk jump night pick stands tap way screen; do tcl $name "$made"; done
 tcl nocover "$prepared"
 [ -n "${LIVE:-}" ] || tcl waits "$cell"
 mkdir "$all/one"
@@ -89,6 +89,7 @@ tcl water "$made" -76.47 38.97
 boat boat
 boat follow MOVE=1 QUIET=16
 boat symbols QUIET=30
+boat ships QUIET=60
 chart=$made
 boat rest QUIET=40 MOVE=1
 cp "$made" "$all/other.${made##*.}"

@@ -27,7 +27,7 @@ pub const Vector = struct {
     /// one settings window would be a puzzle rather than a choice.
     vector_min: lk.Num = .{
         .label = "Course line",
-        .desc = "How far ahead it reaches at the speed of now.",
+        .desc = "How far ahead it reaches at your speed now.",
         .unit = "min",
         .min = 1,
         .max = 24,

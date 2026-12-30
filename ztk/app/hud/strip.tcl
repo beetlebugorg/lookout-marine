@@ -19,11 +19,19 @@ namespace eval hud {
 proc hud::strip {w} {
     variable fitted ""
     variable narrow 0
+    variable stacked 0
     variable strip $w
     variable stripped ""
     variable cut ""
     frame $w
     ztk::class $w add plain
+    # The line above the numbers of a narrow window, with the parts of `upper`
+    frame .bar.line
+    ztk::class .bar.line add clear
+    frame .bar.line.mid -width 1
+    ztk::class .bar.line.mid add rule
+    frame .bar.lineend -height 1
+    ztk::class .bar.lineend add rule
     frame $w.rule -height 1
     ztk::class $w.rule add rule
     # The words are also at the top of the bar, so they are no child of this line. There
@@ -35,7 +43,7 @@ proc hud::strip {w} {
     ztk::class .bar.words add thin
     pack $w.rule -fill x -padx 16
     # Between the parts of a narrow window
-    foreach side {left right} { frame $w.$side -width 1; ztk::class $w.$side add rule }
+    foreach side {left mid right} { frame $w.$side -width 1; ztk::class $w.$side add rule }
     Strip
 }
 
@@ -71,26 +79,31 @@ proc hud::Words {} {
     variable stripped
     variable narrow
     if {![winfo exists .bar.numbers] || [winfo manager .bar.numbers] ne "pack"} return
-    foreach w {.bar.lost .bar.between .bar.words .bar.under} { pack forget $w }
+    foreach w {.bar.lost .bar.between .bar.words .bar.under .bar.line .bar.lineend} { pack forget $w }
     foreach w {.bar.lost .bar.words} there [list [lindex $stripped 3] [expr {[lindex $stripped 0] ne ""}]] {
         if {$there} { pack $w -before .bar.numbers -side top -fill x -padx 2 }
     }
     # With no number between them, the line at the foot has a rule of its own.
-    if {[Said] ne "" && !($narrow && [bare])} { pack .bar.under -before .bar.numbers -side top -fill x }
+    if {[Said] ne "" && !($narrow && [bare] && ![Lined])} { pack .bar.under -before .bar.numbers -side top -fill x }
     if {[llength [Said]] == 2} { pack .bar.between -after .bar.lost -side top -fill x }
+    if {[Lined]} {
+        pack .bar.line -before .bar.numbers -side top -fill x
+        if {![bare]} { pack .bar.lineend -before .bar.numbers -side top -fill x }
+    }
 }
+# 1 when there is a line above the numbers
+proc hud::Lined {} { variable narrow; expr {$narrow && [uppers] ne ""} }
 # The lines at the top
 proc hud::Said {} { lmap w {.bar.lost .bar.words} { if {[winfo manager $w] eq ""} continue; set w } }
-# The widths of the menu and of the button of the boat
-proc hud::Ends {} { expr {[winfo reqwidth .bar.turn] + [winfo reqwidth .follow]} }
+# The widths of the menu, of the button of the boat, and of the compass
+proc hud::Ends {} { expr {[winfo reqwidth .bar.turn] + [winfo reqwidth .follow] + [winfo reqwidth .compass]} }
 proc hud::Foot {} {
     variable narrow
     expr {$narrow ? 45 : 0}
 }
 # The height of the lines at the top, with a rule below each
 proc hud::Over {} {
-    if {[Said] eq ""} { return 0 }
-    tcl::mathop::+ {*}[lmap w [Said] { expr {[winfo reqheight $w] + 1} }]
+    tcl::mathop::+ [expr {[winfo manager .bar.line] ne "" ? [winfo reqheight .bar.line] + ![bare] : 0}] {*}[lmap w [Said] { expr {[winfo reqheight $w] + 1} }]
 }
 
 # A long position with the word "Cross", and with larger text, is whole on a small phone too.
@@ -102,11 +115,13 @@ proc hud::Whole {room least} {
         set fitted $now
         $fix.text configure -font TkDefaultFont
         app::class $fix.text remove tight
-        if {[winfo reqwidth $fix] > $room} { app::class $fix.text add tight }
-        for {set size 14} {[winfo reqwidth $fix] > $room && $size > $least} {incr size -1} { $fix.text configure -font [list Inter -$size bold] }
+        if {[Wider $room]} { app::class $fix.text add tight }
+        for {set size 14} {[Wider $room] && $size > $least} {incr size -1} { $fix.text configure -font [list Inter -$size bold] }
     }
-    expr {[winfo reqwidth $fix] <= $room}
+    expr {![Wider $room]}
 }
+# 1 when the position does not fit into ROOM and the line at the foot
+proc hud::Wider {room} { variable fix; expr {[winfo reqwidth $fix] > $room || [winfo reqheight $fix.text] > [Foot] - 3} }
 
 # What has no room beside the words goes: first the name of the scale, then its number,
 # and then all of it. So a warning has the whole line of a small phone.
@@ -130,5 +145,5 @@ proc hud::Narrow {} {
         }
     }
     # The edges, the two buttons, and the gaps between all of them
-    if {$narrow && [winfo manager $fix] ne ""} { Whole [expr {[winfo width .chart] - 12 - [Ends] - 27}] 9 }
+    if {$narrow && [winfo manager $fix] ne ""} { Whole [expr {[winfo width .chart] - 12 - [Ends] - 18}] 9 }
 }

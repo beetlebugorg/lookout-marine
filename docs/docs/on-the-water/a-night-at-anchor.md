@@ -173,7 +173,7 @@ replace it.
 
 ![The same place at night](../img/anchor-night.webp)
 
-- Press the three lines in the bar, then **Night**. The chart, the bar, and the pages go dark.
+- Press **Settings** in the bar, then **Night**. The chart, the bar, and the pages go dark.
 - Tell your device not to sleep. Lookout does not do that for you.
 - Connect the charger.
 - Look now and then whether the numbers are alive. **No position** in the bar means that

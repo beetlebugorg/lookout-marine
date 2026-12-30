@@ -96,20 +96,19 @@ proc hold {} { event generate .chart <<ChartMenu>> -x 200 -y 300 -data touch; dr
 proc start {source args} { set ::noaa::agreed 0; start::show; drive::Settle; if {$source ne ""} { setup::from $source }; foreach p $args { page::go {*}$p }; drive::Settle }
 
 # The chart and the bar
-state "the chart" Menu {}
-state "the chart with its menu" "Change this bar" { menu::Post .bar.turn }
-state "the position large" "Close the position" { hud::Pressed }
+state "the chart" Settings {}
+state "the position large" "Close the position" here::show
 state "the choice of the numbers" Done { change::show }
-state "the chart at rest" Menu at_rest
+state "the chart at rest" Settings at_rest
 state "with no boat" "North is up" {} fix {state none}
 state "with a lost boat" "Boat position unknown" {} fix {state lost}
 state "away from the boat" "Back to boat" {} follow off
 state "away from the boat, at rest" "Back to boat" { at_rest; core::tell Follow } follow off view {-76.4 38.9 14 40}
-state "that follows the boat" "Turn with the boat" { core::tell Follow } follow on
-state "a turned chart" "Turn north up" { core::tell View } view {-76.4 38.9 14 40}
-state "at night" Menu { core::tell Mariner } scheme night
-state "a picture under the chart" "The picture under the chart: Bing" { core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
-state "a picture that is off" "The picture under the chart: Bing, off" { core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
+state "that follows the boat" "North is up" { core::tell Follow } follow on
+state "a turned chart" "The chart is turned" { core::tell View } view {-76.4 38.9 14 40}
+state "at night" Settings { core::tell Mariner } scheme night
+state "a picture under the chart" "The picture under the chart: Bing" { change::Mark chart 0; core::tell Raster } layers {{name Bing here 1 shown 1 active 1}}
+state "a picture that is off" "The picture under the chart: Bing, off" { change::Mark chart 0; core::tell Raster } layers {{name Bing here 1 shown 0 active 0}}
 state "an online chart" "" { core::tell Online } online $::harbor
 state "a fault" "Close the message" { screen::note "The marker did not change." 1 }
 state "old charts" "" { core::tell Library } sets $::sets
@@ -138,7 +137,15 @@ state "a finger on a marker" "Copy the position" hold on {200 300} marks {{id 1 
 state "the menu of a place" "What is here?" { chart::menu 200 300; update }
 state "the menu of a marker" "Remove “Reef”" { chart::menu 200 300; update } on {200 300} marks {{id 1 name Reef lon -76.4 lat 38.9}}
 state "go to a place" "Close the place" goto::place
+state "go to a place, on the bar" "Close the place" {hud::Pressed}
+state "the card of the bar" "Edit this bar" {change::menu speed 180}
+state "the page of the bar" "Let Lookout choose" {page::open Settings; page::Choose "Boat bar"}
 state "the scale" "Close the scale" goto::scale
+proc facts {args} { set ::facts::cell ""; set ::choose::here US5MD1MC; choose::show; drive::Settle; {*}$args; drive::Settle }
+set ::known {name US5MD1MC edition 12 update 3 from list at 1766000000 hash ab title {Approaches to Annapolis Harbor and the Severn River} scale 12000 issued 20251114 loaded 1766000000 newer behind}
+state "the choice of the chart" "Close the choice of the chart" facts charts /n/US5MD1MC.pmtiles origin $::known layers {{name NOAA_RNC_1.kap here 1 shown 0 active 0}} sets {{path /m name Maps pictures 1}}
+state "the facts of a chart" "Close the facts of the chart" { facts facts::show } charts /n/US5MD1MC.pmtiles origin $::known scale 5000
+state "the facts of a person's own chart" "Close the facts of the chart" { facts facts::show } charts /n/US5MD1MC.pmtiles origin [dict replace $::known from person issued {} loaded 0 newer {} title {}]
 state "the name of a marker" "Close the name" { goto::name 1 Reef }
 
 # The pages
@@ -198,7 +205,7 @@ state "the first page with charts" "Show my charts" { start "" } sets $::sets ch
 state "the first start, NOAA" Later { start noaa }
 state "the first start, the terms" "I agree" { start noaa Terms }
 state "the first start, the charts" Later { start device }
-state "the first start, an online chart" "Open Waters Seamap" { start online }
+state "the first start, an online chart" Seamap { start online }
 state "the first start, the boat" "Go on" { start noaa Boat }
 state "the first start, the work" "Show the chart" { start noaa Preparing } noaa {work running preparing 1 done 118 total 118 prepared 4 toprepare 118 bands {Harbor {done 4 total 118}}}
 

@@ -10,7 +10,7 @@
         "tab": "connections",
         "list": {
           "key": "servers",
-          "footer": "A Signal K server sends the whole boat as one stream of updates on port 8375. Give its address, and everything switched on here feeds the same chart.",
+          "footer": "A Signal K server sends the whole boat as one stream of updates on port 8375. Give its address, and everything turned on here feeds the same chart.",
           "empty": "No servers yet.",
           "add_label": "Add Server",
           "discover": [{"service": "_signalk-ws._tcp", "set": {"websocket": true}}],

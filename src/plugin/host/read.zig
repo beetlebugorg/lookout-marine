@@ -551,7 +551,7 @@ test "the shipped AIS plugin declares the collision alarm the readouts show" {
     const m = try shipped(a, "ais");
     const cpa = settingNamed(m, "cpa_limit") orelse return error.NoCpaLimit;
     try t.expectEqual(Field.Kind.number, cpa.kind);
-    try t.expectEqualStrings("Closest approach (CPA)", cpa.label);
+    try t.expectEqualStrings("Closer than", cpa.label);
     try t.expectEqualStrings("m", cpa.unit);
     try t.expectEqualStrings("Collision alarm", cpa.group);
     try t.expectEqual(manifest.Tab.alarms, cpa.tab);

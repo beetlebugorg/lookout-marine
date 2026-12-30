@@ -4,6 +4,10 @@
 
 foreach f {app.tcl chart/gestures.tcl} { source [file join [file dirname [info script]] ../../app $f] }
 
+# With no display the clock of ztk goes ahead to the next timer, so the times of the fingers are
+# not those of this script. A real window has one clock.
+proc chart::When {} { Now }
+
 set failed 0
 # With no display the timers run at once, so this waits by the clock.
 proc spin {{ms 5}} {

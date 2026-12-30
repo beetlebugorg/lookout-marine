@@ -167,7 +167,7 @@ The toolkit of the app: its windows, its controls, and its input.
 
 - License: BSD 2-Clause
 - Version: 1.0.0-beta.30
-- Commit: `7120894a7c7d4cc2f2230437739261f202897bac`
+- Commit: `6ad6e6d92eeb249450572f33c6b3193d9c9f1349`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `ztk/build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/ztk>
@@ -387,6 +387,17 @@ The font of the app where the system has none.
 - Copyright: © 2016 The Inter Project Authors
 - Pinned in: `ztk's assets/fonts/`
 - Upstream: <https://github.com/rsms/inter>
+- Ships on: Linux, macOS, Windows, iOS, Android
+
+### Noto Symbols
+
+Signs in the texts of the app that Inter lacks.
+
+- License: SIL Open Font License 1.1
+- Version: as in ztk 1.0.0-beta.30
+- Copyright: © 2022 The Noto Project Authors
+- Pinned in: `ztk's assets/fonts/`
+- Upstream: <https://github.com/notofonts/symbols>
 - Ships on: Linux, macOS, Windows, iOS, Android
 
 ### JetBrains Mono

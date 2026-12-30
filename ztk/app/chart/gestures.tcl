@@ -189,7 +189,7 @@ proc chart::Hover {w x y} {
 proc chart::Wheel {w x y steps} {
     if {$steps == 0} return
     Say ChartMoved {*}[At $w $x $y] mouse
-    ::lookout::chart zoom $steps -at [At $w $x $y]
+    ::lookout::chart zoom $steps -at [At $w $x $y] -symbol 1
 }
 
 # The pinch of a touchpad. Two fingers of a touch screen give it too, but
@@ -199,7 +199,7 @@ proc chart::Pad {w x y scale} {
     variable pad
     if {$touch || $scale <= 0} return
     Say ChartMoved {*}[At $w $x $y] mouse
-    ::lookout::chart zoom [expr {log($scale / $pad) / log(2)}] -at [At $w $x $y] -ease 0
+    ::lookout::chart zoom [expr {log($scale / $pad) / log(2)}] -at [At $w $x $y] -ease 0 -symbol 1
     set pad $scale
 }
 
@@ -384,7 +384,7 @@ proc chart::Tap {x y kind} {
     if {$caught} return
     if {$second} {
         set second 0
-        ::lookout::chart zoom 1 -at [list $x $y]
+        ::lookout::chart zoom 1 -at [list $x $y] -symbol 1
         return
     }
     set tap [list $x $y $kind $trip]

@@ -42,10 +42,12 @@ page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
 page::define Install plugin::Question plugin::Asks
-page::section "Boat data" plugin::Linked
-page::section Ships
-page::section Alarms
-page::section Plugins
+page::section "Boat data" plugin::Linked signal
+page::section Ships "" ships
+# Its page is in app/settings/bar.tcl.
+page::section "Boat bar" bar::Now list
+page::section Alarms plugin::Alarm alarm
+page::section Plugins plugin::Count plug
 
 # ---- What a plugin says for the mariner
 #
@@ -144,7 +146,7 @@ proc plugin::Did {status value args} {
 # ---- The rows of a page
 
 proc plugin::Ships {} {
-    page::to "Ships around you" "Closest pass first" "" {page::go Table "" ""}
+    page::to "Ships around you" "The closest pass first" "" {page::go Table "" ""}
     Section vessels
 }
 
@@ -166,7 +168,8 @@ proc plugin::Section {section} {
                 Reset $id $changed
                 set changed {}
                 set group [dict get $s group]
-                page::head $group
+                # A switch with the name of its group needs no heading above it.
+                if {$group ne [dict get $s label]} { page::head $group }
             }
             Row $p $s
             if {[dict get $s kind] in {number toggle} && [dict get $s value] != [dict get $s default]} { lappend changed [dict get $s key] }
@@ -283,7 +286,21 @@ proc plugin::Linked {} {
     Watch
     if {!$known} return
     foreach p $all { foreach i [dict get $p items] { if {[dict get $i state] eq "connected"} { return Connected } } }
-    return "Not connected"
+    return "No data"
+}
+
+proc plugin::Count {} { variable all; variable known; Watch; expr {$known ? [llength $all] : ""} }
+# "On" when an alarm of a plugin is on
+proc plugin::Alarm {} {
+    variable all
+    Watch
+    set word ""
+    foreach p $all { foreach s [dict get $p settings] {
+        if {[dict get $s section] ne "alarms" || [dict get $s kind] ne "toggle"} continue
+        if {[dict get $s value]} { return On }
+        set word Off
+    } }
+    return $word
 }
 
 proc plugin::Switch {id key item on} {

@@ -1,77 +1,35 @@
-# Quick presses in the menu: a person goes back, or on to another page, while the sign of
-# the button is still on its way.
+# Quick presses on the button of the settings: a person opens, closes, and opens again
+# while the page is still on its way.
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
 set less 1
 proc motion::less {} { return $::less }
 proc moving {device args} { screen_on $device {*}$args; set ::motion::slow 0; set ::less 0; set ::motion::way grow }
-proc rest {} { set ::less 1; motion::end .page; motion::end .menucard }
+proc rest {} { set ::less 1; motion::end .page }
 set now 0
 proc motion::Now {} { incr ::now 4 }
 proc wait {ms} { incr ::now $ms; after $ms {set ::waited 1}; vwait ::waited; update }
-proc settle {} { for {set i 0} {$i < 80 && ([motion::part .page] < 1 || [winfo exists .menuicon])} {incr i} { wait 20 }; wait 300 }
-proc sign {} { expr {[winfo exists .page.top.sign] ? [.page.top.sign cget -image] : "no page"} }
-foreach late {0 10 30 60 85 120} {
-    test quick.again-$late "back, and a cell again $late ms after the card is there" -setup { moving phone } -body {
-        drive::click Menu; wait 500
-        .menucard.charts invoke; settle
-        set a [sign]
-        page::back
-        for {set i 0} {$i < 80 && ![menu::shown]} {incr i} { wait 12 }
-        wait $late
-        .menucard.settings invoke; settle
-        list $a [sign] [winfo exists .menuicon] [winfo exists .menucard] [winfo exists .page.cover]
-    } -cleanup rest -result {icon-charts icon-settings 0 0 0}
-}
-foreach early {0 20 60 120 200} {
-    test quick.back-$early "back $early ms after a cell: the sign goes home" -setup { moving phone } -body {
-        drive::click Menu; wait 500
-        .menucard.charts invoke; wait $early
-        page::back
-        set seen 0; set all 0
-        for {set i 0} {$i < 80 && ![menu::shown]} {incr i} { wait 12; if {![menu::shown]} { incr all; incr seen [winfo exists .menuicon] } }
-        wait 400
-        list [expr {$all - $seen}] [.menucard.charts cget -image] [winfo exists .menuicon] [winfo exists .menucard.cover]
-    } -cleanup rest -result {0 icon-charts-64 0 0}
-}
-test quick.turn-1 {back in the middle of the way: the sign turns where it is, and does not jump} -setup { moving phone } -body {
-    drive::click Menu; wait 500
-    .menucard.settings invoke; wait 0
-    for {set i 0} {$i < 80 && [motion::part .page] < 0.4} {incr i} { wait 8 }
-    set at [place info .menuicon]
-    page::back
-    # The first picture of the way home
-    set next [place info .menuicon]
-    set step [expr {hypot([dict get $next -x] - [dict get $at -x], [dict get $next -y] - [dict get $at -y])}]
-    expr {$step < 20 ? "smooth" : "a step of $step"}
-} -cleanup rest -result smooth
-test quick.error-1 {a command that fails leaves no trace in the next page} -setup { moving phone } -body {
-    drive::click Menu; wait 500
-    catch { menu::Do charts {error no} }
-    set ::page::coming
-} -cleanup rest -result 0
-foreach early {0 40 90 150 220 300} {
-    test quick.key-$early "Back, and a page by its key $early ms later: nothing of the way stays" -setup { moving phone } -body {
-        drive::click Menu; wait 500
-        .menucard.charts invoke; settle
-        page::back; wait $early
-        page::open Settings; settle; wait 600
-        list [page::at] [winfo exists .menuicon] [winfo exists .menucard] [winfo exists .page.cover]
-    } -cleanup rest -result {Settings 0 0 0}
-}
-foreach early {0 40 90 150} {
-    test quick.menu-$early "a cell, and the menu button $early ms later: all is closed" -setup { moving phone } -body {
-        drive::click Menu; wait 500
-        .menucard.charts invoke; wait $early
-        menu::Post .bar.turn; wait 900
-        list [page::shown] [winfo exists .page] [winfo exists .menuicon] [winfo exists .menucard]
-    } -cleanup rest -result {0 0 0 0}
-}
-foreach early {0 60 150} {
-    test quick.goto-$early "Back, and Go to a place by its key $early ms later: the menu does not come over it" -setup { moving phone } -body {
-        drive::click Menu; wait 500
-        .menucard.charts invoke; settle
-        page::back; wait $early
+foreach early {0 20 60 120 200 340} {
+    test quick.close-$early "the button again $early ms later: the page goes, and nothing of it stays" -setup { moving phone } -body {
+        .bar.turn invoke; wait $early
+        .bar.turn invoke; wait 900
+        list [page::shown] [winfo exists .page] [expr {"on" in [ztk::class .bar.turn]}]
+    } -cleanup rest -result {0 0 0}
+    test quick.open-$early "closed, and open again $early ms later: the page stands in its place" -setup { moving phone } -body {
+        .bar.turn invoke; wait 900
+        .bar.turn invoke; wait $early
+        .bar.turn invoke; wait 900
+        list [page::at] [winfo exists .page.cover] [winfo width .page] [expr {[winfo y .page] + [winfo height .page] <= [winfo y .bar]}]
+    } -cleanup rest -result {Settings 0 378 1}
+    test quick.key-$early "closed, and another page by its key $early ms later: it stands in its place" -setup { moving phone } -body {
+        .bar.turn invoke; wait 900
+        .bar.turn invoke; wait $early
+        page::open Charts; wait 900
+        list [page::at] [winfo exists .page.cover] [winfo width .page]
+    } -cleanup rest -result {Charts 0 378}
+    test quick.goto-$early "closed, and Go to a place $early ms later: the page does not come over it" -setup { moving phone } -body {
+        .bar.turn invoke; wait 900
+        .bar.turn invoke; wait $early
         commands::run goto; wait 900
-        list [winfo exists .goto] [winfo exists .page] [winfo exists .menuicon] [winfo exists .menucard]
-    } -cleanup { goto::close; rest } -result {1 0 0 0}
+        list [winfo exists .goto] [winfo exists .page]
+    } -cleanup { goto::close; rest } -result {1 0}
 }
