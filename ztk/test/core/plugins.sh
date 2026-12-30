@@ -2,7 +2,7 @@
 # A plugin of somebody else, from the file to the end, with the real core and
 # a real module:
 #     test/core/plugins.sh zig-out/bin/lookout WASM
-# WASM is any plugin, for example plugins/org.beetlebug.ownship.wasm. The test
+# WASM is any plugin, for example zig-out/plugins/org.beetlebug.ownship.wasm of the core. The test
 # packs it under a name of its own.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
