@@ -480,7 +480,11 @@ proc screen::Place {} {
                 if {[winfo exists $panel.chart]} { $panel.chart configure -wraplength [expr {$room - 64}] }
                 choose::Low 0
                 update idletasks
-                if {[winfo reqheight $panel] > $onbar - $under} { choose::Low 1 }
+                foreach step {1 2} {
+                    if {[winfo reqheight $panel] <= $onbar - $under} break
+                    choose::Low $step
+                    update idletasks
+                }
             }
             # The bar can still move its cells until here.
             update idletasks

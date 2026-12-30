@@ -320,8 +320,10 @@ proc choose::show {} {
     focus $w.close
 }
 # With very large text on a small screen the tiles keep their words and lose their pictures.
-proc choose::Low {on} {
-    foreach t [winfo children .goto.row] { $t configure -compound [expr {$on ? "none" : "top"}] }
+# Where that is not enough (2), the line of the chart has only its number: the rest is behind it.
+proc choose::Low {step} {
+    foreach t [winfo children .goto.row] { $t configure -compound [expr {$step ? "none" : "top"}] }
+    if {[winfo exists .goto.chart]} { .goto.chart configure -text [facts::Words [expr {$step < 2}]] }
 }
 proc choose::Open {} { goto::close; page::open Shown }
 
