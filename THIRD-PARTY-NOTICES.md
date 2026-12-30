@@ -411,17 +411,6 @@ The font for text of one width.
 - Upstream: <https://github.com/JetBrains/JetBrainsMono>
 - Ships on: Linux, macOS, Windows, iOS, Android
 
-### Noto Symbols
-
-The font for signs that the other fonts lack.
-
-- License: SIL Open Font License 1.1
-- Version: as in ztk 1.0.0-beta.30
-- Copyright: © 2022 The Noto Project Authors
-- Pinned in: `ztk's assets/fonts/`
-- Upstream: <https://github.com/notofonts/symbols>
-- Ships on: Linux, macOS, Windows, iOS, Android
-
 ### Liberation
 
 The fonts of the older themes of ztk.
