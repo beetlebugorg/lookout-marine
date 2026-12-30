@@ -17,7 +17,8 @@
         {"key": "cpa", "label": "CPA", "type": "distance"},
         {"key": "tcpa", "label": "TCPA", "type": "duration"},
         {"key": "pass", "label": "Pass", "type": "text"},
-        {"key": "state", "label": "", "type": "flag"}
+        {"key": "state", "label": "", "type": "flag"},
+        {"key": "heard", "label": "Heard", "type": "duration"}
       ],
       "sort": {"key": "cpa", "ascending": true},
       "at": {"lat": "lat", "lon": "lon"}

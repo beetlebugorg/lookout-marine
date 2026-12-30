@@ -1109,7 +1109,6 @@ test "the list has the time since the last report of a silent target, and the al
     defer rig.deinit();
     try rig.start();
     try must(rig.br.setTableOpen(ais_id, "targets", true), "the list opens");
-    try publishOwnShip(rig.vessels, 1_000);
     const Row = struct {
         /// The last cells of the row of MMSI: the state, and the seconds since its report
         fn has(r: *Rig, mmsi: u32, state: ?[]const u8, silent: bool) !bool {
@@ -1131,9 +1130,12 @@ test "the list has the time since the last report of a silent target, and the al
         }
         fn wait(r: *Rig, mmsi: u32, state: ?[]const u8, silent: bool) !void {
             for (0..200) |_| {
+                // A new place of the boat makes the plugin look again.
+                try publishOwnShip(r.vessels, 1_000);
                 if (try has(r, mmsi, state, silent)) return;
                 broker.sleepMs(50);
             }
+            std.debug.print("no row of {d} with {?s}, silent {}\n", .{ mmsi, state, silent });
             return error.TimedOut;
         }
     };
@@ -1141,10 +1143,10 @@ test "the list has the time since the last report of a silent target, and the al
         .{ 972899001, 0, "alarm", false },
         .{ 972899001, 240_000, "alarm", true },
         .{ 899000007, 0, null, false },
-        .{ 899000007, 400_000, "old", true },
+        .{ 899000008, 100_000, "old", true },
     }) |case| {
         const mmsi, const age_ms, const state, const silent = case;
-        try rig.ais.upsert(.{ .mmsi = mmsi, .lat = latAt(5_000), .lon = lonAt(5_000), .sog = 0, .ts_ms = broker.wallMs() - age_ms }, test_source);
+        try rig.ais.upsert(.{ .mmsi = mmsi, .lat = latAt(5_000), .lon = lonAt(5_000), .sog = 5, .ts_ms = broker.wallMs() - age_ms }, test_source);
         try Row.wait(&rig, mmsi, state, silent);
     }
 }

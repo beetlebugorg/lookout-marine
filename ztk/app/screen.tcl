@@ -621,7 +621,9 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
             if {$list} { set x0 [expr {max($x0, min($x1 - 400, [winfo rootx .bar.ships] - [winfo rootx .] - 12))}]; set width [expr {min(400, $x1 - $x0)}] }
             page::Place $x0 $top $width [expr {($h < 600 && [letters::huge] ? $y1 : $above) - $top}] 1
         }
-        set right [expr {[dict get [place info .page] -x] + [dict get [place info .page] -width] + $gap}]
+        # The page grows out of its button, so what counts is where it goes to.
+        set to [motion::at .page]
+        set right [expr {[dict get $to -x] + [dict get $to -width] + $gap}]
         # What stands at the left edge goes, as the page lies there.
         foreach part .picture {
             set at [Where $part]
