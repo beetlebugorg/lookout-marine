@@ -168,7 +168,7 @@ proc screen::Object {step} {
     if {[pick::shown] && [page::at] eq "" && [llength $::pick::things] > 1} { pick::Next $step }
 }
 
-# The button of the settings. The page grows out of it, and a second press closes it. What
+# The button of the settings. The page rises above it, and a second press closes it. What
 # else is open goes.
 proc screen::Settings {} {
     if {[lindex [page::Shown] 0 0] eq "Settings" && [page::shown]} { page::close; return }
@@ -268,6 +268,12 @@ proc screen::Glide {status at args} {
 
 # 1 on a phone, and on a window as low as that of a screen of 7 inches: the pages have
 # all of it.
+# Only one sheet of the bar is open. The sheet W opens, and each other one goes down.
+proc screen::Alone {w} {
+    foreach {part close} {.page page::close .goto goto::close .turn turn::close .edit change::shut} {
+        if {$part ne $w && [motion::here $part]} $close
+    }
+}
 proc screen::small {} { variable wide; expr {!$wide || [winfo height .] < 600} }
 
 proc screen::layout {} {
@@ -493,7 +499,8 @@ proc screen::Place {} {
             place $panel -x $center -y $under -anchor n -width $room -height {}
             Above $panel $under $h
         }
-        motion::rise $panel
+        # What stands on the bar rises out of it. The scale opens at the top, from the chart.
+        if {[here::shown] || $::goto::bar || [choose::shown] || [facts::shown]} { motion::rise $panel }
         raise $panel
         if {[winfo exists .alert]} { raise .alert }
     }
@@ -641,7 +648,7 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
             }
             page::Place $x0 $top $width [expr {($h < 600 && [letters::huge] ? $y1 : $above) - $top}] 1
         }
-        # The page grows out of its button, so what counts is where it goes to.
+        # The page can be on its way, so what counts is where it goes to.
         set to [motion::at .page]
         set right [expr {[dict get $to -x] + [dict get $to -width] + $gap}]
         # What stands at the left edge goes, as the page lies there.

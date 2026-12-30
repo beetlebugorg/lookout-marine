@@ -24,8 +24,13 @@ person always knows where it comes from and where it goes: out of the bar, and b
 | Phone | As wide as the bar, also for a small menu | From edge to edge |
 | Wide | As wide as what is in it needs | Over the part of the bar that opened it. Near an edge it moves in, so that all of it shows |
 
-A sheet is as high as its rows need. When the rows need more than the room above the bar, it
-scrolls. On a small window the settings take the whole room.
+A sheet over its part of the bar is as high as its rows need. The settings take the whole
+room above the bar.
+
+**A sheet always has a lower edge of its own.** When the rows need more than the room, they
+scroll, and a strip with the word "More" stands between them and the bar. So no row looks
+cut off behind the bar. A press on the strip goes down by one page. At the end of the rows the
+word goes, and the strip stays, so nothing jumps.
 
 ## Opening, closing, and changing
 
@@ -33,6 +38,8 @@ scrolls. On a small window the settings take the whole room.
   of a sheet that has one
 - **Only one sheet is open.** A press on another part sends the open one down, and the new
   one rises at the same time
+- **A press on another part while a page is open** can bring another page. The first one goes
+  at once then, and the new one rises
 - **Another page in the same sheet** keeps the sheet where it is, and only the rows change
 - **A finger can pull a page down.** After about a third of its height, or with a quick
   push, it closes. With less it goes back up
@@ -56,6 +63,10 @@ motion::rise .mine
 
 motion::out .mine
 ```
+
+Add its name and its way to close to `screen::Alone`, so that only one sheet is open. Then add
+one line to `sheets` in `ztk/test/app/motion.test`. The test opens and closes each sheet on
+a phone and in a wide window, and it fails when an edge moves that must stay.
 
 Ask `motion::here .mine` if it is open. `winfo exists` also says yes to one that is on its way
 down.

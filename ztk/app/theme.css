@@ -45,8 +45,6 @@ Frame.clear { background: transparent; }
 /* A row and a cell that a finger pressed */
 Frame.lit { background: var(--line); }
 Label.bare { background: transparent; }
-/* Over what is in a card that grows (app/motion.tcl) */
-Frame.cover { background: var(--card); border: 0; border-radius: 5px; }
 /* The page of a computer that cannot draw (app/nodraw.tcl) */
 Frame.plain { background: var(--card); }
 Frame.rule { background: var(--line); }
@@ -65,6 +63,8 @@ Label.big.tall.low { font-size: 33px; }
 /* The line at the foot of the bar (app/hud/strip.tcl) */
 Label.thin, Button.thin { font-size: 12px; font-weight: 500; color: var(--soft); }
 Button.thin { min-height: 31px; padding: 0 8px 3px 8px; border-radius: 4px; }
+/* "More" at the foot of a sheet, high enough for a finger */
+Button.thin.more { min-height: 44px; padding: 0; }
 Button.thin:disabled, Button.thin:disabled:hover { background: transparent; color: var(--soft); opacity: 1; }
 Button.thin.warn, Button.thin.warn:disabled { color: var(--warn); font-weight: 700; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }

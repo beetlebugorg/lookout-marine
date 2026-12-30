@@ -101,7 +101,7 @@ proc goto::Make {what title field shut} {
     variable wrong 0
     variable bar 0
     # One panel at a time
-    page::close
+    screen::Alone .goto
     motion::end .goto
     destroy .goto
     set w .goto

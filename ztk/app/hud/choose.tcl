@@ -294,13 +294,13 @@ proc choose::shown {} { expr {$::goto::kind eq "chart" && [motion::here .goto]} 
 
 proc choose::show {} {
     if {[shown] || [facts::shown]} { goto::close; return }
-    page::close
+    screen::Alone .goto
     goto::close
     motion::end .goto
     set ::goto::kind chart
     set w .goto
     frame $w
-    ztk::class $w add card
+    foreach class {card docked} { ztk::class $w add $class }
     label $w.title -text "Show the chart as" -justify left
     button $w.all -text All -command choose::Open
     ztk::accessible $w.all -name "All charts"

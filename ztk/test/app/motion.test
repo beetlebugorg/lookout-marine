@@ -39,20 +39,105 @@ test motion.page-2 {a second press in the middle opens the page again, and it st
 } -cleanup rest -result {Settings 1 {} 723 {}}
 
 proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
-test motion.one-1 {the settings grow out of their button, their words show when their width is there, and they go back into it} -setup { moving tablet; wm geometry . 800x480; drive::Settle; set ::motion::way grow } -body {
-    set button [box .bar.turn]
-    set ::now 0
-    .bar.turn invoke
-    update idletasks
-    set out [list [expr {[box .page] eq $button}] [winfo exists .page.cover]]
-    for {set i 0} {$i < 60 && [motion::part .page] < 1} {incr i} { wait 20 }
-    wait 300
-    lappend out [winfo exists .page.cover] [expr {[lindex [box .page] 0] == [lindex [box .bar] 0]}]
-    .bar.turn invoke
-    set least 9999
-    for {set i 0} {$i < 60 && [winfo exists .page]} {incr i} { set least [winfo width .page]; wait 20 }
-    lappend out [winfo exists .page] [expr {$least < 200}]
-} -cleanup { rest; drive::device phone } -result {1 1 0 1 0 1}
+# The rule of the guide (docs/docs/developer-guide/sheets.md), for all that a press on the
+# bar opens: the foot stands on the bar, the left and the right edge stay, and only the top
+# edge moves, up when it opens and down when it closes. Gives what is wrong.
+proc edges4 {w} { update idletasks; lassign [box $w] l t r b; list $l $t $r $b }
+proc way {w do} {
+    uplevel #0 $do
+    set all {}
+    for {set i 0} {$i < 90} {incr i} {
+        update
+        if {![winfo exists $w] || [winfo manager $w] eq ""} break
+        lappend all [edges4 $w]
+        if {$i > 2 && ![motion::busy]} break
+        wait 12
+    }
+    return $all
+}
+proc sheet {name w open close} {
+    set bad {}
+    set bar [lindex [box .bar] 1]
+    foreach {do sort} [list $open -decreasing $close -increasing] {
+        set all [way $w $do]
+        foreach {i what} {0 "left edge" 2 "right edge" 3 foot} {
+            if {[llength [lsort -unique [lmap b $all { lindex $b $i }]]] != 1} { lappend bad "$name: the $what moves" }
+        }
+        set tops [lmap b $all { lindex $b 1 }]
+        if {$tops ne [lsort -integer $sort $tops]} { lappend bad "$name: the top edge turns around: $tops" }
+        if {[llength [lsort -unique $tops]] < 4} { lappend bad "$name: it does not move: $tops" }
+        if {abs([lindex $all end 3] - $bar) > 1} { lappend bad "$name: its foot is at [lindex $all end 3], and the bar at $bar" }
+    }
+    if {[winfo exists $w]} { lappend bad "$name: it is still there" }
+    return $bad
+}
+# The bar with the chart and the ships, and with what is known about the chart in the middle
+proc barred {device size} {
+    set origin {name US5MD1MC edition 12 update 3 from list at 1766000000 hash ab title {Annapolis Harbor} scale 12000 issued 20251114 loaded 1766000000 newer none}
+    set ::facts::cell ""
+    moving $device objects {{title Depth cell US5MD1MC}} charts {/n/US5MD1MC.pmtiles} origin $origin
+    set ::less 1
+    wm geometry . $size
+    ::lookout::setup bar chart,ships
+    core::tell View
+    drive::Wait 300
+    choose::show
+    drive::Settle
+    goto::close
+    drive::Settle
+    set ::less 0
+    set ::motion::way grow
+}
+proc sheets {} {
+    list settings .page {.bar.turn invoke} {.bar.turn invoke} \
+        ships .page ships::Pressed ships::Pressed \
+        chart .goto choose::Pressed choose::Pressed \
+        facts .goto facts::show goto::close \
+        position .goto {goto::place bar} hud::Pressed \
+        north .turn {.compass invoke} {.compass invoke} \
+        bar .edit {change::menu chart 200} change::shut
+}
+foreach {name w open close} [sheets] {
+    foreach {device size} {phone 390x844 tablet 1100x720} {
+        test motion.sheet-$name-$device "$name rises out of the bar and goes back into it" -setup { barred $device $size } -body {
+            sheet $name $w $open $close
+        } -cleanup { rest; motion::end .goto; motion::end .turn; motion::end .edit; drive::device phone } -result {}
+    }
+}
+
+test motion.sheet-one {only one sheet is open: a press on another part sends the first one down} -setup { barred phone 390x844 } -body {
+    set out {}
+    set all [sheets]
+    foreach {name w open close} $all {
+        foreach {name2 w2 open2 close2} $all {
+            if {$name eq $name2 || $name2 eq "facts" || $name2 eq "bar"} continue
+            # The facts stand above the part of the chart, so a press on it closes them.
+            if {$name eq "facts" && $name2 eq "chart"} continue
+            uplevel #0 $open; wait 500
+            uplevel #0 $open2; wait 500
+            set there [lmap p {.page .goto .turn .edit} { if {![motion::here $p]} continue; set p }]
+            if {$there ne [list $w2]} { lappend out "$name, then $name2: $there" }
+            foreach p {.page .goto .turn .edit} { if {$p eq ".page"} page::close; if {$p eq ".goto"} goto::close; motion::out $p }
+            wait 400
+        }
+    }
+    set out
+} -cleanup { rest; drive::device phone } -result {}
+
+test motion.sheet-more {a sheet with more rows than room ends with a strip, and its word goes at the end of the rows} -setup { moving phone; set ::less 1; wm geometry . 390x500; drive::Settle } -body {
+    page::open Settings
+    drive::Settle
+    set out [list [winfo manager .page.more] [.page.more.go cget -text] [expr {[lindex [box .page.more] 3] - [lindex [box .bar] 1] in {-1 0}}]]
+    flex scroll .page.view 0 9999
+    after 300 {set ::waited 1}; vwait ::waited
+    lappend out [.page.more.go cget -text] [winfo manager .page.more]
+    page::close
+    wm geometry . 390x844
+    drive::Settle
+    page::open Charts
+    drive::Settle
+    lappend out [winfo manager .page.more]
+} -cleanup { rest; drive::device phone } -result {grid More 1 {} grid {}}
 
 test motion.one-2 {a finger pulls a page out of the button down, as each other one} -setup { moving phone; set ::motion::way grow } -body {
     drive::click Settings

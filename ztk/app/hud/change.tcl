@@ -94,8 +94,7 @@ proc change::menu {id x} {
     shut
     motion::end .edit
     pick::close
-    goto::close
-    page::close
+    screen::Alone .edit
     frame .edit
     foreach class {card small docked} { ztk::class .edit add $class }
     label .edit.title -text "The bar"

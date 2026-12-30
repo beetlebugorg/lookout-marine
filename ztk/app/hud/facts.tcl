@@ -164,13 +164,13 @@ proc facts::show {} {
     variable cell
     variable known
     if {$known eq ""} return
-    page::close
+    screen::Alone .goto
     goto::close
     motion::end .goto
     set ::goto::kind facts
     set w .goto
     frame $w
-    ztk::class $w add card
+    foreach class {card docked} { ztk::class $w add $class }
     button $w.back -image icon-back -width 44 -height 44 -command {goto::close; choose::show}
     ztk::accessible $w.back -name Back
     label $w.title -text $cell -anchor w

@@ -3404,6 +3404,8 @@ test settings.far-1 {a switch shows the small things from far away too} -body {
 test settings.symbols-1 {the three switches of the symbols} -body {
     screen_on computer
     page::open Display
+    drive::Settle
+    flex scroll .page.view 0 9999
     list [setting simple-symbols { drive::click "Simple symbols" -role "check box" }] [setting sectors { drive::click "Long light sectors" -role "check box" }] \
         [setting boundaries { drive::click "Symbols along boundaries" -role "check box" }]
 } -result {1 1 plain}

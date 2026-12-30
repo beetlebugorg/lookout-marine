@@ -88,7 +88,7 @@ proc page::section {name {value ""} {sign settings}} { variable sections; dict s
 
 proc page::shown {} { motion::here .page }
 # The part of the bar that opened the page, or "" for the button of the settings
-namespace eval page { variable over ""; variable next_ "" }
+namespace eval page { variable over ""; variable next_ ""; variable looks "" }
 
 # 1 when the lower edge of the page lies on the bar or below it
 proc page::covers {} { expr {[motion::Bottom [motion::at .page]] > [winfo y .bar]} }
@@ -102,7 +102,7 @@ proc page::open {name args} {
     variable over $next_
     set next_ ""
     pick::close
-    goto::close
+    screen::Alone .page
     if {[change::on]} change::done
     # A second press on the button of the bar closes it.
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
@@ -122,10 +122,9 @@ proc page::Title {y} {
 
 proc page::go {name args} {
     variable trail
-    set was [Large]
     set trail [list {*}[Shown] [list $name {*}$args]]
     Turn
-    Show $was
+    motion::turn .page.view.rows
 }
 
 proc page::back {} {
@@ -138,18 +137,9 @@ proc page::back {} {
         {*}$back
         return
     }
-    set was [Large]
     set trail [lrange $trail 0 end-1]
     Turn
-    Show $was
-}
-
-# Another page fades in. When it has another size, the card goes there from where it is.
-proc page::Show {was} {
-    if {[Large] == $was || [motion::less]} { motion::turn .page.view.rows; return }
-    dict set ::motion::froms .page [list [winfo x .page] [winfo y .page] [expr {[winfo x .page] + [winfo width .page]}] [expr {[winfo y .page] + [winfo height .page]}]]
-    dict unset ::motion::came .page
-    screen::layout
+    motion::turn .page.view.rows
 }
 
 # 1 when the open page has the whole window: a small one has no room for a list beside
@@ -233,6 +223,15 @@ proc page::Make {} {
     ztk::class .page.foot.rows add clear
     grid columnconfigure .page.foot.rows 0 -weight 1
     pack .page.foot.line .page.foot.rows -fill x
+    # The lower edge of a sheet with more rows than room: it ends on the bar with this, and no
+    # row looks cut off behind the bar.
+    frame .page.more
+    ztk::class .page.more add foot
+    frame .page.more.line -height 1
+    ztk::class .page.more.line add rule
+    button .page.more.go -text More -image icon-down -compound left -command page::Down
+    foreach class {thin more} { ztk::class .page.more.go add $class }
+    pack .page.more.line .page.more.go -fill x
     grid columnconfigure .page 2 -weight 1
     grid rowconfigure .page 1 -weight 1
     pack .page.top.close -side right
@@ -342,8 +341,8 @@ proc page::Side {} {
     grid configure .page.top -column [expr {$is ? 2 : 0}] -columnspan [expr {$is ? 1 : 3}] -padx [expr {$is ? {0 1} : 1}]
     if {$is} { ztk::class .page.view.rows add beside } else { ztk::class .page.view.rows remove beside }
     if {!$is} { grid remove .page.side .page.line; return }
-    grid .page.side -row 0 -rowspan 3 -column 0 -sticky ns -padx {1 0} -pady 1
-    grid .page.line -row 0 -rowspan 3 -column 1 -sticky ns
+    grid .page.side -row 0 -rowspan 4 -column 0 -sticky ns -padx {1 0} -pady 1
+    grid .page.line -row 0 -rowspan 4 -column 1 -sticky ns
     set n 0
     dict for {name about} $sections {
         lassign $about value sign
@@ -423,9 +422,7 @@ proc page::Place {x y width height is} {
     grid configure .page.view -padx 0
     # A new page is measured below the window, where nobody sees it. With its place
     # of the start, a picture could show it at the top in full before it came in (#138).
-    # A page on its way to this place keeps its edges. With the width of the end here, the
-    # next line drew it wide, and the step after that made it narrow again.
-    if {[winfo manager .page] eq ""} { place .page -x $x -y [expr {[winfo height .] + 100}] -width $width } elseif {![motion::goes .page $x $width]} { place .page -x $x -width $width }
+    if {[winfo manager .page] eq ""} { place .page -x $x -y [expr {[winfo height .] + 100}] -width $width } else { place .page -x $x -width $width }
     update idletasks
     Wrap
     set need [Need]
@@ -435,15 +432,41 @@ proc page::Place {x y width height is} {
     set high [expr {$sheet && ![letters::huge] && ![Large] ? min($height, 720) : $height}]
     # Rows that go leave their room, so that nothing jumps under a finger.
     variable tallest
-    if {[Short]} { set sheet 1; set high [set tallest [expr {min($height, max($tallest, $need))}]] }
+    if {[Short] || ($::page::over ne "" && !$sheet && ![Large])} { set sheet 1; set high [set tallest [expr {min($height, max($tallest, $need))}]] }
+    Strip [expr {[Full] > $high}]
     # All four sides again: a layout can run inside `update` above, and then the page stands
     # at the start of its way already.
     place .page -x $x -y [expr {$sheet ? $y + $height - $high : $y}] -width $width -height $high
     motion::rise .page
 }
 
-proc page::Need {} {
-    set rows [expr {max([winfo reqheight .page.view.rows], [Beside] ? [winfo reqheight .page.side.rows] + 16 : 0)}]
+# The strip at the foot of the page is there while the rows need more than their room. An
+# open keyboard needs that room more.
+proc page::Strip {on} {
+    if {$on && $::page::foot eq "" && !$::page::typing && ![dict get [screen::insets] keyboard] && ![Split]} { grid .page.more -row 3 -column 2 -sticky ew -padx 1 } else { grid remove .page.more }
+    More
+}
+# At the end of the rows its word goes, and the strip stays, so nothing jumps under a finger.
+proc page::More {} {
+    if {![shown] || [winfo manager .page.more] eq ""} return
+    set left [expr {[winfo reqheight .page.view.rows] - [winfo height .page.view]}]
+    set end [expr {$left > 0 && [lindex [flex scroll .page.view] 1] >= $left - 4}]
+    # The view has no event for a scroll. So this looks, as long as the strip is there.
+    variable looks
+    after cancel $looks
+    set looks [after 250 page::More]
+    if {$end == ([.page.more.go cget -state] eq "disabled")} return
+    .page.more.go configure -state [expr {$end ? "disabled" : "normal"}] -text [expr {$end ? "" : "More"}] -image [expr {$end ? "" : "icon-down"}]
+}
+proc page::Down {} {
+    lassign [flex scroll .page.view] x y
+    flex scroll .page.view $x [expr {$y + [winfo height .page.view] - 60}]
+}
+
+# The height that the page and the list beside it need, and that of the page alone
+proc page::Need {} { expr {max([Full], [Beside] ? [Full [expr {[winfo reqheight .page.side.rows] + 16}]] : 0)} }
+proc page::Full {{rows ""}} {
+    if {$rows eq ""} { set rows [winfo reqheight .page.view.rows] }
     set pad [dict get [grid info .page.view] -pady]
     set low [expr {$::page::foot ne "" && !$::page::typing ? [winfo reqheight .page.foot] + [lindex [dict get [grid info .page.foot] -pady] end] : 0}]
     expr {[winfo reqheight .page.top] + 8 + $rows + $low + [lindex $pad end] + 4}
