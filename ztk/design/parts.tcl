@@ -2,6 +2,7 @@
 #
 #     MOVE=1 QUIET=100 NEAR=none test/core/boat.sh zig-out/bin/lookout design/parts.tcl CHART.pmtiles FOLDER
 #
+# With "" for CHART the app opens the charts of its home: design/parts.sh does that.
 # It writes parts-NAME.svg, which has the picture in it, and parts-NAME.tsv with the
 # number, the name, and the sentence of each part, for the list below the picture.
 # The app says itself where each part stands. A part that is gone ends the program
@@ -12,7 +13,7 @@
 # top, down the left side, along the foot, and down the right side. The colors turn with the night.
 
 lassign $argv chart folder
-set argv [list $chart]
+set argv [expr {$chart eq "" ? {} : [list $chart]}]
 source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 
 # NAME {WIDTH HEIGHT FINGER {WIDGET NAME SENTENCE ...}}
@@ -27,7 +28,7 @@ set pictures {
         .bar.numbers.speed  "Speed"  "Over the ground, in knots."
         .bar.numbers.depth  "Depth"  "As your depth sounder sends it."
         .bar.numbers.course "Course" "Over the ground, in degrees from true north."
-        .bar.numbers.zoom   "Zoom"   "One step away, or one step closer."
+        .bar.numbers.zoom   "Zoom buttons" "One step away, or one step closer."
         .follow      "Boat"          "Shows your boat, and keeps it on the screen."
         .compass     "North"         "The needle points north. A press turns north up again."
     }}
@@ -146,6 +147,16 @@ $body</svg>"
     close $out
     puts "ok      parts-$name.svg, $n parts"
 }
+
+# The status line shows only when the app has something to say, and charts that are
+# up to date leave it empty. So it keeps the example of the guide, in the words
+# of the library for old charts.
+rename hud::status hud::real_status
+proc hud::status {who text {command ""}} {
+    if {$who eq "old"} { set text "Old charts may be missing a danger"; set command {page::open Charts} }
+    hud::real_status $who $text $command
+}
+hud::status old ""
 
 wm minsize . 1 1
 splash::done
