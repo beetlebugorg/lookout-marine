@@ -36,31 +36,25 @@ test motion.page-2 {a second press in the middle opens the page again, and it st
     page::open Settings
     wait 400
     list [page::at] [winfo exists .page] [ways .page] [expr {[winfo y .page] + [winfo height .page]}] $::motion::going
-} -cleanup rest -result {Settings 1 {} 838 {}}
+} -cleanup rest -result {Settings 1 {} 723 {}}
 
 proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
-test motion.one-1 {the menu becomes the page in one card: it grows from the size of the menu, its words show when its width is there, and the sign ends in the title} -setup { moving tablet; wm geometry . 800x480; drive::Settle; set ::motion::way grow } -body {
-    menu::Post .bar.turn
-    drive::Settle
-    wait 600
-    set box [box .menucard]
-    set out [list [winfo exists .menucard.cover]]
+test motion.one-1 {the settings grow out of their button, their words show when their width is there, and they go back into it} -setup { moving tablet; wm geometry . 800x480; drive::Settle; set ::motion::way grow } -body {
+    set button [box .bar.turn]
     set ::now 0
-    .menucard.charts invoke
+    .bar.turn invoke
     update idletasks
-    lappend out [expr {[box .page] eq $box}] [winfo exists .page.cover] [winfo exists .menuicon] [.page.top.sign cget -image]
+    set out [list [expr {[box .page] eq $button}] [winfo exists .page.cover]]
     for {set i 0} {$i < 60 && [motion::part .page] < 1} {incr i} { wait 20 }
     wait 300
-    lappend out [winfo exists .menucard] [winfo exists .page.cover] [winfo exists .menuicon] [.page.top.sign cget -image] [expr {[lindex [box .page] 0] == [lindex $box 0]}]
-    page::back
-    for {set i 0} {$i < 60 && [winfo exists .page]} {incr i} { wait 20 }
-    wait 300
-    lappend out [expr {[box .menucard] eq $box}] [winfo exists .menucard.cover] [winfo exists .menuicon]
-} -cleanup { rest; menu::close; motion::end .menucard; drive::device phone } -match glob -result {0 1 1 1 menu-empty-* 0 0 0 icon-charts 1 1 0 0}
+    lappend out [winfo exists .page.cover] [expr {[lindex [box .page] 0] == [lindex [box .bar] 0]}]
+    .bar.turn invoke
+    set least 9999
+    for {set i 0} {$i < 60 && [winfo exists .page]} {incr i} { set least [winfo width .page]; wait 20 }
+    lappend out [winfo exists .page] [expr {$least < 200}]
+} -cleanup { rest; drive::device phone } -result {1 1 0 1 0 1}
 
-test motion.one-2 {a finger pulls a page out of the menu down, as each other one} -setup { moving phone; set ::motion::way grow } -body {
-    drive::click Menu
-    wait 400
+test motion.one-2 {a finger pulls a page out of the button down, as each other one} -setup { moving phone; set ::motion::way grow } -body {
     drive::click Settings
     for {set i 0} {$i < 60 && [motion::part .page] < 1} {incr i} { wait 20 }
     wait 200
@@ -108,13 +102,13 @@ test motion.grow-1 {a page grows out of the bar: only its top edge moves, and no
     motion::Step .page [winfo id .page]
     list [expr {$top > [winfo y .bar] - 90}] [expr {$tops eq [lsort -integer -decreasing -unique $tops]}] [lsort -unique [concat $low [lmap {a b} $all { set b }]]] \
         [expr {[lindex [edges .page] 0] < [lindex $tops end]}] [expr {[parts .page] eq $sizes}] $::motion::cards [grid rowconfigure .page 1 -weight]
-} -cleanup { rest; rename motion::Next {}; rename motion::Next0 motion::Next } -result {1 1 838 1 1 {} 1}
+} -cleanup { rest; rename motion::Next {}; rename motion::Next0 motion::Next } -result {1 1 723 1 1 {} 1}
 
-test motion.grow-4 {a sheet has the edges of the bar that it comes out of, and covers it} -setup { moving phone; set ::motion::way grow } -body {
+test motion.grow-4 {a sheet has the edges of the bar that it comes out of, and stands on it} -setup { moving phone; set ::motion::way grow } -body {
     page::open Settings
     drive::Settle
     list [expr {[winfo x .page] == [winfo x .bar]}] [expr {[winfo width .page] == [winfo width .bar]}] \
-        [expr {[winfo y .page] + [winfo height .page] == [winfo y .bar] + [winfo height .bar]}] [expr {[winfo x .page] > 0}]
+        [expr {[winfo y .page] + [winfo height .page] == [winfo y .bar]}] [expr {[winfo x .page] > 0}]
 } -cleanup rest -result {1 1 1 1}
 
 test motion.slow-1 {a picture that takes long takes no more than a sixth of the time} -setup { moving phone; set ::motion::way grow; set ::now 0; rename motion::Next motion::Next0; proc motion::Next {w} {} } -body {
@@ -163,7 +157,7 @@ test motion.grow-2 {it goes back the same way, and a page that opens in the midd
     page::open Settings
     wait 500
     lappend out [winfo exists .page] $::motion::cards
-} -cleanup rest -match glob -result {{* 838} {} 0.0 {} 0 {} 1 {}}
+} -cleanup rest -match glob -result {{* 723} {} 0.0 {} 0 {} 1 {}}
 
 test motion.grow-3 {the report grows, and one beside its object opens from its top edge} -setup { moving tablet objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
     pick::ask 300 200
@@ -555,7 +549,7 @@ test motion.beside-1 {the search glides away from a wide page that opens, and ba
         lappend out [glides [track .find rootx $do]]
     }
     set out
-} -cleanup { rest; set ::motion::way soft } -result {{80 1 1} {-80 1 1} {0 0 1}}
+} -cleanup { rest; set ::motion::way soft } -result {{220 1 1} {-220 1 1} {0 0 1}}
 
 test motion.beside-2 {the report opens out of the bar at the top, and the search and the compass stay on it} -setup { moving phone objects {{title "Fl G 4s" subtitle Light rows {} notes {} empty "" footnote ""}}; set ::motion::way grow } -body {
     set out {}
@@ -615,7 +609,7 @@ test motion.large-1 {a page that takes the whole of a small window comes there, 
         for {set i 0} {$i < 80 && [motion::part .page] < 1} {incr i} { wait 20 }
         wait 300
         lassign [box .page] x0 y0 x1 y1
-        lappend out [expr {$x1 - $x0 > 700 && $y1 - $y0 > 440}]
+        lappend out [expr {$x1 - $x0 > 700 && $y1 - $y0 > 380}]
         page::back
         for {set i 0} {$i < 80 && [motion::part .page] < 1} {incr i} { wait 20 }
         wait 300

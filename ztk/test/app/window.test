@@ -45,7 +45,7 @@ test window.grid-9 {no page covers the numbers of the boat on a window with room
         foreach page {Settings Display Depths Boat Charts Ships {Boat data} Plugins About} {
             page::open $page
             drive::Settle
-            if {[page::covers] != ($size in {800x480 844x390})} { lappend out "$size $page" }
+            if {[page::covers]} { lappend out "$size $page" }
             page::close
             drive::Settle
         }
@@ -224,13 +224,18 @@ test chart.goto-6 {a phone, a Mac, and Windows keep the keyboard of their system
     set out
 } -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off; goto::close } -result {0 0 0 0 1}
 
-test window.full-screen-2 {in full screen the menu says how to leave it} -constraints !mac -body {
+test window.full-screen-4 {the menu of the chart goes to full screen, and says there how to leave it} -constraints !mac -body {
     screen_on computer
-    drive::choose Menu "Full screen"
-    set out [window::isfull]
-    drive::choose Menu "Small window"
-    lappend out [window::isfull]
-} -result {1 0}
+    set out {}
+    foreach text {"Full screen" "Leave full screen"} {
+        chart::menu 200 200
+        drive::Settle
+        .chart.menu invoke $text
+        drive::Settle
+        lappend out [window::isfull]
+    }
+    set out
+} -cleanup { destroy .chart.menu } -result {1 0}
 
 proc rows {} { lmap w [grid slaves .page.view.rows] { $w.name cget -text } }
 
@@ -260,8 +265,7 @@ test window.grid-1 {on each page, words begin at one margin, and controls end at
             drive::Settle
             # The button has space around its sign, so it ends nearer to the edge.
             if {[right .page.top.close] != 2} { lappend out "$size $page close" }
-            # The first page has the sign of its button before its title.
-            set first [expr {[winfo manager .page.top.sign] eq "" ? ".page.top.title" : ".page.top.sign"}]
+            set first .page.top.title
             if {[winfo rootx $first] - [winfo rootx .page] != 21 && [winfo manager .page.top.back] eq ""} { lappend out "$size $page title" }
             foreach w [winfo children .page.view.rows] {
                 foreach part {name sub text} {
@@ -330,10 +334,11 @@ test window.grid-3 {each section of the settings can be reached on a low window}
         wm geometry . $size
         page::open Settings
         drive::Settle
-        # A person scrolls to it, when it is not beside the page.
-        if {[winfo manager .page.side] eq ""} { ztk::inject . wheel [expr {[winfo x .page] + 100}] [expr {[winfo y .page] + 150}] -1200; set role {-role button} } else { set role {} }
-        drive::Settle
-        drive::click About {*}$role
+        # A person scrolls to it, in the list beside the page too.
+        ztk::inject . wheel [expr {[winfo x .page] + 100}] [expr {[winfo y .page] + 150}] -1200
+        # It glides there.
+        drive::Wait 400
+        drive::click About -in .page -role button
         drive::Settle
         lappend out [drive::sees "Chart engine"]
         page::close

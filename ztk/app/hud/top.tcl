@@ -94,7 +94,6 @@ proc turn::open {} {
     variable bows
     if {[shown]} { close; return }
     hold::close
-    menu::close
     motion::end .turn
     set live [expr {[dict get [::lookout::boat position] state] eq "live"}]
     set now [now]

@@ -123,7 +123,7 @@ proc rest::Step {} {
 
 # A person has to answer first: the first start, a guide, an alarm, or a menu.
 proc rest::Asks {} {
-    expr {[winfo exists .alert] || [winfo exists .start] || [winfo exists .splash] || [menu::shown] || $::page::guide ne "" || [grab current] ne ""}
+    expr {[winfo exists .alert] || [winfo exists .start] || [winfo exists .splash] || $::page::guide ne "" || [grab current] ne ""}
 }
 
 proc rest::Quiet {} {

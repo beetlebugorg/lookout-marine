@@ -56,7 +56,7 @@ check "the report opens, with a ring" {[pick::shown] && [.report.title cget -tex
 check "the copy has the title" {[lindex [split [clipboard get] \n] 0] eq [.report.title cget -text]}
 # The app remembers the colors of the run before.
 screen::scheme day
-screen::toggle
+screen::scheme night
 check "night" {[lookout::mariner get scheme] eq "night" && $::screen::night}
 # The text of the core, when the two lines in the bar are that text
 proc fix {} {

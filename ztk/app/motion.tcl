@@ -477,13 +477,8 @@ proc motion::Bounds {w at} {
     list $x $y [expr {$x + $wide}] [expr {$y + $high}]
 }
 
-# Milliseconds for the way of W. A card is small, so it needs less.
-proc motion::Time {w to} {
-    variable rise
-    variable shrink
-    set ms [expr {$to > 0 ? $rise : $shrink}]
-    expr {$w eq ".menucard" ? $ms * 2 / 3 : $ms}
-}
+# Milliseconds for the way of W
+proc motion::Time {w to} { variable rise; variable shrink; expr {$to > 0 ? $rise : $shrink} }
 
 proc motion::in {w form {from ""}} {
     variable froms
@@ -574,21 +569,6 @@ proc motion::Free {w} {
     bindtags $w {LookoutChart all}
 }
 
-# One card changes into another: what is in W fades, and then W is gone. The card that
-# comes has the place of W, and lies below it.
-proc motion::melt {w} {
-    variable going
-    variable veil
-    if {![here $w]} return
-    dict set going $w ""
-    if {[less]} { end $w; return }
-    if {[string match $w.* [focus]]} { focus . }
-    Free $w
-    ztk::class $w add m-bare
-    Cover $w 1
-    after [expr {$veil + 20}] [list motion::Over $w [winfo id $w]]
-}
-
 # The cover over what is in W. With SOFT it fades in. One cover fades, and not each of
 # the many parts in W, so it is light for a slow computer, and nothing shows through.
 proc motion::Cover {w {soft 0}} {
@@ -613,20 +593,6 @@ proc motion::Uncover {w} {
 }
 proc motion::Uncovered {w id} { if {[winfo exists $w] && [winfo id $w] eq $id} { destroy $w } }
 
-# The label W goes from the middle X0 Y0 to the point that the command TO gives, with
-# the part of the way, 0 to 1, and with 1 when W has to go along with that point still.
-# TO gives nothing when there is no way any more. DONE runs at the end.
-proc motion::fly {w x0 y0 to {done ""} {id ""}} {
-    # A second press can make W anew while this way still runs: that one is not ours.
-    if {![winfo exists $w]} return
-    if {$id eq ""} { set id [winfo id $w] } elseif {[winfo id $w] ne $id} return
-    lassign [{*}$to] x y p on
-    if {$y eq ""} { destroy $w; uplevel #0 $done; return }
-    place $w -anchor center -x [expr {round($x0 + ($x - $x0) * $p)}] -y [expr {round($y0 + ($y - $y0) * $p)}]
-    raise $w
-    if {$p >= 1 && $on ne 1} { uplevel #0 $done; return }
-    soon [list motion::fly $w $x0 $y0 $to $done $id]
-}
 # The part of the way that W has behind it, 1 at its place
 proc motion::part {w} { variable cards; expr {[dict exists $cards $w] ? [dict getdef [dict get $cards $w] part [dict get $cards $w from]] : 1.0} }
 

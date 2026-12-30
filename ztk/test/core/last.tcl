@@ -25,7 +25,7 @@ if {$step eq "first"} {
     calm 500
     lookout::chart go -76.47 38.975 -zoom 14.5 -rotation 30 -ease 0
     check "it goes to a place" {[near]}
-    screen::toggle
+    screen::scheme night
     calm 300
 } elseif {$step eq "again"} {
     check "it is at the last place, turned as before" {[near]}

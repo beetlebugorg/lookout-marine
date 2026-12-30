@@ -70,9 +70,6 @@ namespace eval page {
     # `back` runs for Back on the first page, `left` when the panel goes, `foot PAGE`
     # adds rows, and `close PAGE` gives the word in the place of the cross
     variable guide {}
-    # 1 for a page that came out of the card of the menu: "Back" goes there
-    variable home 0
-    variable coming 0
     # The width that the page goes to
     variable across 0
     # Where a finger touched the title
@@ -96,13 +93,10 @@ proc page::open {name args} {
     pick::close
     goto::close
     if {[change::on]} change::done
-    menu::close
     # A second press on the button of the bar closes it.
     if {[shown] && [lindex $trail 0] eq [list $name {*}$args]} { close; return }
     if {[shown]} Leave
     set trail [list [list $name {*}$args]]
-    variable coming
-    variable home $coming
     Make
     screen::layout
 }
@@ -126,8 +120,6 @@ proc page::back {} {
     variable trail
     variable guide
     if {[llength $trail] < 2} {
-        variable home
-        if {$home && $guide eq ""} { menu::back; return }
         set back [dict getdef $guide back ""]
         if {$back ne ""} { set guide {} }
         close
@@ -164,16 +156,12 @@ proc page::beside {key} {
     return [list $w 1]
 }
 
-# INTO is the box that the page goes into, and THEN runs after that. With no INTO, a
-# page out of the menu goes into the button of the menu, and each other one the way
-# that it came.
-proc page::close {{into ""} {then ""}} {
-    variable home
-    set from $home
-    set home 0
+# A page goes the way that it came. One that came out of the button of the settings goes
+# into it.
+proc page::close {} {
     if {![shown]} return
-    if {[llength $into] == 4} { dict set ::motion::froms .page $into; if {[dict exists $::motion::came .page]} { dict set ::motion::came .page from } } elseif {$from || [dict getdef $::motion::came .page ""] eq "from"} { motion::from .page .bar.turn }
-    motion::out .page "array unset ::page::value; $then"
+    if {[dict getdef $::motion::came .page ""] eq "from"} { motion::from .page .bar.turn }
+    motion::out .page { array unset ::page::value }
     variable trail {}
     variable rows {}
     screen::layout
@@ -206,8 +194,6 @@ proc page::Make {} {
     # of 7 inches), so the two buttons reach further down than their signs need.
     button .page.top.back -image icon-back -width 44 -height 56 -command page::back
     ztk::accessible .page.top.back -name Back
-    # The first page has the sign of its button in the menu.
-    label .page.top.sign
     label .page.top.title -anchor w
     ztk::class .page.top.title add title
     button .page.top.close -image icon-close -width 44 -height 56 -command page::close
@@ -235,11 +221,9 @@ proc page::Make {} {
     pack .page.top.close -side right
     pack .page.top.title -side left -padx {19 4} -fill y
     bind .page.view <Configure> {+page::Wrap; screen::Field}
-    motion::pull {.page.top .page.top.title .page.top.sign} .page page::close
-    foreach w {.page.top.title .page.top.sign} {
-        bind $w <Button-1> {+set ::page::press %Y}
-        bind $w <ButtonRelease-1> {+page::Title %Y}
-    }
+    motion::pull {.page.top .page.top.title} .page page::close
+    bind .page.top.title <Button-1> {+set ::page::press %Y}
+    bind .page.top.title <ButtonRelease-1> {+page::Title %Y}
     Turn
 }
 
@@ -316,8 +300,7 @@ proc page::Fill {} {
     if {$title ne ""} { set name [{*}$title {*}$args] }
     if {[Beside] && !$deep} { set name Settings }
     # The first page of the setup has a page before it too.
-    variable home
-    if {$guide ne "" || $home} { set deep 1 }
+    if {$guide ne ""} { set deep 1 }
     set word [expr {$guide eq "" ? "" : [{*}[dict get $guide close] [lindex $trail end 0]]}]
     if {[.page.top.close cget -text] ne $word} {
         # With a text, the two sizes are characters and lines, and the class has them.
@@ -327,17 +310,9 @@ proc page::Fill {} {
         ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
     }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
-    set sign [expr {!$home ? "" : [dict getdef {Charts charts "Boat data" signal Settings settings Table ships} [lindex $trail 0 0] ""]}]
-    # A page out of the menu, and each page behind it, has the sign of the button that a
-    # person pressed, so the title stays in its place from one page to the next. The sign
-    # begins where the words of the rows begin.
-    pack forget .page.top.back .page.top.sign
+    pack forget .page.top.back
     if {$deep} { pack .page.top.back -side left -before .page.top.title }
-    if {$sign ne ""} {
-        .page.top.sign configure -image icon-$sign
-        pack .page.top.sign -side left -fill y -padx [list [expr {$deep ? 4 : 19}] 0] -before .page.top.title
-    }
-    pack configure .page.top.title -padx [list [expr {$sign ne "" ? 10 : $deep ? 4 : 19}] 4]
+    pack configure .page.top.title -padx [list [expr {$deep ? 4 : 19}] 4]
     Wrap
 }
 
@@ -355,7 +330,7 @@ proc page::Side {} {
         if {![winfo exists $b]} {
             button $b -text $name -anchor w -command [list page::Choose $name]
             ztk::class $b add section
-            pack $b -fill x
+            flex $b
         }
         ztk::class $b [expr {[lindex $trail 1 0] eq $name ? "add" : "remove"}] picked
         incr n
@@ -376,17 +351,16 @@ page::define Settings page::List
 # Places the panel for screen::Layout: a sheet at the foot of a narrow window,
 # else at the left, above the numbers of the boat.
 # The panel is as high as its rows need, and HEIGHT at most.
-# LIST says that "Settings" has its list beside it. A window that is not so high
-# has the list as a page.
+# IS says that "Settings" has its list beside it. A window that is not so wide has the list
+# as a page.
 proc page::Place {x y width height is} {
     variable wide
     variable need
     variable sections
     set sheet [expr {!$is}]
     # With no height for the list beside it, the page is narrow, and keeps its left edge.
-    set foot [expr {$::page::foot ne "" && [winfo manager .page.foot] ne "" ? [winfo reqheight .page.foot] : 0}]
-    # Larger text needs the width for the words of the page.
-    if {[letters::huge] || max([dict size $sections] * 50 + 90, [dict size $sections] * 48 + [winfo reqheight .page.top] + 24 + $foot) > $height} { set is 0; if {!$sheet && $width > 480 && ![Large]} { set width 480 } }
+    # Larger text needs the width for the words of the page. In a low window the list scrolls.
+    if {[letters::huge] || $width < 640 || $height < 200} { set is 0; if {!$sheet && $width > 480 && ![Large]} { set width 480 } }
     variable across $width
     variable stands
     if {$is != $wide || $stands ne [list [Large] [Split]]} {
@@ -410,7 +384,6 @@ proc page::Place {x y width height is} {
     # at the start of its way already.
     place .page -x $x -y [expr {$sheet ? $y + $height - $high : $y}] -width $width -height $high
     motion::in .page [expr {$sheet ? "sheet" : "side"}]
-    menu::Fly
 }
 
 proc page::Need {} {
@@ -882,8 +855,10 @@ proc page::Wrap {} {
     # Beside a map the foot stands below the map, and has at most the half of the page. With
     # the width of the rows, the two sides took width from each other for ever.
     set rest $all
-    set low [expr {[Split] && [winfo exists .page.beside] ? [winfo width .page] * 49 / 100 : $all}]
-    set room [expr {[winfo width .page] - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66) - ([winfo manager .page.top.sign] eq "" ? 0 : [winfo reqwidth .page.top.sign] + 14)}]
+    # The width at the end of its way: a page grows out of a small button.
+    variable across
+    set low [expr {[Split] && [winfo exists .page.beside] ? $across * 49 / 100 : $all}]
+    set room [expr {$across - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66)}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {

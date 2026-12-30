@@ -104,7 +104,7 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     drive::click "Boat position unknown"
     lappend out [.note.text cget -text] [core::calls {chart follow ?}]
     # The line is a text, and the button for it is one of the buttons above it.
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lappend out [page::at]
     page::close
     drive::Settle
@@ -1115,7 +1115,7 @@ test pick.hold-3 {the next touch, a move of the chart, and Escape close the card
     screen_on phone follow off objects [list $light]
     at_rest
     set out {}
-    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click Menu; menu::close}} {
+    foreach how {{tap 100 200} {event generate .chart <<ChartMoved>> -data touch} screen::Escape {drive::click Settings; page::close}} {
         rest_at 180 400
         lappend out [hold::shown]
         eval $how
@@ -1153,7 +1153,7 @@ test menu.open-3 {the entries for a place, and for a marker} -body {
     lappend out [drive::sees "Lighted Buoy 5"]
     menu_at 300 200
     lappend out [lrange [choices] 1 2]
-} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts} {More for the chart}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
+} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts} {More for the chart} {Full screen}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
 
 test menu.open-4 {a press beside the menu closes it, and does nothing else} -body {
     screen_on computer objects [list $::buoy]
@@ -1387,9 +1387,9 @@ test hud.night-1 {the panels and the chart go to night, and back} -body {
     screen_on computer
     set at [list [expr {[winfo width .bar] / 2}] 8]
     set day [drive::color Chart 640 780]
-    drive::choose Menu Night
+    screen::scheme night; drive::Settle
     set out [list $::core::scheme [scan [drive::color Chart 640 780] %2x]]
-    drive::choose Menu Day
+    screen::scheme day; drive::Settle
     lappend out $::core::scheme [expr {[drive::color Chart 640 780] eq $day}]
 } -match glob -result {night * day 1}
 
@@ -2546,13 +2546,13 @@ test chart.fit-4 {a chart that is ready right after another one comes into view 
 test chart.open-view-2 {the night of the last time is there at the start} -body {
     screen_on phone scheme night
     set out $screen::night
-    drive::choose Menu Day
+    screen::scheme day; drive::Settle
     lappend out $screen::night
 } -result {1 0}
 
 test boat.connections-1 {one press connects Signal K on this computer} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Signal K on this device"
     set out [list [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]]
     lappend out [drive::sees "Not connected. Trying again…"]
@@ -2566,7 +2566,7 @@ test boat.connections-1 {one press connects Signal K on this computer} -body {
 
 test boat.connections-2 {a second connection, and the first one stays} -body {
     screen_on computer config {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 1}}}}
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Add connection"
     set out [list [drive::sees "New connection"]]
     drive::fill Address 192.168.4.1
@@ -2578,7 +2578,7 @@ test boat.connections-2 {a second connection, and the first one stays} -body {
 
 test boat.connections-3 {a wrong address or port says so, and changes nothing} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Add connection"
     drive::click Connect
     set out [list [drive::sees "Write the address first."]]
@@ -2590,7 +2590,7 @@ test boat.connections-3 {a wrong address or port says so, and changes nothing} -
 
 test boat.connections-4 {change a connection, and remove it with a second press} -body {
     screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 0} {id b name "" host gps port 1 enabled 1}}}}
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Mast: more"
     drive::fill Name Masthead
     drive::click Save
@@ -2605,7 +2605,7 @@ test boat.connections-4 {change a connection, and remove it with a second press}
 
 test boat.connections-5 {an answer that comes while a person writes changes no field} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     drive::click "Add connection"
     drive::fill Address 192.168
     set ::core::answer connected
@@ -2654,7 +2654,7 @@ test waters.map-1 {on the map of the waters no small map and no area covers anot
 
 test boat.discovery-1 {a server on the network is one press away, and then it is in the list} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     set out [list [drive::sees "On the network of the boat"]]
     lan::server _signalk-ws._tcp "Signal K of Aurora" aurora.local. 3000
     lappend out [drive::sees "On the network of the boat"] [drive::sees "aurora.local, port 3000"]
@@ -2665,7 +2665,7 @@ test boat.discovery-1 {a server on the network is one press away, and then it is
 
 test boat.discovery-2 {one server on two networks is one row, and it goes when both are gone} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lan::server _nmea-0183._tcp Gateway gw.local. 10110
     set gone {lost Gateway type _nmea-0183._tcp domain local.}
     lan::says browse _nmea-0183._tcp {found Gateway type _nmea-0183._tcp domain local.}
@@ -2678,7 +2678,7 @@ test boat.discovery-2 {one server on two networks is one row, and it goes when b
 
 test boat.discovery-3 {a server that is in the list already is not offered} -body {
     screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host GW.local port 10110 enabled 1}}}}
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lan::server _nmea-0183._tcp Gateway gw.local. 10110
     set out [list [drive::sees Gateway]]
     lan::server _nmea-0183._tcp Other gw.local. 2000
@@ -2688,7 +2688,7 @@ test boat.discovery-3 {a server that is in the list already is not offered} -bod
 test boat.discovery-4 {the search runs only while the page is open} -body {
     screen_on phone
     set out [dict size $::lan::now]
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lappend out [dict size $::lan::now]
     lan::says browse _nmea-0183._tcp {found Slow type _nmea-0183._tcp domain local.}
     lappend out [dict size $::lan::now]
@@ -2728,7 +2728,7 @@ test boat.discovery-5 {a system with no search shows the page as before, and an 
 
 test boat.discovery-6 {when one search fails and another one finds a server, the page does not say that it finds nothing} -body {
     screen_on phone
-    drive::choose Menu "Boat data"
+    page::open "Boat data"; drive::Settle
     lan::says browse _nmea-0183._tcp {error {the Avahi daemon is not running}}
     set out [list [drive::sees "Add each instrument by its address."]]
     lan::server _signalk-ws._tcp Aurora aurora.local. 3000
@@ -3296,7 +3296,7 @@ proc text_of {{w .page}} {
 
 test library.list-1 {the page names each set, its size, and what is wrong with it} -body {
     screen_on computer sets $two
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set out {}
     foreach l {Annapolis "1 chart, 2 MB" "The Bay" "42 charts, 1 picture, 96 MB. 3 files not ready. 2 charts are damaged and were left out"} { lappend out [expr {$l in [text_of]}] }
     set out
@@ -3305,7 +3305,7 @@ test library.list-1 {the page names each set, its size, and what is wrong with i
 test library.switch-1 {the switch of a set changes the chart, and the place stays} -body {
     set chart::loose {}
     screen_on phone sets $two charts /d/a.pmtiles
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     drive::click "The Bay" -role "check box"
     set ::core::sets [lreplace $::two 1 1 [dict replace [lindex $::two 1] on 1]]
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
@@ -3321,7 +3321,7 @@ test library.remove-1 {a set has a page of its own, and Remove asks first} -setu
     set out {}
     foreach ::answer {cancel ok} {
         screen_on phone sets $two
-        drive::choose Menu Charts
+        page::open Charts; drive::Settle
         drive::click "The Bay: more"
         lappend out [.page.top.title cget -text]
         drive::click "Remove"
@@ -3332,7 +3332,7 @@ test library.remove-1 {a set has a page of its own, and Remove asks first} -setu
 
 test library.stop-2 {the page shows the work, and Stop ends it} -body {
     screen_on phone sets $two
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set ::core::progress {state working path "/d/The Bay.zip" done 1 total 4 chart x reason {} left 170}
     core::tell Library
     set out [list [expr {"Getting ready: The Bay.zip, 1 of 4, about 3 minutes left" in [text_of]}] [expr {[strip] ne ""}]]
@@ -3346,7 +3346,7 @@ test library.stop-2 {the page shows the work, and Stop ends it} -body {
 test settings.about-1 {the version and the chart engine are words alone: a ring is the sign of a thing that is off} -body {
     screen_on computer
     set ::start::version 1.0.0
-    drive::choose Menu Settings
+    page::open Settings; drive::Settle
     drive::click About
     set out {}
     foreach w [dict values $::page::rows] {
@@ -3357,12 +3357,12 @@ test settings.about-1 {the version and the chart engine are words alone: a ring 
 
 test settings.open-1 {on a computer the settings have their list beside the page, on a phone one after the other} -body {
     screen_on computer
-    drive::choose Menu Settings
+    page::open Settings; drive::Settle
     set out [list [winfo ismapped .page.side] [winfo ismapped .page.top.back]]
     drive::click About
     lappend out [.page.top.title cget -text] [expr {"Lookout Marine" in [text_of]}]
     screen_on phone
-    drive::choose Menu Settings
+    page::open Settings; drive::Settle
     # The page ends above the bar, and a person scrolls to the row.
     flex scroll .page.view 0 1000
     drive::Settle
@@ -3372,7 +3372,7 @@ test settings.open-1 {on a computer the settings have their list beside the page
     lappend out [.page.top.title cget -text]
     drive::click Close
     lappend out [winfo exists .page]
-} -result {1 1 Settings 1 0 About Settings 0}
+} -result {1 0 Settings 1 0 About Settings 0}
 
 # Opens a page of the settings and gives what the core has for NAME after SCRIPT.
 proc setting {name script} { uplevel 1 $script; drive::Settle; lookout::mariner get $name }
@@ -3769,7 +3769,7 @@ test settings.live-1 {each page has controls with names and sizes for a finger, 
 
 test settings.open-2 {a refresh keeps the rows, the focus, and the scroll} -body {
     screen_on phone sets [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14} { list path /d/$n name "Set $n" on 1 read 1 charts $n pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 1000 bands {} }]
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set last [drive::Widgets .page.view.rows]
     flex scroll .page.view 0 200
     focus -force [drive::find "Set 6" -role "check box"]
@@ -3801,7 +3801,7 @@ test settings.open-3 {each kind of row gives its value to its command} -body {
 
 test library.list-2 {a bar shows how many charts are for each scale} -body {
     screen_on phone sets $two
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set bars [lsearch -all -inline [drive::Widgets .page] *.parts]
     set second [lindex $bars 1]
     set out [list [llength $bars] [expr {[dict get [ztk::accessible $second] -name] eq "General 2, Coastal 10, Harbor 30"}]]
@@ -3813,7 +3813,7 @@ test library.list-2 {a bar shows how many charts are for each scale} -body {
 test library.list-3 {charts of one scale have no bar, as it looks like work that goes on} -body {
     set one [list [list path /d/Bay name "The Bay" on 1 read 1 charts 1 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 2400000 bands {General 0 Coastal 0 Harbor 1}]]
     screen_on phone sets $one
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     lmap w [lsearch -all -inline [drive::Widgets .page] *.parts] { winfo ismapped $w }
 } -result 0
 
@@ -4111,7 +4111,7 @@ test library.lacks-1 {a chart that lacks an update is named on the page, on the 
     screen_on phone sets [list $row] charts /d/Bay/a.pmtiles
     ready::Read
     set out [list [lindex [hud::Status] 0] [charts::About $row]]
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     drive::click "Bay: more"
     lappend out [expr {[string match "*US3CU1EF lacks an update. Its file is damaged or missing,*" [join [text_of]]]}]
     foreach {key value} {incomplete {} on 0} {
@@ -4122,7 +4122,7 @@ test library.lacks-1 {a chart that lacks an update is named on the page, on the 
     set out
 } -result {{Old charts may be missing a danger} {3 charts, 2 MB. 1 chart is missing an update} 1 {} {}}
 
-test library.count-1 {beside a page of a wide window a person sees the count, and on a phone after the page} -body {
+test library.count-1 {a person sees the count beside a page of a wide window, and below one on a phone} -body {
     set out {}
     foreach {form size} {computer 1280x800 computer 1024x600 phone 390x844} {
         screen_on $form
@@ -4138,7 +4138,7 @@ test library.count-1 {beside a page of a wide window a person sees the count, an
         drive::Settle
     }
     set out
-} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 0 {} 1}
+} -result {{Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} {Preparing charts, 120 of 490} 1 {} 1}
 
 test library.old-1 {a chart of an older Lookout says so at the top and on its page, as long as it is on} -body {
     set out {}
@@ -4222,7 +4222,7 @@ test library.drop-1 {a drop on the window goes the way of the dialog} -body {
 
 test library.list-6 {two sets of one office have the name of their file too} -body {
     screen_on phone sets [list [dict replace [lindex $two 0] name NOAA] [dict replace [lindex $two 1] name NOAA]]
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     set out [lmap n {NOAA "NOAA, Annapolis" "NOAA, The Bay.zip"} { expr {$n in [text_of]} }]
     drive::click "NOAA, The Bay.zip: more"
     lappend out [.page.top.title cget -text]
@@ -4379,6 +4379,6 @@ test window.open-error-2 {a file that is not a chart gives a reason, and the app
     core::tell Chart
     set out [drive::sees "letter.pmtiles did not open: it is not a chart."]
     drive::click "Close the message"
-    drive::choose Menu Charts
+    page::open Charts; drive::Settle
     lappend out [page::at]
 } -result {1 Charts}

@@ -5,8 +5,8 @@
 #   screen::note TEXT ?BAD?   a line at the top, or none for an empty TEXT
 #   screen::scheme day|night
 #
-# The bar at the foot has the menu at its left end, the position and the numbers that a
-# person chose, and the boat and the compass at its right end. The menu and the pages
+# The bar at the foot has the button of the settings at its left end, the position and the
+# numbers that a person chose, and the boat and the compass at its right end. The pages
 # open right on it, at the left. It has the whole width of the window, and it never gets smaller
 # or goes away: a person reads it with no press. In a window of 680 points or more all
 # stands in one line. On a phone the position stands in the line at the foot.
@@ -92,9 +92,9 @@ proc screen::open {} {
     hud::top .top .find goto::place
     hud::what .what aim::open screen::layout
     set ::hud::changed screen::layout
-    button .bar.turn -image icon-list -text Menu -command {menu::Post .bar.turn}
+    button .bar.turn -image icon-settings -text Settings -command screen::Settings
     ztk::class .bar.turn add end
-    ztk::accessible .bar.turn -name Menu
+    ztk::accessible .bar.turn -name Settings
 
     # The rule of Jeremy: a tap of a finger moves the chart until the place is under
     # the cross. A click of a mouse does not. It has the menu.
@@ -105,7 +105,6 @@ proc screen::open {} {
 
     # A press on another part closes the card of a resting finger. The chart does
     # it by itself.
-    bind . <Button-1> {+if {[menu::shown] && ![string match .menucard* %W] && ![string match .chart* %W] && ![string match .bar.turn %W]} menu::close}
     bind . <Button-1> {+if {[hold::shown] && ![string match .hold* %W] && ![string match .chart* %W]} hold::close}
     bind . <Button-1> {+if {[turn::shown] && ![string match .turn* %W] && ![string match .compass %W]} turn::close}
     bind . <Escape> screen::Escape
@@ -158,10 +157,18 @@ proc screen::Object {step} {
     if {[pick::shown] && [page::at] eq "" && [llength $::pick::things] > 1} { pick::Next $step }
 }
 
+# The button of the settings. The page grows out of it, and a second press closes it. What
+# else is open goes.
+proc screen::Settings {} {
+    if {[lindex [page::Shown] 0 0] eq "Settings" && [page::shown]} { page::close; return }
+    motion::end .page
+    motion::from .page .bar.turn
+    page::open Settings
+}
+
 # One press closes one thing: the panel, then the report below it. A message of
 # a fault is last, because a person has to read it.
 proc screen::Escape {} {
-    if {[menu::shown]} { menu::close; return }
     if {[hold::shown]} { hold::close; return }
     if {[turn::shown]} { turn::close; return }
     if {[change::on]} change::done elseif {[winfo exists .goto]} goto::close elseif {[page::at] ne ""} page::back elseif {[pick::shown]} pick::close elseif {[winfo exists .note.close] && [winfo manager .note.close] ne ""} { .note.close invoke }
@@ -173,7 +180,6 @@ proc screen::Moved {} {
     variable rests 0
     if {$::pick::homing} { motion::end .report }
     hold::close
-    menu::close
     # Beside a chart with room of its own a page stays: a person sets the depths there
     # and looks at the chart. Where it leaves no such room it goes, as the menu does.
     if {[page::shown] && [beside] eq ""} page::close
@@ -183,7 +189,6 @@ proc screen::Moved {} {
 
 # A finger that rests gets a card beside itself, and a mouse gets a menu.
 proc screen::Hold {x y kind} {
-    menu::close
     if {$kind ne "touch"} { chart::menu $x $y; return }
     if {[page::shown] && [beside] eq ""} { page::close; return }
     pick::close
@@ -191,7 +196,6 @@ proc screen::Hold {x y kind} {
 }
 
 proc screen::Tap {x y kind} {
-    if {[menu::shown]} { menu::close; return }
     if {[hold::shown]} { hold::close; return }
     # A press beside an open page closes it, and does nothing else. On a large
     # window the page stands beside the chart, and the chart has its own work.
@@ -445,7 +449,6 @@ proc screen::Place {} {
     if {!$barred} { Gone .find } else { Stand .find $full -x [expr {$full || !$wide || [lindex $line 0] == $x0 ? [lindex $line 0] : round($center - $::hud::size / 2.0)}] -y $y0 -anchor nw -width $::hud::size -height $::hud::size }
     if {[page::shown] || [pick::shown]} hold::close
     hold::stand $x0 $y0 $x1 $above
-    menu::stand $x0 $y0 $x1 [expr {$y1 - $high}] $y1
     if {[page::shown]} { Page $x0 $y0 $x1 $y1 $w $h [expr {[alarm::low] ? $above : $y1 - $high}] $under }
     Scale $x0
     # A report on its way back is the line until its end.
@@ -469,6 +472,7 @@ proc screen::Place {} {
         if {![motion::here $part] || [winfo manager $part] eq ""} continue
         if {$wide && $part eq ".page"} { Credit [expr {[dict get [place info $part] -x] + [dict get [place info $part] -width] + $gap}] $x1 $above } elseif {!$wide} { Credit $x0 $x1 [Top $part] }
     }
+    app::class .bar.turn [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Settings" ? "add" : "remove"}] on
     Stood
     set at [expr {$barred ? [Where .find] : ""}]
     if {$at eq ""} hud::away else {
@@ -542,9 +546,9 @@ proc screen::Top {part} {
     expr {round([dict get $at -anchor] in {sw s se} ? $y - [dict get $at -height] : $y) - 6}
 }
 
-# The panel with pages. On a narrow window it is a sheet that covers the
-# numbers, as the design has it. On a wide one the numbers stay free: a person who
-# sets something still sees the speed and the depth.
+# The panel with pages. It ends at the bar in each window, so a person who sets something
+# still sees the speed and the depth. Only where less than 200 points stay above the bar,
+# and with the keyboard of a phone, it goes over it.
 proc screen::Page {x0 y0 x1 y1 w h above under} {
     variable wide
     variable gap
@@ -555,11 +559,12 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
     if {$wide} {
         # At the left, on the bar and above the button that opens it, from the top down.
         # The search stands at its right, so the page does not cover it. With the largest text a low window has no
-        # room to read above the bar, so the page goes over it.
-        set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? 680 : 480)}]
+        # room to read above the bar, so the page goes over it. The settings have a list
+        # beside them, and leave 360 points of the chart where they can.
+        set width [expr {min($x1 - $x0, [lindex $::page::trail 0 0] eq "Settings" ? max(680, min(820, $x1 - $x0 - 360)) : 480)}]
         set top [expr {$under > $y0 + $::hud::size ? $under : $y0}]
         # A page that needs the room has all of a low window.
-        if {[page::Large]} { page::Place $x0 $y0 [expr {$x1 - $x0}] [expr {$y1 - $y0}] 1 } else {
+        if {[page::Large]} { page::Place $x0 $y0 [expr {$x1 - $x0}] [expr {[Foot $y0 $y1 $above] - $y0}] 1 } else {
             page::Place $x0 $top $width [expr {($h < 600 && [letters::huge] ? $y1 : $above) - $top}] 1
         }
         set right [expr {[dict get [place info .page] -x] + [dict get [place info .page] -width] + $gap}]
@@ -574,13 +579,10 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
             if {$right + $::hud::size > $x1} { Gone .find } else { Shift .find "page $width" -x $right }
         }
     } else {
-        # A part of the chart shows above it. The sheet has the edges of the bar
-        # that it comes out of, so it only grows up, and not to the sides.
-        # It ends at the bar, so speed, course, and depth stay in sight.
+        # The sheet has the edges of the bar that it comes out of, so it only grows up,
+        # and not to the sides.
         set top [expr {[page::Large] ? $y0 : max($under, $y0 + 40)}]
-        # With the largest text the bar would leave no room to read, so the sheet goes
-        # over it.
-        set end [expr {$keys || [letters::huge] || [page::Large] ? $y1 : $above}]
+        set end [expr {$keys ? $y1 : [Foot $top $y1 $above]}]
         page::Place $x0 $top [expr {$x1 - $x0}] [expr {$end - $top}] 0
         foreach part {.find .picture} { Gone $part }
     }
@@ -596,6 +598,10 @@ proc screen::Page {x0 y0 x1 y1 w h above under} {
     if {[winfo exists .alert]} { raise .alert }
     if {[winfo exists .note] && [winfo manager .note] ne ""} { raise .note }
 }
+
+# The lower edge of a page that begins at TOP: the bar at ABOVE, or the window at LOW where
+# the bar leaves no room to read
+proc screen::Foot {top low above} { expr {$above - $top < ([letters::huge] ? 420 : 200) ? $low : $above} }
 
 # With the keyboard open, a page is less high, and it scrolls to the field that a
 # person writes in, with its name. On a very low window the buttons at the foot
@@ -642,7 +648,7 @@ proc screen::Above {panel y h} {
     place $panel -y [expr {min($y, $h - $keys - $low)}]
 }
 
-# The position, the numbers, and the button of the menu, each in a cell of one grid, so
+# The position, the numbers, and the button of the settings, each in a cell of one grid, so
 # all small words stand on one line and all numbers on another. WIDTH is that of the
 # bar, and H the height of the window.
 proc screen::Bar {width h} {
@@ -695,7 +701,7 @@ proc screen::Bar {width h} {
     set y [expr {$low ? 5 : $h < 600 ? 7 : $one ? 13 : 8}]
     # The cells begin at column 1 beside the position, or at column 0 above it. Between
     # two of them stands a rule.
-    # The menu and its rule are the columns 0 and 1.
+    # The button of the settings and its rule are the columns 0 and 1.
     set begin [expr {$one ? 4 : 1}]
     set i 0
     foreach id $ids {
@@ -726,7 +732,7 @@ proc screen::Bar {width h} {
         Rule begin 1 0 $lines
         Rule end $tail 0 $lines
         foreach b {out in} { $n.zoom.$b configure -width 36 }
-        foreach {w word} {.bar.turn Menu .follow Boat} { $w configure -text $word }
+        foreach {w word} {.bar.turn Settings .follow Boat} { $w configure -text $word }
         foreach w {.bar.turn .follow .compass} { $w configure -width 66 -height 60 -compound top }
         grid .follow -in $n -row 0 -column [expr {$tail + 1}] -rowspan $lines -sticky ns
         Rule boat [expr {$tail + 2}] 0 $lines
@@ -736,7 +742,7 @@ proc screen::Bar {width h} {
         # The signs alone
         foreach w {.bar.turn .follow .compass} { $w configure -width 36 -height 36 -text "" -compound none }
         foreach b {out in} { $n.zoom.$b configure -width [expr {$slim ? 28 : 36}] }
-        # The menu, the position, the boat, and the compass are in the line at the foot.
+        # The settings, the position, the boat, and the compass are in the line at the foot.
         pack .bar.turn -in .bar.strip -after .bar.strip.rule -side left -fill y
         pack .bar.strip.left -after .bar.turn -side left -fill y
         pack .compass -in .bar.strip -after .bar.strip.left -side right -fill y
@@ -773,15 +779,15 @@ proc screen::Inbar {} {
 # The height of the bar
 proc screen::High {} { expr {[hud::Over] + [winfo reqheight .bar.numbers] + [hud::Foot] + 2} }
 
-# The scale stands beside the menu or a page of a wide window. Each says the width that it
-# goes to, as it can still be on its way.
+# The scale stands beside a page of a wide window. The page says the width that it goes to,
+# as it can still be on its way.
 proc screen::Scale {x0} {
     variable wide
     variable gap
     if {[winfo manager .scale] ne "place"} return
     set x $x0
     # What has all of a low window lies on the scale.
-    if {$wide && [page::shown] && ![page::Large]} { set x [expr {$x0 + $::page::across + $gap}] } elseif {$wide && [menu::shown] && !$::menu::large} { set x [expr {$x0 + $::menu::across + $gap}] }
+    if {$wide && [page::shown] && ![page::Large]} { set x [expr {$x0 + $::page::across + $gap}] }
     place .scale -x [expr {$x + 4}]
 }
 
@@ -1056,7 +1062,7 @@ proc screen::note {text {bad 0}} {
     layout
 }
 
-proc screen::toggle {} { scheme [expr {[::lookout::mariner get scheme] eq "day" ? "night" : "day"}] }
+
 
 proc screen::scheme {name} { ::lookout::mariner set scheme $name; Scheme }
 

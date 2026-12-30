@@ -334,148 +334,80 @@ test bar.press-1 {a finger that slides away from the position opens nothing, and
     set out
 } -cleanup { set ::app::finger 0 } -result {0 1}
 
-test bar.menu-1 {the menu is a card with three lines: where to look, how it looks, and the pages, and they work} -body {
-    bar 1280x800
+test bar.settings-1 {the button at the left end of the bar opens the settings and closes them, and it is lit while they are open} -body {
     set out {}
-    foreach system {x11 uikit} {
-        rename tk tk_; proc tk {args} [format {if {[lindex $args 0] eq "windowingsystem"} { return %s }; uplevel 1 [list tk_ {*}$args]} $system]
-        menu::Post .bar.turn
-        rename tk {}; rename tk_ tk
-        lappend out [lmap w [winfo children .menucard] { if {[winfo class $w] ne "Button"} { string cat - } else { $w cget -text } }]
-        menu::close
-        drive::Settle
-    }
-    foreach name {Charts "Boat data" Settings} { drive::choose Menu $name; lappend out [page::at]; page::close; drive::Settle }
-    drive::choose Menu Night
-    lappend out $screen::night
-    drive::choose Menu Day
-    lappend out $screen::night
-} -result {{{Go to a place} {Ships around you} {Show all charts} Night {Full screen} {Change this bar} Charts {Boat data} Settings - -} {{Go to a place} {Ships around you} {Show all charts} Night Scale {Change this bar} Charts {Boat data} Settings - -} Charts {Boat data} Display 1 0}
-
-test bar.menu-2 {the menu stands above the bar, or has all of a small window, for a finger and for a mouse, and each button is large} -body {
-    set bad {}
-    foreach size {390x844 1280x800 844x390 800x480 390x844 844x390 667x375 568x320 320x568 1280x800} finger {0 0 0 0 1 1 1 1 1 1} {
+    foreach size {390x844 852x393 1280x800} {
         bar $size
-        set ::app::finger $finger
-        menu::Post .bar.turn
+        drive::click Settings
+        lappend out [page::at] [expr {"on" in [ztk::class .bar.turn]}]
+        .bar.turn invoke
         drive::Settle
-        lassign [box .menucard] x y r b
-        if {$b > ([screen::small] ? [winfo height .] : [winfo rooty .bar]) || $y < 0 || $x < 0 || $r > [winfo width .]} { lappend bad "$size $finger $x $y $r $b" }
-        foreach w [winfo children .menucard] {
-            if {[winfo class $w] ne "Button"} continue
-            if {[winfo width $w] < 44 || [winfo height $w] < 44 || [winfo width $w] < [winfo reqwidth $w]} { lappend bad "$size $w [winfo width $w]x[winfo height $w] needs [winfo reqwidth $w]" }
-        }
-        menu::close
-        drive::Settle
+        lappend out [page::shown] [expr {"on" in [ztk::class .bar.turn]}]
     }
-    join $bad \n
-} -cleanup { set ::app::finger 0 } -result {}
+    # A page of its own is not the settings: the button goes to them.
+    page::open Charts
+    lappend out [expr {"on" in [ztk::class .bar.turn]}]
+    .bar.turn invoke
+    drive::Settle
+    lappend out [page::at]
+} -result {Settings 1 0 0 Display 1 0 0 Display 1 0 0 0 Display}
 
-test bar.menu-6 {the cells of the menu touch each other, so no press between two of them is lost} -body {
+test bar.settings-2 {each page ends at the bar, in each window, and all of the bar takes a press} -body {
     set bad {}
-    foreach size {390x844 800x480 1280x800 320x568} {
+    foreach size {390x844 320x568 568x320 667x375 852x393 800x480 1024x600 1280x800} {
         bar $size
-        menu::Post .bar.turn
-        drive::Settle
-        lassign [box .menucard] x0 y0 x1 y1
-        # Below the title and its cross
-        if {[winfo exists .menucard.top]} { lassign [box .menucard.top] - - - y0 }
-        for {set y [expr {$y0 + 2}]} {$y < $y1 - 2} {incr y} {
-            foreach x [list [expr {$x0 + 20}] [expr {($x0 + $x1) / 2}] [expr {$x1 - 20}]] {
-                set w [winfo containing [expr {$x + [winfo rootx .]}] [expr {$y + [winfo rooty .]}]]
-                if {![string match .menucard.* $w] || ([winfo class $w] ne "Button" && [winfo height $w] > 1)} { lappend bad "$size $x $y $w" }
+        foreach page {Settings Charts} {
+            page::open $page
+            drive::Settle
+            lassign [box .page] x y r b
+            if {$b > [winfo rooty .bar] || $b < [winfo rooty .bar] - 8 || $y < 0 || $b - $y < 190} { lappend bad "$size $page $y $b, the bar [winfo rooty .bar]" }
+            foreach w {.bar.turn .follow .compass} {
+                set at [winfo containing [expr {[winfo rootx $w] + [winfo width $w] / 2}] [expr {[winfo rooty $w] + [winfo height $w] / 2}]]
+                if {$at ne $w} { lappend bad "$size $page $w is below $at" }
             }
         }
-        for {set x [expr {$x0 + 2}]} {$x < $x1 - 2} {incr x} {
-            set w [winfo containing [expr {$x + [winfo rootx .]}] [expr {$y0 + 30 + [winfo rooty .]}]]
-            if {![string match .menucard.* $w]} { lappend bad "$size $x across $w" }
-        }
-        menu::close
-        drive::Settle
     }
-    lrange $bad 0 5
+    join $bad \n
 } -result {}
 
-test bar.menu-7 {a page out of the menu goes back there with its arrow and with its title, and the cross and the button of the menu close all} -body {
+test bar.settings-3 {only where less than 200 points stay above the bar, a page goes over it} -body {
     set out {}
-    foreach how {{drive::click Back} {event generate .page.top.title <Button-1> -x 5 -y 5; event generate .page.top.title <ButtonRelease-1> -x 5 -y 5} {drive::click Close} {drive::click Menu} {screen::Tap 60 200 touch} screen::Moved} {
-        # A page on a small window covers the button of the menu.
-        bar [expr {$how eq "drive::click Menu" ? "1280x800" : "800x480"}]
-        drive::choose Menu Charts
-        lappend out [page::at] [menu::shown]
-        eval $how
-        drive::Settle
-        lappend out [page::at] [menu::shown]
-        menu::close
-        drive::Settle
-    }
-    # A page that the menu did not open has nothing to go back to.
-    page::open Charts
-    lappend out [winfo manager .page.top.back]
-    page::close
-    set out
-} -result {Charts 0 {} 1 Charts 0 {} 1 Charts 0 {} 0 Charts 0 {} 0 Charts 0 {} 0 Charts 0 {} 0 {}}
-
-test bar.menu-3 {each button of the card does its work and closes it, and the button of the menu, the cross, Escape, and a tap on the chart only close it} -body {
-    set out {}
-    foreach {name result} {Charts {page::at} "Boat data" {page::at} Settings {page::at} "Change this bar" {change::on} Night {set screen::night} "Go to a place" {winfo exists .goto}} {
-        bar 800x480
-        drive::click Menu
-        drive::click $name {*}[expr {$name eq "Go to a place" ? "-in .menucard" : ""}]
-        lappend out [menu::shown] [{*}$result]
-    }
-    screen::scheme day
-    foreach {size how} {1280x800 {drive::click Menu} 1280x800 {screen::Escape} 1280x800 {screen::Tap 100 100 touch} 1280x800 {drive::click "Zoom in"} 800x360 {drive::click Close} 390x844 {screen::Escape}} {
+    foreach size {568x290 390x400 390x844} {
         bar $size
-        drive::click Menu
-        lappend out [menu::shown]
+        page::open Settings
+        drive::Settle
+        lappend out [page::covers]
+    }
+    set out
+} -result {1 0 0}
+
+test bar.settings-4 {the settings have their list beside them from 640 points on, also in a low window} -body {
+    set out {}
+    foreach size {390x844 568x320 852x393 800x480 1280x800 1600x900} {
+        bar $size
+        page::open Settings
+        drive::Settle
+        lappend out $size [winfo ismapped .page.side] [winfo width .page]
+    }
+    set out
+} -result {390x844 0 378 568x320 0 556 852x393 1 840 800x480 1 788 1280x800 1 820 1600x900 1 820}
+
+test bar.settings-5 {the button closes what else is open} -body {
+    set out {}
+    foreach how {{screen::Hold 200 100 touch} {commands::run goto} change::show here::show {pick::ask 200 100}} {
+        bar 1280x800
         {*}$how
         drive::Settle
-        lappend out [menu::shown] [pick::shown]
-    }
-    set out
-} -result {0 Charts 0 {Boat data} 0 Settings 0 1 0 1 0 1 1 0 0 1 0 0 1 0 0 1 0 0 1 0 0 1 0 0}
-
-test bar.menu-4 {one card at a time: whatever opens another one closes the menu} -body {
-    set out {}
-    foreach how {{screen::Hold 200 100 touch} {screen::Hold 200 100 mouse} {commands::run goto} {commands::run scale} change::show here::show {pick::ask 200 100}} {
-        bar 800x480
-        drive::click Menu
-        lappend out [menu::shown]
-        {*}$how
+        .bar.turn invoke
         drive::Settle
-        lappend out [menu::shown]
-        destroy .chart.menu
-        if {[change::on]} change::done
+        lappend out [page::at] [expr {[hold::shown] + [winfo exists .goto] + [change::on] + [pick::shown]}]
     }
     set out
-} -result {1 0 1 0 1 0 1 0 1 0 1 0 1 0}
-
-test bar.menu-5 {the open card never covers the button that opened it, and on a small window, where it does, a second tap there chooses nothing} -body {
-    set bad {}
-    foreach size $sizes {
-        bar $size
-        drive::click Menu
-        update idletasks
-        lassign [box .menucard] x y r b
-        lassign [box .bar.turn] x2 y2 r2 b2
-        if {![menu::shown] || (!$::menu::large && $x < $r2 && $x2 < $r && $y < $b2 && $y2 < $b)} { lappend bad $size }
-    }
-    # While the card comes
-    bar 800x360
-    rename motion::part motion::part0
-    proc motion::part {w} { return 0.5 }
-    drive::click Menu
-    .menucard.settings invoke
-    lappend bad [page::at] [menu::shown]
-    rename motion::part {}
-    rename motion::part0 motion::part
-    set bad
-} -result {{} 1}
+} -result {Display 0 Display 0 Display 0 Display 0 Display 0}
 
 test bar.change-1 {a drag brings a number to its place in the bar, out of it, and to another place, and the choice stays} -body {
     bar 390x844
-    drive::choose Menu "Change this bar"
+    change::show; drive::Settle
     set out [list [change::on] $::hud::cells]
     drag .tray.all.heading {*}[middle .bar.numbers.depth.name]
     lappend out $::hud::cells
@@ -611,7 +543,7 @@ test bar.scale-3 {the quiet scale has a contrast of 4.5 on each water and on lan
 
 test bar.scale-4 {the page Display asks for a scale on each device, as a press on the scale itself does nothing} -body {
     bar 1280x1400
-    drive::choose Menu Settings
+    drive::click Settings
     drive::click "Scale…"
     list [page::at] $goto::kind [winfo exists .goto]
 } -cleanup { goto::close } -result {{} scale 1}

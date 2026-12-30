@@ -288,7 +288,6 @@ proc pick::Objects {mine at status value args} {
 }
 
 proc pick::Show {list lon lat} {
-    menu::close
     variable card
     variable things [lmap thing $list { Plain $thing }]
     variable index 0
