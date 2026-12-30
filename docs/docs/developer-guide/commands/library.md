@@ -58,6 +58,7 @@ bind . <<LookoutLibrary>> {
 | `state` | State | A dict with the list of NOAA, the work, and `waters` |
 | `refresh` | Action | Reads the list of NOAA |
 | `cost IDS -command CMD` | Question | What the waters cost: `charts` and `size` to load, and `here` for what is on the device |
+| `origin PATHS -command CMD` | Question | Where charts came from: a dict for each path of `lookout::library charts`, and an empty one for a path with no chart. Ask for the few that a page shows |
 | `apply IDS ?-again BOOL?` | Action | Makes the device have the charts of these waters, **and no other charts from NOAA** |
 | `update` | Action | Loads the new editions |
 | `check never`, `check start`, `check daily` | Action | When to look for new editions |
@@ -79,7 +80,9 @@ error {there is no catalogue yet}
 
 `look` tells what the charts that load by themselves do: `off`, `done`, `getting`, `network` when NOAA does not answer, `store` when this device cannot keep a chart, `refused`, `stopped`, or `full`. `lacks` counts the charts that the view still needs, `again` has the seconds until the next try, and `own` is 1 when nobody ordered the work of now.
 
-`from` tells where the charts come from: `noaa`, `store` for a store with copies of NOAA's charts, or `tests` for such a store with a key that everybody knows. `seen` is the time when that store last looked at NOAA, in seconds, and 0 with `noaa`. `behind` has the names of the charts here that are the newest ones of the store while NOAA has a newer one, and `unloaded` those of the charts that a person ordered and that did not come. `cancelled` has the names of the charts here that NOAA cancelled, which draw no more. `outdated` counts the charts that have an update, and `updatesize` is its size in bytes.
+A dict of `origin` has `name`, `edition`, and `update`. `from` is `list` for a file that was the same as on the signed list of the store, `app` for another chart that Lookout loaded, and `person` for one that a person added. For `list`, `at` is the time of that comparison in seconds since 1970, and `hash` the SHA-256 of the file. Else they are 0 and empty.
+
+`from` of `state` tells where the charts come from: `noaa`, `store` for a store with copies of NOAA's charts, or `tests` for such a store with a key that everybody knows. `seen` is the time when that store last looked at NOAA, in seconds, and 0 with `noaa`. `behind` has the names of the charts here that are the newest ones of the store while NOAA has a newer one, and `unloaded` those of the charts that a person ordered and that did not come. `cancelled` has the names of the charts here that NOAA cancelled, which draw no more. `outdated` counts the charts that have an update, and `updatesize` is its size in bytes.
 
 `waters` has a dict for each water:
 

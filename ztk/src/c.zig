@@ -213,6 +213,15 @@ pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 =
 /// `LOOKOUT_NOAA_BEHIND` and the others
 pub const NoaaNames = enum(c_int) { behind = 0, absent = 1, unloaded = 2, cancelled = 3 };
 pub const NoaaName = extern struct { text: [12]u8 = @splat(0) };
+pub const NoaaOrigin = extern struct {
+    name: [64]u8 = @splat(0),
+    edition: u32 = 0,
+    update: u32 = 0,
+    checked_at: i64 = 0,
+    hash: [32]u8 = @splat(0),
+    managed: u8 = 0,
+    checked: u8 = 0,
+};
 /// `lookout_noaa_state`
 pub const NoaaState = extern struct {
     phase: enum(u8) { idle = 0, reading = 1, ready = 2, loading = 3, _ } = .idle,
@@ -750,6 +759,7 @@ pub const NoaaApi = struct {
     outdated: *const fn (*Noaa) callconv(.c) u32,
     update_size: *const fn (*Noaa) callconv(.c) u64,
     names: *const fn (*Noaa, NoaaNames, [*:0]const u8, ?[*]NoaaName, usize) callconv(.c) usize,
+    origin_of: *const fn (*Noaa, [*:0]const u8, *NoaaOrigin) callconv(.c) c_int,
     withdrawn: *const fn (*Noaa) callconv(.c) u32,
     update: *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
     @"resume": *const fn (*Noaa, [*:0]const u8) callconv(.c) void,
@@ -779,6 +789,7 @@ pub const noaa: NoaaApi = .{
     .outdated = lookout_noaa_outdated,
     .update_size = lookout_noaa_update_size,
     .names = lookout_noaa_names,
+    .origin_of = lookout_noaa_origin_of,
     .withdrawn = lookout_noaa_withdrawn,
     .update = lookout_noaa_update,
     .@"resume" = lookout_noaa_resume,
@@ -1001,6 +1012,7 @@ extern fn lookout_noaa_gives_back(a0: *Noaa, a1: [*:0]const u8, a2: ?[*]Text, a3
 extern fn lookout_noaa_outdated(a0: *Noaa) u32;
 extern fn lookout_noaa_update_size(a0: *Noaa) u64;
 extern fn lookout_noaa_names(a0: *Noaa, a1: NoaaNames, a2: [*:0]const u8, a3: ?[*]NoaaName, a4: usize) usize;
+extern fn lookout_noaa_origin_of(a0: *Noaa, a1: [*:0]const u8, a2: *NoaaOrigin) c_int;
 extern fn lookout_noaa_withdrawn(a0: *Noaa) u32;
 extern fn lookout_noaa_update(a0: *Noaa, a1: [*:0]const u8) void;
 extern fn lookout_noaa_resume(a0: *Noaa, a1: [*:0]const u8) void;

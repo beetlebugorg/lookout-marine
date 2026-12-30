@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const noaa = @import("noaa.zig");
+const clock = @import("clock.zig");
 
 /// How well the chart at a `.000` reads, with the updates beside it. The engine that
 /// draws the chart answers.
@@ -15,6 +16,9 @@ pub const Want = struct {
     /// The names of S-57 have 8 letters.
     room: [8]u8,
     edition: Edition,
+    /// The hash of its archive on the signed list, and the key that signed the list.
+    hash: [32]u8 = @splat(0),
+    root: [32]u8 = @splat(0),
 
     pub fn name(w: *const Want) []const u8 {
         return &w.room;
@@ -24,6 +28,50 @@ pub const Edition = struct { edition: u32, update: u32 };
 /// The edition of the chart at a `.000` with the last update beside it, or null when the
 /// files are of another chart or of two editions. The engine that draws answers.
 pub const Editions = *const fn (path: [*:0]const u8) ?Edition;
+
+/// Where a chart came from: a small file beside it. It moves into place together with the
+/// chart, so a chart that came another way has none, and an old one goes with its chart.
+pub const Origin = struct {
+    /// The archive that the signed list named
+    hash: [32]u8,
+    root: [32]u8,
+    edition: Edition,
+    /// When this device compared the archive with the list, in seconds since 1970
+    at: i64,
+
+    const file = "checked.txt";
+    const most = 256;
+
+    fn write(alloc: std.mem.Allocator, stage: std.Io.Dir, cell: []const u8, w: *const Want, now_ms: i64) !void {
+        const path = try std.fmt.allocPrint(alloc, "{s}/" ++ file, .{cell});
+        defer alloc.free(path);
+        var buf: [most]u8 = undefined;
+        const text = try std.fmt.bufPrint(&buf, "1 {x} {x} {d} {d} {d}\n", .{ &w.hash, &w.root, w.edition.edition, w.edition.update, @divFloor(now_ms, 1000) });
+        try stage.writeFile(std.Io.Threaded.global_single_threaded.io(), .{ .sub_path = path, .data = text });
+    }
+
+    /// The one in the directory of a chart, or null with none or a broken one.
+    pub fn read(dir: []const u8) ?Origin {
+        const io = std.Io.Threaded.global_single_threaded.io();
+        var d = std.Io.Dir.cwd().openDir(io, dir, .{}) catch return null;
+        defer d.close(io);
+        var buf: [most]u8 = undefined;
+        const text = d.readFile(io, file, &buf) catch return null;
+        if (text.len == most or !std.mem.endsWith(u8, text, "\n")) return null;
+        var it = std.mem.splitScalar(u8, text[0 .. text.len - 1], ' ');
+        if (!std.mem.eql(u8, it.first(), "1")) return null;
+        var o: Origin = undefined;
+        for ([_]*[32]u8{ &o.hash, &o.root }) |h| {
+            const hex = it.next() orelse return null;
+            if (hex.len != 64) return null;
+            _ = std.fmt.hexToBytes(h, hex) catch return null;
+        }
+        o.edition.edition = std.fmt.parseInt(u32, it.next() orelse return null, 10) catch return null;
+        o.edition.update = std.fmt.parseInt(u32, it.next() orelse return null, 10) catch return null;
+        o.at = std.fmt.parseInt(i64, it.next() orelse return null, 10) catch return null;
+        return if (it.next() == null) o else null;
+    }
+};
 
 /// A file of 16 MB can hold thousands of times that. A chart of NOAA has some megabytes.
 const most_unpacked = 512 << 20;
@@ -118,8 +166,6 @@ fn unpackAll(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, s
             else => return e,
         };
     }
-    try reachDisk(alloc, stage);
-
     var cells = try cellDirs(alloc, &fr, skip);
     defer {
         for (cells.items) |c| alloc.free(c);
@@ -132,7 +178,9 @@ fn unpackAll(alloc: std.mem.Allocator, zip_path: []const u8, dest: []const u8, s
         const has = w.editions(base.ptr) orelse return error.WrongChart;
         if (!std.meta.eql(has, w.chart.edition)) return error.WrongChart;
         if (reader) |ask| if (ask(base.ptr) != .whole) return error.WrongChart;
+        try Origin.write(alloc, stage, cells.items[0], w.chart, clock.wallMs());
     }
+    try reachDisk(alloc, stage);
     var stayed: Stayed = .{};
     for (cells.items) |c| {
         if (try lacksUpdate(alloc, dir, stage, c) or try isWorse(alloc, reader, dest, own, c)) {
@@ -706,4 +754,30 @@ test "a cell that ended between its two editions gets the old one back" {
     try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA/ENC_ROOT/US5MD1MC/US5MD1MC.001", .{}));
     try testing.expectEqualStrings("old", try tmp.dir.readFile(io, "NOAA/ENC_ROOT/US5MD1BC/US5MD1BC.000", &buf));
     try testing.expectError(error.FileNotFound, tmp.dir.access(io, "NOAA.new", .{}));
+}
+
+test "a broken note of where a chart came from counts as none" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.Io.Threaded.global_single_threaded.io();
+    var room: [128]u8 = undefined;
+    const dir = try std.fmt.bufPrint(&room, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    const h = comptime std.fmt.bytesToHex(@as([32]u8, @splat(0xab)), .lower);
+    const good = "1 " ++ h ++ " " ++ h ++ " 8 1 1767000000\n";
+    try std.testing.expect(Origin.read(dir) == null);
+    try tmp.dir.writeFile(io, .{ .sub_path = Origin.file, .data = good });
+    try std.testing.expectEqual(Origin{ .hash = @splat(0xab), .root = @splat(0xab), .edition = .{ .edition = 8, .update = 1 }, .at = 1767000000 }, Origin.read(dir).?);
+    for ([_][]const u8{
+        "",
+        "2" ++ good[1..],
+        good[0 .. good.len - 1],
+        good[0 .. good.len - 1] ++ " 5\n",
+        "1 " ++ h ++ " " ++ h ++ " 8 1\n",
+        "1 " ++ h ++ " " ++ h[2..] ++ " 8 1 1767000000\n",
+        "1 " ++ h ++ " " ++ h ++ " 8 -1 1767000000\n",
+        good ++ @as([300]u8, @splat('x')) ++ "\n",
+    }) |bad| {
+        try tmp.dir.writeFile(io, .{ .sub_path = Origin.file, .data = bad });
+        try std.testing.expect(Origin.read(dir) == null);
+    }
 }

@@ -1053,6 +1053,8 @@ pub const Service = struct {
             .want = .{
                 .room = c.name[0..8].*, // the check of the index says so
                 .edition = .{ .edition = c.edition, .update = c.update },
+                .hash = hash,
+                .root = if (self.store) |s| s.root else @splat(0),
             },
         };
     }
@@ -2255,6 +2257,22 @@ pub const Name = extern struct {
     }
 };
 
+/// Where a chart that draws came from.
+pub const Origin = extern struct {
+    /// The dataset name, with a zero at its end
+    name: [64]u8 = @splat(0),
+    edition: u32 = 0,
+    update: u32 = 0,
+    /// When this device compared the file with the signed list, in seconds since 1970, or 0
+    checked_at: i64 = 0,
+    /// The hash on that list. All zero with `checked` 0.
+    hash: [32]u8 = @splat(0),
+    /// 1 for a chart that the app loaded, 0 for one that a person added
+    managed: u8 = 0,
+    /// 1 when the file was the one on the list that the key of this build signed
+    checked: u8 = 0,
+};
+
 /// One box of a region's coverage, in degrees.
 pub const Box = extern struct {
     west: f64,
@@ -3117,6 +3135,29 @@ pub const Handle = struct {
             },
         }
         return n;
+    }
+
+    /// Where the chart at `path` came from, a path of the list that the sets compose. Null
+    /// when it is not on that list.
+    pub fn origin(self: *Handle, path: []const u8) ?Origin {
+        self.mu.lock();
+        defer self.mu.unlock();
+        const alloc = self.svc.alloc;
+        const d = ((self.sets orelse return null).drawn(alloc, path) catch return null) orelse return null;
+        defer d.free(alloc);
+        var o: Origin = .{ .edition = d.edition, .update = d.update, .managed = @intFromBool(d.managed) };
+        const len = @min(d.name.len, o.name.len - 1);
+        @memcpy(o.name[0..len], d.name[0..len]);
+        const store = self.svc.store orelse return o;
+        if (!d.managed or d.source.len == 0) return o;
+        const proof = encunpack.Origin.read(d.source) orelse return o;
+        // A build with a key for tests leaves its charts to the next build.
+        if (!std.mem.eql(u8, &proof.root, &store.root)) return o;
+        if (proof.edition.edition != d.edition or proof.edition.update != d.update) return o;
+        o.checked = 1;
+        o.checked_at = proof.at;
+        o.hash = proof.hash;
+        return o;
     }
 
     pub fn withdrawn(self: *Handle) u32 {
@@ -6939,6 +6980,22 @@ test "a chart from a store goes in only when it is the one that the list names" 
             try testing.expectEqual(if (comes) Outcome.finished else Outcome.failed, s.outcome);
             try testing.expectEqual(comes, s.snapshot().err[0] == 0 and s.failed == 0);
             try testing.expect(!testExists(try std.fmt.bufPrint(&path, "{s}/ENC_ROOT/US5MD1ND", .{dest})));
+            // The chart says that it was checked, and only the one that came.
+            const cell = try std.fmt.bufPrint(&path, "{s}/ENC_ROOT/US5MD1MC", .{dest});
+            const proof = encunpack.Origin.read(cell);
+            try testing.expectEqual(comes, proof != null);
+            if (proof) |o| {
+                var hash: [32]u8 = undefined;
+                std.crypto.hash.sha2.Sha256.hash(zip, &hash, .{});
+                try testing.expectEqualSlices(u8, &hash, &o.hash);
+                try testing.expectEqualSlices(u8, &s.store.?.root, &o.root);
+                try testing.expectEqual(encunpack.Edition{ .edition = 8, .update = 1 }, o.edition);
+                try testing.expect(o.at > 1_700_000_000);
+                // The next one comes from NOAA, and nobody compared it with a list.
+                try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&path, "{s}/next.zip", .{dest}), .data = good });
+                _ = try encunpack.unpack(alloc, try std.fmt.bufPrint(&path, "{s}/next.zip", .{dest}), dest, &.{}, null);
+                try testing.expect(encunpack.Origin.read(try std.fmt.bufPrint(&path, "{s}/ENC_ROOT/US5MD1MC", .{dest})) == null);
+            }
             try testing.expect(!testExists(try std.fmt.bufPrint(&path, "{s}/US5MD1MC.zip.part", .{dest})));
         }
     }
