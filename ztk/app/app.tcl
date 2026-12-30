@@ -6,9 +6,10 @@
 #                                   something: `ztk::class` asks for a new frame
 #                                   each time
 #   $app::finger                    1 after the first touch of a finger
-#   $app::mouse                     1 on a Mac or on Windows until the first touch: the
-#                                   settings have the row of the Mac then, and not that of a
-#                                   finger. A Linux boat computer has a touch screen so often
+#   $app::mouse                     1 on a Mac or on Windows until the first page after the
+#                                   first touch: the settings have the row of the Mac then,
+#                                   and not that of a finger. An open page keeps its rows, as
+#                                   none of them may move under the finger that touches it. A Linux boat computer has a touch screen so often
 #                                   that it keeps the large rows
 
 namespace eval app {
@@ -28,7 +29,6 @@ proc app::Finger {{os ""}} {
     variable finger
     if {$finger} return
     set finger 1
-    Mouse 0
     if {($os eq "" ? [ztk::platform os] : $os) eq "linux"} { ztk::keyboard configure -mode on }
 }
 
@@ -39,8 +39,6 @@ proc app::Mouse {{on ""}} {
     set mouse $on
     ztk::class . [expr {$on ? "add" : "remove"}] mouse
     lassign [expr {$on ? {200 150} : {340 240}}] ::motion::rise ::motion::shrink
-    # The rows of an open page get their room after the press that said so has done its work.
-    after 600 { if {[page::shown]} { page::Turn; screen::layout } }
 }
 
 proc app::class {w verb name} {

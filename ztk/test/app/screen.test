@@ -4339,26 +4339,90 @@ test hud.what-2 {the line gets higher with its words at once, and lower later. I
     lappend out [eval $look]
 } -result {{0 0 40 1} {0 0 56 1} {0 0 56 1} {0 0 40 1}}
 
-test page.mouse-1 {with a mouse the settings have the rows of the Mac, no word is cut, and the first finger brings the large rows back} -body {
+test page.mouse-1 {with a mouse the settings have the rows of the Mac, no word is cut, and the page after the first finger has the large rows} -body {
     screen_on computer
     wm geometry . 1280x800
-    set tall {{} { list [winfo height .page.side.rows.s0] [expr {[winfo rooty .page.side.rows.s4] - [winfo rooty .page.side.rows.s3]}] [winfo height [lindex [winfo children .page.view.rows] end]] }}
+    set tall {{} { list [winfo height .page.side.rows.s0] [expr {[winfo rooty .page.side.rows.s4] - [winfo rooty .page.side.rows.s3]}] }}
     app::Mouse 1
+    set ::app::finger 0
     page::open Settings
     page::Choose Text
     drive::Settle
-    set out [list [lrange [apply $tall] 0 1]]
+    set out [list [apply $tall]]
     foreach page {Display Depths Text Charts "Boat data" Ships "Boat bar" Alarms Plugins Advanced About} {
         page::Choose $page
         drive::Settle
         lappend out {*}[lmap x [wrong] { list $page $x }]
     }
     # An odd system name, so that no keyboard of ztk comes on
-    set ::app::finger 0; app::Finger none
-    after 700 {set ::later 1}; vwait ::later
+    app::Finger none
+    drive::Wait 700
     drive::Settle
-    lappend out $::app::mouse [lrange [apply $tall] 0 1] [list $::motion::rise $::motion::shrink]
-} -cleanup { set ::app::finger 0; page::close } -result {{32 46} 0 {48 48} {340 240}}
+    # The open page has the rows that it had.
+    lappend out [apply $tall]
+    page::Choose Text
+    drive::Settle
+    lappend out $::app::mouse [apply $tall] [list $::motion::rise $::motion::shrink]
+} -cleanup { app::Mouse 0; set ::app::finger 0; page::close } -result {{32 46} {32 46} 0 {48 48} {340 240}}
+
+test page.mouse-2 {the first finger on a page of a mouse gives its press to the row below it: in the list, on a switch, and in a field that keeps its text} -body {
+    screen_on computer
+    wm geometry . 1280x800
+    set press {w {
+        set x [expr {[winfo rootx $w] + [winfo width $w] / 2}]
+        set y [expr {[winfo rooty $w] + [winfo height $w] / 2}]
+        event generate . <<TouchBegan>>
+        drive::Settle
+        set on [winfo containing $x $y]
+        drive::Wait 700
+        list [expr {$on eq $w}] [expr {[winfo containing $x $y] eq $w}]
+    }}
+    set out {}
+    foreach page {Display Charts} {
+        app::Mouse 1
+        set ::app::finger 0
+        page::open Settings
+        page::Choose $page
+        drive::Settle
+        foreach b [winfo children .page.side.rows] { if {[$b cget -text] eq "Alarms"} { lappend out {*}[apply $press $b] } }
+        page::close
+        drive::Settle
+    }
+    app::Mouse 1
+    set ::app::finger 0
+    page::open "Boat data"
+    drive::Settle
+    drive::click "Add connection"
+    drive::Settle
+    set port [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Entry" || [drive::Name $w] ne "Port"} continue; set w }] 0]
+    focus -force $port
+    $port delete 0 end
+    $port insert end 90
+    event generate . <<TouchBegan>>
+    drive::Wait 700
+    drive::Settle
+    $port insert end 71
+    lappend out [$port get] [expr {[focus] eq $port}]
+} -cleanup { app::Mouse 0; set ::app::finger 0; ztk::keyboard configure -mode off; page::close } -result {1 1 1 1 9071 1}
+
+test chart.goto-6 {"Go" and its field stay above the keyboard, also on a phone that lies on its side} -body {
+    set out {}
+    set flat {top 0 left 0 bottom 0 right 0 keyboard 0}
+    foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209 568x320 $flat 167] {
+        screen_on phone
+        goto::place
+        drive::Settle
+        covered $size [dict replace $insets keyboard $keyboard]
+        focus -force .goto.text
+        set ::goto::text "38 58.3 N 76 27.7 W"
+        drive::Settle
+        set limit [expr {[winfo height .] - $keyboard}]
+        foreach w {.goto.text .goto.go} { lappend out [expr {[winfo rooty $w] >= 0 && [winfo rooty $w] + [winfo height $w] <= $limit}] }
+        goto::close
+        drive::Settle
+    }
+    set out
+} -result {1 1 1 1 1 1}
 
 test hud.rest-1 {nothing stands on the chart at the top until a finger moves it, and "Go to" is in the bar on each size} -body {
     set out {}

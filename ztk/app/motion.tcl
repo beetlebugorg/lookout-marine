@@ -68,6 +68,8 @@ namespace eval motion {
     variable heavy 40
     variable slow 0
     variable plain {}
+    # W to {LEFT WIDTH HEIGHT TIME} of a sheet that ended on its way down
+    variable left {}
     # When the glide of the chart is over
     variable until 0
     # Each card on its way: {place PLACE row ROW from PART to PART since TIME seen
@@ -558,6 +560,11 @@ proc motion::end {w} {
     variable came
     variable going
     variable cards
+    # A sheet on its way down can come again in the same moment, as a new one.
+    if {[dict exists $going $w] && [dict exists $cards $w] && [dict getdef $came $w ""] eq "sheet"} {
+        set at [dict get $cards $w place]
+        dict set ::motion::left $w [list [dict get $at -x] [dict get $at -width] [expr {[part $w] * [dict get $at -height]}] [Now]]
+    }
     dict unset came $w
     dict unset cards $w
     dict unset ::motion::rests $w
@@ -617,9 +624,15 @@ proc motion::Rise {w new} {
         return
     }
     if {!$new || [less]} return
-    dict set cards $w [dict create place $at from 0.0 to 1.0 since [Now] seen [Now] last "" row "" fresh 1]
+    # With the same two edges it goes on from the height that the last one had.
+    variable left
+    set from 0.0
+    lassign [dict getdef $left $w {}] x wide high time
+    if {$x ne "" && [Now] >= $time && [Now] - $time < 400 && $x == [dict get $at -x] && $wide == [dict get $at -width]} { set from [expr {min(1.0, $high / double([dict get $at -height]))}] }
+    dict unset left $w
+    dict set cards $w [dict create place $at from $from to 1.0 since [Now] seen [Now] last "" row "" fresh 1]
     Freeze $w
-    Edge $w 0.0
+    Edge $w $from
     Next $w
 }
 

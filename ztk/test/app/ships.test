@@ -262,7 +262,7 @@ test bar.goto-1 {the position opens "Go to a place" on the bar, and the button b
         goto::close
     }
     lsort -unique $out
-} -result {{0 0 1 1} {1 1}}
+} -result {{0 1 1 1} {1 1}}
 
 test bar.alarm-1 {what opens on the bar never lies on an alarm at the foot} -body {
     set bad {}

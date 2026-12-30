@@ -116,6 +116,23 @@ foreach {name w open close} [sheets] {
     }
 }
 
+foreach {name w open close} [sheets] {
+    if {$name in {facts bar}} continue
+    foreach {device size} {phone 390x844 tablet 1100x720} {
+        test motion.back-$name-$device "$name: a press on its way down turns it around, and it goes on from the height that it has" -setup { barred $device $size } -body {
+            # The new sheet has its place when the program is idle, a few points further on.
+            set high { update idletasks; dict get [place info $w] -height }
+            uplevel #0 $open; wait 500
+            uplevel #0 $close; wait 60
+            set was [eval $high]
+            uplevel #0 $open
+            set again [eval $high]
+            wait 500
+            list [expr {$was > 10}] [expr {abs($again - $was) <= 12 ? "goes on" : "$was, and then $again"}] [motion::here $w]
+        } -cleanup { rest; motion::end .goto; motion::end .turn; motion::end .edit; drive::device phone } -result {1 {goes on} 1}
+    }
+}
+
 test motion.sheet-one {only one sheet is open: a press on another part sends the first one down} -setup { barred phone 390x844 } -body {
     set out {}
     set all [sheets]

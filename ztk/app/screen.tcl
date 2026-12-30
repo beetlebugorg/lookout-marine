@@ -459,7 +459,6 @@ proc screen::Place {} {
     set onbar [expr {[alarm::low] ? [alarm::upper] - $gap : $y1 - $high}]
     foreach panel .goto {
         if {![motion::here $panel]} continue
-        goto::Fit
         set room [expr {min([letters::huge] ? 520 : 400, $x1 - $x0)}]
         foreach part {sub state how fit copy send} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
         # The panel of the position stands above the position that opened it.

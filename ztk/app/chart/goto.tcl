@@ -27,8 +27,17 @@ proc goto::place {{from .bar.goto}} {
     set at [here::Now]
     Make position "Go to a place" Position "Close the place"
     variable bar $from
-    grid [button .goto.go -text Go -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {8 14}
+    # "Go" stands beside the field, so an open keyboard covers none of the two, and no row moves
+    # when somebody writes.
+    button .goto.go -text Go -command goto::Go
     ztk::class .goto.go add main
+    grid columnconfigure .goto {0 1 2 3 4 5} -weight 0 -uniform "" -minsize 0
+    grid columnconfigure .goto 0 -weight 1
+    grid columnconfigure .goto 5 -minsize 80
+    grid configure .goto.text -columnspan 5 -padx {20 8}
+    grid .goto.go -row 1 -column 5 -sticky nsew -padx {0 20}
+    grid configure .goto.sub -pady {8 10}
+    grid configure .goto.title -padx {20 0}
     set rows {}
     ztk::class .goto add docked
     if {$at ne ""} {
@@ -53,13 +62,6 @@ proc goto::Pressed {} {
     if {[shown] && $bar eq ".bar.goto"} close else place
 }
 proc goto::shown {} { variable kind; expr {$kind eq "position" && [motion::here .goto]} }
-
-# "Go" is there when somebody wrote something, so the rows stand close below the field.
-proc goto::Fit {} {
-    variable text
-    if {![shown]} return
-    if {[string trim $text] eq ""} { grid remove .goto.go } else { grid .goto.go }
-}
 
 proc goto::scale {} {
     variable scales

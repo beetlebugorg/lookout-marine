@@ -34,8 +34,9 @@ word goes, and the strip stays, so nothing jumps.
 
 ## With a finger and with a mouse
 
-On a Mac and on Windows the app begins with the sizes for a mouse. The first touch of a finger
-brings those for a finger, and they stay. Linux has them from the start, as many boat computers
+On a Mac and on Windows the app begins with the sizes for a mouse. After the first touch of a
+finger the next page has those for a finger, and they stay. The open page keeps its rows: none
+of them may move under the finger. Linux has them from the start, as many boat computers
 have a touch screen. The code asks `$app::mouse`.
 
 | | Finger | Mouse |

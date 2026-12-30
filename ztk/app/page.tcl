@@ -243,6 +243,7 @@ proc page::Make {} {
 
 # Another page: new rows from the top.
 proc page::Turn {} {
+    if {$::app::finger && $::app::mouse} { app::Mouse 0 }
     variable rows {}
     variable order {}
     variable value
