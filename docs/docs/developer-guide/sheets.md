@@ -48,6 +48,7 @@ word goes, and the strip stays, so nothing jumps.
 
 ## What does not move
 
+- A sheet stands on the bar and grows upward. So a row that comes and goes stands **above** what a finger presses, and never below it. The pictures of "Show the chart as" keep their place that way
 - An alarm is there at once. It never moves, and it never fades
 - When the system asks for less motion, a sheet is there at once, and gone at once
 - What a press on the **chart** opens is no sheet of the bar, and has its own motion

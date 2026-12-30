@@ -102,7 +102,9 @@ proc facts::Line {} {
     if {![winfo exists $w.chart]} {
         button $w.chart -justify left -anchor w -command facts::show
         ztk::class $w.chart add ofchart
-        grid $w.chart -row 3 -column 0 -columnspan 3 -sticky ew
+        # Above the pictures, so they keep their place when it comes. The Tab key goes the same way.
+        grid $w.chart -row 1 -column 0 -columnspan 3 -sticky ew
+        lower $w.chart $w.row
         # The arrow stands at the edge, and a press on it is one on the line.
         label $w.chart.more -image icon-next
         ztk::accessible $w.chart.more -name "Opens the facts"
