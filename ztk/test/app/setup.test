@@ -153,19 +153,25 @@ test setup.connect-1 {the search offers what answers, one press connects it, and
 } -result {1 1 1 {{Nothing connected yet} none} {{Connected, waiting for a position} none} 1}
 
 # The first N lists of connections have one entry, and room for no more.
+# The page reads them from `guest::Listed`.
 proc fill_lists {n} {
-    set ::plugin::all [lmap p $::plugin::all {
-        dict set p settings [lmap s [dict get $p settings] {
-            if {[dict get $s section] eq "connections" && [dict get $s kind] eq "list" && [incr n -1] >= 0} {
-                set item {id 1}
-                foreach f [dict get $s fields] { dict set item [dict get $f key] [dict get $f default] }
-                set s [dict replace $s max 1 value [list $item]]
-            }
-            set s
-        }]
-        set p
+    if {[info commands ::guest::RealListed] eq ""} { rename ::guest::Listed ::guest::RealListed }
+    proc ::guest::Listed {} [string map [list %N $n] {
+        set n %N
+        lmap p [RealListed] {
+            dict set p settings [lmap s [dict get $p settings] {
+                if {[dict get $s section] eq "connections" && [dict get $s kind] eq "list" && [incr n -1] >= 0} {
+                    set item {id 1}
+                    foreach f [dict get $s fields] { dict set item [dict get $f key] [dict get $f default] }
+                    set s [dict replace $s max 1 value [list $item]]
+                }
+                set s
+            }]
+            set p
+        }
     }]
 }
+proc real_lists {} { rename ::guest::Listed ""; rename ::guest::RealListed ::guest::Listed }
 proc words_in {w} { concat {*}[lmap c [winfo children $w] { concat [expr {[winfo class $c] in {Label Button} && [winfo ismapped $c] ? [list [$c cget -text]] : ""}] [words_in $c] }] }
 
 test setup.connect-2 {a full list offers no device and no row to add one, and the other list still does} -body {
@@ -181,7 +187,7 @@ test setup.connect-2 {a full list offers no device and no row to add one, and th
         lappend out [llength [lsearch -all -exact [words_in .page] Add]] [drive::sees "By address"]
     }
     set out
-} -result {2 1 1 1 0 0}
+} -cleanup { real_lists } -result {2 1 1 1 0 0}
 
 test setup.flow-3 {with no file the button to go on is off, and an online chart ends the setup} -body {
     begin
