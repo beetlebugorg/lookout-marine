@@ -73,6 +73,8 @@ The bar shows the closest ship as soon as your boat hears one. Press it for the
 | **Pass 0.40 nm**, in 12 min · 3 | Three ships. The closest pass will be 0.40 nautical miles, in 12 minutes. |
 | **0.28 nm** | The closest ship is there now. Lookout cannot tell how close it will pass, or it moves away. |
 | Red letters | A ship is in the [collision alarm](ais-traffic.md#setting-the-collision-alarm). |
+| **Person in the water**, 0.40 nm | Somebody in need, and how far away. A rescue transmitter and an emergency beacon have their own words. |
+| 0.40 nm, **heard 4 min ago** | The last place of somebody in need, or of a ship in the alarm, that went silent. |
 | **No AIS targets** | Your receiver sends, and it hears no ship. |
 | **AIS lost** | No report came for 3 minutes or more. Ships can be there. |
 | **No AIS data** | Nothing was heard since the start. Press it to connect a receiver. |

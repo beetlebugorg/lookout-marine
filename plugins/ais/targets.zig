@@ -43,6 +43,9 @@ pub const Targets = lk.table(.{
         // Why a row has a pass or none, by the words of cpa.Pass
         .{ .key = "pass", .label = "Pass", .type = .text },
         .{ .key = "state", .label = "", .type = .flag },
+        // The time since the last report, for a target that has gone silent. The state
+        // cannot say it: silence ends no alarm, so an old alarm is still an alarm.
+        .{ .key = "heard", .label = "Heard", .type = .duration },
     },
     // The mariner opens this dialog to find out what is closing on the boat.
     .sort = .{ .key = "cpa", .ascending = true },
@@ -87,6 +90,7 @@ pub fn vessel(
         .tcpa = tcpa_s,
         .pass = if (ashore) null else pass.word(),
         .state = @as(?[]const u8, if (in_gate or (distress.kind(t.mmsi) != null and !(t.under_test orelse false))) "alarm" else if (old) "old" else null),
+        .heard = heard(t, old),
         .lat = at.lat,
         .lon = at.lon,
     });
@@ -108,9 +112,14 @@ pub fn aid(t: *const lk.Target, at: lk.Point, own: ?lk.Point, old: bool) void {
         // An aid that says it has drifted is worth a coloured row: it is in
         // the wrong place, and the mariner is steering by it.
         .state = @as(?[]const u8, if (t.off_position orelse false) "warning" else if (old) "old" else null),
+        .heard = heard(t, old),
         .lat = at.lat,
         .lon = at.lon,
     });
+}
+
+fn heard(t: *const lk.Target, old: bool) ?f64 {
+    return if (old) @as(f64, @floatFromInt(@divFloor(t.age_ms, 1000))) else null;
 }
 
 fn rangeTo(own: ?lk.Point, at: lk.Point) ?f64 {

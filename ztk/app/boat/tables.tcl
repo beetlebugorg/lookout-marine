@@ -28,7 +28,7 @@ namespace eval table {
     # sorts, and the text with the value
     variable words {
         Ship {Name "%s"} Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "bearing %s"} SOG {Speed "%s"}
-        CPA {Passes "passes at %s"} TCPA {Time "in %s"}
+        CPA {Passes "passes at %s"} TCPA {Time "in %s"} Heard {Heard "heard %s ago"}
     }
     # Why a ship passes at no distance, by the words of the plugin (plugins/ais/cpa.zig)
     variable passes {away "moves away" steady "keeps its distance" unknown "pass not known"}
@@ -192,7 +192,7 @@ proc table::Choices {columns} {
     set out {}
     foreach c $columns {
         dict with c {}
-        if {[llength $out] == 8 || $type ni {text distance duration} || ($type eq "text" && $out ne "")} continue
+        if {[llength $out] == 8 || $key eq "heard" || $type ni {text distance duration} || ($type eq "text" && $out ne "")} continue
         set text [expr {[dict exists $words $label] ? [lindex [dict get $words $label] 0] : $label}]
         if {$key eq $sort} { append text [expr {$down ? " ↓" : " ↑"}] }
         lappend out $key $text
