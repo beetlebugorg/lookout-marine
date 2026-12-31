@@ -1130,7 +1130,7 @@ pub const Host = struct {
             .h = @intFromFloat(@max(1, self.m.cam.vh)),
             .step = step,
         };
-        const s = self.signs.step(&self.tiles, all.above(foot), ship, mariner, clock.ticksMs());
+        const s = self.signs.step(&self.tiles, all.uncovered(foot, &self.tiles), ship, mariner, clock.ticksMs());
         if (s.changed) _ = self.m.refreshSource(csigns.source_name, self.signs.source()) catch {};
         return s.wait_ms;
     }

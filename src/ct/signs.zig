@@ -99,6 +99,30 @@ pub const View = struct {
         return free;
     }
 
+    /// `v` in the scale of `whole`, which can have another latitude: the zoom changes, and
+    /// the size with it, so the ground stays the same.
+    fn inScaleOf(v: View, whole: View) View {
+        const rad = std.math.pi / 180.0;
+        const by = @cos(v.lat * rad) / @cos(whole.lat * rad);
+        var out = v;
+        out.zoom += @log2(by);
+        out.w = @intFromFloat(@max(1, @floor(@as(f64, @floatFromInt(v.w)) * by)));
+        out.h = @intFromFloat(@max(1, @floor(@as(f64, @floatFromInt(v.h)) * by)));
+        return out;
+    }
+
+    /// The part above a foot of `points`, with the same charts as the whole view. A step of
+    /// the scale begins at a latitude too, and tile57 takes the one in the middle of the
+    /// view that it gets. `tiles` has `stepIn`.
+    pub fn uncovered(v: View, points: f64, tiles: anytype) View {
+        const part = v.above(points);
+        for ([_]View{ part, part.inScaleOf(v) }) |p| {
+            // The tiles of a level begin at a whole or a half zoom.
+            if (@floor(p.zoom * 2) == @floor(v.zoom * 2) and tiles.stepIn(p.lat, p.zoom) == v.step) return p;
+        }
+        return v;
+    }
+
     /// The own ship, when it can be in the view.
     fn ship(v: View, at: ?[2]f64) ?[2]f64 {
         const p = at orelse return null;
@@ -373,6 +397,37 @@ test "signs: the free part of a view is above the bar, also when the chart is tu
     try t.expectEqual(300, harbor.above(550).h);
     // A higher bar is another view.
     try t.expect(!harbor.above(80).same(harbor.above(120)));
+}
+
+test "signs: the free part of a view has the charts of the whole view" {
+    // More detailed charts begin at 1 in 90,000, as in tile57.
+    const Steps = struct {
+        fn stepIn(_: @This(), lat: f64, zoom: f64) ?u4 {
+            const meters = 40075016.68557849 / 512.0 * @cos(lat * std.math.pi / 180.0) / std.math.exp2(zoom);
+            return if (meters / 0.00028 > 90000) 5 else 7;
+        }
+    };
+    const steps: Steps = .{};
+    var v: View = .{ .lon = -123, .lat = 48.54166665, .zoom = 0, .rotation_deg = 0, .w = 640, .h = 420 };
+    // The zoom at which the middle is just outside of the step, and one just inside
+    const edge = @log2(40075016.68557849 / 512.0 * @cos(v.lat * std.math.pi / 180.0) / 0.00028 / 90000);
+    for ([_]f64{ -1e-6, 1e-6 }) |by| for ([_]f64{ 0, 90, 180, 217 }) |turn| {
+        v.zoom = edge + by;
+        v.rotation_deg = turn;
+        v.step = steps.stepIn(v.lat, v.zoom).?;
+        const part = v.uncovered(100, steps);
+        try t.expectEqual(v.step, steps.stepIn(part.lat, part.zoom).?);
+        // It is the same ground, to a point of the screen.
+        try t.expectApproxEqAbs(50, v.way(part.middle(), v.middle()), 1e-6);
+        try t.expect(part.h >= 319 and part.h <= 321 and part.w >= 639 and part.w <= 641);
+    };
+    // Away from the edge nothing changes.
+    v.zoom = edge + 0.2;
+    v.step = 7;
+    try t.expectEqual(v.above(100), v.uncovered(100, steps));
+    // A part with other charts, or on another level, is no answer: then it is the whole view.
+    v.step = 3;
+    try t.expectEqual(v, v.uncovered(100, steps));
 }
 
 test "signs: a view is asked about when it rests, and one time" {
