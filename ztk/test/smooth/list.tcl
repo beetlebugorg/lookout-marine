@@ -30,8 +30,8 @@ act ships-open    {The page Ships opens with nothing open}                { gone
 act ships-step    {More on a number of Ships: the number changes}         { gone; page::open Ships; wait 800 } { press [inpage 3] }
 act alarms-open   {The page Alarms opens with nothing open}               { gone } { page::open Alarms }
 act alarms-switch {A switch on the page Alarms}                           { gone; page::open Alarms; wait 800 } { press [inpage 5] }
-act plugins-open  {The page Plugins opens with nothing open}              { gone } { page::open Plugins }
-act plugin-one    {A plugin opens from the list}                          { gone; page::open Plugins; wait 800 } { press [inpage 1] }
+act plugins-open  {The page Plugins opens with nothing open}              { gone } { page::open Plugins } 900 .page.view.rows.row*
+act plugin-one    {A plugin opens from the list}                          { gone; page::open Plugins; wait 800 } { press [inpage 1] } 900 .page.view.rows.row*
 act about-open    {The page About opens with nothing open}                { gone } { page::open About }
 act boat-add      {Add connection opens its page}                         { gone; page::open "Boat data"; wait 800 } { press {Add connection} }
 

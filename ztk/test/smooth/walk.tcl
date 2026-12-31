@@ -14,6 +14,46 @@ set only [lsearch -all -inline -not -regexp $argv {^-(window|numbers|near=.*)$}]
 set near [string range [lsearch -inline $argv -near=*] 6 end]
 set argv ""
 set here [file dirname [file normalize [info script]]]
+# With no display `after` runs much faster than the clock: what the app does each five
+# seconds then comes some 60 times in one second, and its work takes the time of the
+# pictures. So the timers of half a second and more wait by the clock. All names are in a
+# namespace of their own, as the app has short names such as `soon`.
+if {!$window_true} {
+    namespace eval byclock { variable waits {} count 0 }
+    rename after byclock::after
+    proc after {what args} {
+        upvar #0 byclock::waits waits
+        set script [expr {[llength $args] == 1 ? [lindex $args 0] : [concat {*}$args]}]
+        if {[string is integer -strict $what] && $what >= 500 && [llength $args]} {
+            set id byclock#[incr byclock::count]
+            byclock::Wait $id [expr {[clock milliseconds] + $what}] $script
+            return $id
+        }
+        if {$what eq "cancel"} {
+            # By its name, or by its script
+            dict for {id one} $waits {
+                if {$id eq $script || [lindex $one 1] eq $script} {
+                    byclock::after cancel [lindex $one 0]
+                    dict unset waits $id
+                    return
+                }
+            }
+        }
+        uplevel 1 [list ::byclock::after $what {*}$args]
+    }
+    proc byclock::Wait {id at script} {
+        variable waits
+        set left [expr {max(1, $at - [clock milliseconds])}]
+        dict set waits $id [list [::byclock::after $left [list ::byclock::Ring $id $at]] $script]
+    }
+    proc byclock::Ring {id at} {
+        variable waits
+        set script [lindex [dict get $waits $id] 1]
+        if {[clock milliseconds] < $at} { Wait $id $at $script; return }
+        dict unset waits $id
+        uplevel #0 $script
+    }
+}
 source [file join $here ../../app/main.tcl]
 source [file join $here smooth.tcl]
 # On a slow computer the app leaves some motions out (motion::Measure). The report
