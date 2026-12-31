@@ -924,9 +924,10 @@ pub const FrameProf = struct {
 /// The mariner settings a chart opens with: the look of a traditional paper
 /// chart, using only mariner settings.
 ///
-/// tile57's defaults are already half-way there (day scheme, four-shade
-/// graduated-blue water, symbolized boundaries, full point symbols, and none
-/// of the "simplified" ECDIS symbology). What is left is the content. A paper
+/// tile57 starts with the values of the S-101 standard, which are for large
+/// ships. Lookout is for smaller boats, so it names its own depths, the four
+/// shades of the water, and the symbolized boundaries. The day scheme and the
+/// full point symbols are the ones of tile57. The rest is the content. A paper
 /// chart has no display categories. The lines over a chart that is shown much
 /// larger than its scale are not on paper, and stay on: they are a warning.
 ///
@@ -938,6 +939,10 @@ pub const FrameProf = struct {
 pub fn marinerDefaults() cc.tile57_mariner {
     var m: cc.tile57_mariner = undefined;
     cc.tile57_mariner_defaults(&m);
+    m.safety_contour = 10;
+    m.safety_depth = 10;
+    m.four_shade_water = true;
+    m.boundary_style = cc.TILE57_BOUNDARY_SYMBOLIZED;
     // Show seabed, cables and contour labels, the OTHER content paper has.
     m.display_other = true;
     // Paper is covered in spot soundings. Show them whatever the category.
@@ -6263,6 +6268,15 @@ const StoreFixture = struct {
         self.tmp.cleanup();
     }
 };
+
+test "Lookout starts with the depths and the look for a smaller boat" {
+    const t = std.testing;
+    const m = marinerDefaults();
+    try t.expectEqual(@as(f64, 10), m.safety_contour);
+    try t.expectEqual(@as(f64, 10), m.safety_depth);
+    try t.expect(m.four_shade_water);
+    try t.expect(m.boundary_style == cc.TILE57_BOUNDARY_SYMBOLIZED);
+}
 
 test "the pose goes into the store and comes back" {
     const t = std.testing;
