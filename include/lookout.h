@@ -218,8 +218,9 @@ int lookout_follow_active(lookout *h);
 
 /* How much of the foot of the view something covers, such as a bar, in the points of
  * lookout_resize. The chart holds own ship above it, at three quarters of the free
- * height. 0 at the start. While the chart follows, the new place counts at once: call
- * lookout_glide_from after it to glide there. */
+ * height, and an area that reaches above it has its sign there. 0 at the start. While
+ * the chart follows, the new place counts at once: call lookout_glide_from after it to
+ * glide there. */
 void lookout_follow_foot(lookout *h, float points);
 
 /* Course up: turn the chart so own ship's heading points up the screen, and
