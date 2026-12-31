@@ -1161,8 +1161,8 @@ test pick.hold-5 {a right click of a mouse opens the menu and no card} -body {
 test menu.open-3 {the entries for a place, and for a marker} -body {
     screen_on computer objects [list $::buoy] marks [list $::mark] on {300 200}
     menu_at 640 300
-    # A Mac has the last two in its menu bar.
-    set last [expr {[testConstraint mac] ? {} : {{More for the chart} {Full screen}}}]
+    # A Mac has the last two in its menu bar, and a phone in its settings.
+    set last [expr {[tk windowingsystem] in {aqua uikit android} ? {} : {{More for the chart} {Full screen}}}]
     set out [list [lrange [choices] 0 4] [expr {[lrange [choices] 5 end] eq $last}]]
     choose "What is here?"
     lappend out [drive::sees "Lighted Buoy 5"]
