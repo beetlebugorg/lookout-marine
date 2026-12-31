@@ -8,7 +8,10 @@ proc gallery {device args} {
     screen_on $device {*}$args
     foreach {name value} {wanted "" begun 0 link "" pictures {} place {}} { set ::online::$name $value }
     page::open Charts; drive::Settle
-    drive::click "Shown now: [expr {[dict exists $::core::online active] ? "Harbor map" : "Normal"}]" -role button
+    # The row stands at the end of the page.
+    flex scroll .page.view 0 2000
+    drive::Settle
+    drive::click Favorites -role button
 }
 # The core with one chart that a person added, and it shows
 set ::harbor {online {active https://maps.example.org/style.json credit "© The mappers" links {https://maps.example.org/style.json "Harbor map"}}}
@@ -17,33 +20,77 @@ set ::seamap https://tiles.openwaters.io/seamap/style.json
 proc chosen {name} { format %s [dict get [ztk::accessible [drive::find $name -role button]] -description] }
 proc word {w} { expr {[winfo viewable $w] ? [drive::Why $w] : "hidden"} }
 
-test online.gallery-1 {each chart has a row and a picture, and the one that shows has the mark} -body {
+# Each press on a chart of others asks its service, so no picture may do it before.
+proc asks {} { lsort -unique [lmap c [core::calls {online picture *}] { if {[lindex $c 2] eq ""} continue; lindex $c 2 }] }
+
+test online.gallery-1 {each chart has a row and a picture, the one that shows has the mark, and no service is asked} -body {
     gallery phone pictures [list $::seamap [list ready "P6 2 1 255\nabcdef"]]
-    set out [lmap n {Normal Seamap Seascape} { chosen $n }]
-    lappend out [lmap c [core::calls {online picture *}] { lindex $c 2 }]
-    set w [winfo parent [drive::find Seamap -role button]]
-    lappend out [image width [$w.picture cget -image]]
-} -result {Chosen {} {} {{} https://tiles.openwaters.io/seamap/style.json https://tiles.openwaters.io/seascape/style.json https://tiles.openwaters.io/seascape/style.json} 1}
+    set out [lmap n {"Your charts" Seamap Seascape} { chosen $n }]
+    lappend out [asks]
+    foreach name {Seamap Seascape} {
+        set w [winfo parent [drive::find $name -role button]]
+        lappend out [image width [$w.picture cget -image]]
+    }
+    set out
+} -result {Chosen {} {} {} 72 72}
 
 test online.gallery-2 {a picture that is not ready comes later, and the work ends with the page} -body {
     set out {}
-    gallery computer pictures [list $::seamap pending]
-    set asked {llength [core::calls "online picture $::seamap *"]}
+    set link https://maps.example.org/style.json
+    gallery computer {*}$::harbor pictures [list $link pending]
+    set asked {llength [core::calls "online picture $link *"]}
     set n [eval $asked]
     core::tell Online
     set later [eval $asked]
     lappend out $n [expr {$later > $n}] [llength [core::calls {online rest}]]
     drive::click Close
     core::tell Online
-    lappend out [llength [core::calls {online rest}]] [expr {[eval $asked] == $later}] $::online::pictures
-} -result {1 1 0 1 1 {}}
+    lappend out [llength [core::calls {online rest}]] [expr {[eval $asked] == $later}] $::online::pictures [asks]
+} -result {2 1 0 1 1 {} https://maps.example.org/style.json}
+
+test online.example-1 {a chart of the app always has its drawn picture, and the page says so} -body {
+    gallery computer
+    drive::click "Seamap: more"
+    set look {
+        set w [winfo parent [drive::find "Example picture of a chart"]]
+        lappend out [asks] [image width [$w.picture cget -image]] [$w.picture cget -anchor]
+        foreach more {{} { The true chart loads when you choose it.}} { lappend out [drive::sees "The picture is a made-up harbor.$more"] }
+    }
+    set out {}
+    eval $look
+    drive::click "Show this chart"
+    drive::Settle
+    eval $look
+    drive::click Close
+    lappend out $::online::pictures
+} -result {{} 440 se 0 1 {} 440 se 1 0 {}}
+
+test online.example-2 {at night the drawn picture is dark, also when the night comes with the page open} -body {
+    gallery computer
+    drive::click "Seamap: more"
+    set image [[winfo parent [drive::find "Example picture of a chart"]].picture cget -image]
+    set out {}
+    foreach scheme {day night dusk day} {
+        screen::scheme $scheme
+        lappend out [expr {[::tcl::mathop::+ {*}[$image get 700 200]] < 300 ? "dark" : "bright"}] [image width $image]
+    }
+    set out
+} -result {bright 440 dark 440 dark 440 bright 440}
+
+test online.example-3 {the row has the charts that nobody chose, and asks no service for them} -body {
+    screen_on computer
+    choose::show
+    drive::Settle
+    set tiles [lsearch -all -inline [winfo children .goto.row] *.t*]
+    list [lmap w $tiles { lindex [split [$w cget -text] \n] 0 }] [image width [[lindex $tiles end] cget -image]] [asks]
+} -result {{{Your charts} Seamap Seascape} 96 {}}
 
 test online.select-1 {a press shows a chart, and the other press shows the one of Lookout} -body {
     gallery phone
     drive::click Seamap -role button
-    set out [list [chosen Seamap] [chosen Normal]]
-    drive::click Normal -role button
-    lappend out [chosen Normal]
+    set out [list [chosen Seamap] [chosen "Your charts"]]
+    drive::click "Your charts" -role button
+    lappend out [chosen "Your charts"]
     drive::click Seamap -role button
     # The core has it already, so it is not added again.
     lappend out {*}[lmap c [concat [core::calls {online add *}] [core::calls {online select*}]] { lrange $c 1 end }]
@@ -118,7 +165,7 @@ test online.manage-1 {read it again, and remove it} -body {
     drive::click "Reload"
     lappend out [core::calls {online refresh *}]
     drive::click Remove
-    lappend out [core::calls {online remove *}] [page::at] [chosen Normal] [drive::sees "Harbor map"]
+    lappend out [core::calls {online remove *}] [page::at] [chosen "Your charts"] [drive::sees "Harbor map"]
 } -result {1 {{online refresh https://maps.example.org/style.json}} {{online remove https://maps.example.org/style.json}} Shown Chosen 0}
 
 test online.manage-2 {a chart that everybody has cannot go, and a press shows it} -body {
@@ -135,6 +182,9 @@ test online.gallery-3 {each control has a name and room for a finger} -body {
     drive::click "Harbor map: more"
     lappend out [drive::unnamed] [small]
     drive::click Back
+    # On a Mac the rows are higher, and this one begins below the window.
+    flex scroll .page.view 0 2000
+    drive::Settle
     drive::click "Add an online chart" -role button
     lappend out [drive::unnamed] [small]
 } -result {{} {} {} {} {} {}}
@@ -180,12 +230,40 @@ test hud.credit-2 {parts that do not come are missing on the chart, so the app s
 } -result {{Parts of this chart are missing: no answer from its service.
 © The mappers} {} {© The mappers} {Parts of this chart are missing. Trying again…} {} {}}
 
+test hud.credit-3 {a service that is busy and wants no request for a time: the app says so, and reads the chart again when the time is over} -body {
+    screen_on phone {*}$::harbor
+    core::tell Online
+    dict set kept::resting https://maps.example [expr {[clock milliseconds] + 60000}]
+    set ::core::online [dict merge $::core::online {missing 1 lacks {https://b.example https://maps.example}}]
+    core::tell Online
+    set out [list [.credit cget -text] [word .credit]]
+    dict set kept::resting https://maps.example 1
+    kept::Back https://maps.example
+    lappend out [core::calls {online refresh *}]
+    set ::core::online [dict merge $::core::online {missing 0 lacks {}}]
+    core::tell Online
+    kept::Back https://maps.example
+    lappend out [llength [core::calls {online refresh *}]]
+} -cleanup { set kept::resting {} } -result {{Parts of this chart are missing: its service is busy.
+© The mappers} {} {{online refresh https://maps.example.org/style.json}} 1}
+
+test hud.credit-4 {the rest of a service changes nothing for a chart that lacks parts of another one} -body {
+    screen_on phone {*}$::harbor
+    dict set kept::resting https://a.example [expr {[clock milliseconds] + 60000}]
+    set ::core::online [dict merge $::core::online {missing 1 lacks https://b.example}]
+    core::tell Online
+    set out [list [lindex [split [.credit cget -text] \n] 0]]
+    dict set kept::resting https://a.example 1
+    kept::Back https://a.example
+    lappend out [core::calls {online refresh *}]
+} -cleanup { set kept::resting {} } -result {{Parts of this chart are missing: no answer from its service.} {}}
+
 test setup.online-1 {the first screen leads to the online charts} -body {
     screen_on phone
     start::show
     drive::Settle
     drive::click "Choose an online chart"
-    list [winfo exists .start] [page::at] [chosen Normal]
+    list [winfo exists .start] [page::at] [chosen "Your charts"]
 } -result {0 Shown Chosen}
 
 # The tests have no folder, so no thread counts the room.
@@ -196,6 +274,9 @@ test online.kept-1 {the page "Charts" shows the room of the online charts, and l
     drive::Settle
     set out [drive::sees "Online charts"]
     kept::Room 42000000
+    drive::Settle
+    # The row stands at the end of the page.
+    flex scroll .page.view 0 2000
     drive::Settle
     lappend out [drive::sees "42 MB kept on this device"]
     drive::click "Online charts" -role button
@@ -214,14 +295,14 @@ test online.kept-1 {the page "Charts" shows the room of the online charts, and l
 test online.network-1 {a file is read only when the core says so, and nothing else than http goes out} -body {
     screen_on computer
     set small [info body ::net::small]
-    proc ::net::small {id url command} { lappend ::sent $url }
+    proc ::net::small {id url command args} { lappend ::sent $url }
     set ::sent {}
     set path [file join $::root app/theme.css]
     online::Load ok [list get 1 $path 0]
     online::Load ok [list get 2 $path 1]
     online::Load ok [list get 3 ftp://example.org/a 0]
     online::Load ok [list get 4 HTTP://boat.local/a 0]
-    proc ::net::small {id url command} $small
+    proc ::net::small {id url command args} $small
     list [lmap c [core::calls {online give *}] { list [lindex $c 2] [string match "*Frame.card*" [lindex $c 3]] [lindex $c 4] }] $::sent
 } -result {{{1 0 0} {2 1 200} {3 0 0}} HTTP://boat.local/a}
 

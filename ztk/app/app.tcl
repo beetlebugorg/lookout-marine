@@ -6,12 +6,18 @@
 #                                   something: `ztk::class` asks for a new frame
 #                                   each time
 #   $app::finger                    1 after the first touch of a finger
+#   $app::mouse                     1 on a Mac or on Windows until the first page after the
+#                                   first touch: the settings have the row of the Mac then,
+#                                   and not that of a finger. An open page keeps its rows, as
+#                                   none of them may move under the finger that touches it. A Linux boat computer has a touch screen so often
+#                                   that it keeps the large rows
 
 namespace eval app {
     # EVENT to {WIDGET COMMAND ...}
     variable listeners {}
     # `tk touchscreen` does not know the screens of Linux.
     variable finger 0
+    variable mouse 0
 }
 bind all <<TouchBegan>> {+app::Finger}
 # No picture of the app scrolls by itself. Without these the wheel over a small picture belongs to its page.
@@ -24,6 +30,15 @@ proc app::Finger {{os ""}} {
     if {$finger} return
     set finger 1
     if {($os eq "" ? [ztk::platform os] : $os) eq "linux"} { ztk::keyboard configure -mode on }
+}
+
+proc app::Mouse {{on ""}} {
+    variable mouse
+    if {$on eq ""} { set on [expr {[ztk::platform os] in {macos windows}}] }
+    if {$on == $mouse} return
+    set mouse $on
+    ztk::class . [expr {$on ? "add" : "remove"}] mouse
+    lassign [expr {$on ? {200 150} : {340 240}}] ::motion::rise ::motion::shrink
 }
 
 proc app::class {w verb name} {

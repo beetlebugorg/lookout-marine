@@ -115,8 +115,8 @@ You can go on without instruments. The bar at the foot keeps **Connect a GPS** f
 
 Choose your waters on the map or in the list, such as **Northeast**, from Maine to New
 Jersey. The foot of the page shows how many charts that is, and how large the download is.
-Press **Download**. NOAA has three rules for its charts. If you did not accept them yet, read
-them and press **I agree**. Then the download starts.
+Press **Download**. If you did not accept the agreement of NOAA yet, read it and press
+**I agree**. Then the download starts.
 
 You can also switch on **Get charts as I move the map**, at the top of the page. Lookout
 then gets the charts of each place that you move to. This needs the internet, so
@@ -162,8 +162,8 @@ beetle tells what Lookout does, such as **Opening your charts…**.
 
 ## Finding your water
 
-- Press the button with the pin at the top. Type a position such as `38 58.3 N 76 27.7 W`.
-- Or connect your instruments, and press **Back to boat**, the button
+- Press **Go to** in the bar. Type a position such as `38 58.3 N 76 27.7 W`.
+- Or connect your instruments, and press **Boat**, the button
   with the outline of a boat.
 
 At the next start, the chart opens where you left it.

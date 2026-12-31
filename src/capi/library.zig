@@ -59,10 +59,10 @@ export fn lookout_charts_sooner(h: ?*lookout, paths: [*]const [*:0]const u8, n: 
 }
 
 /// 1 until the charts of `lookout_charts_sooner` are in the picture. See lookout-library.h.
-export fn lookout_charts_coming(h: ?*lookout) c_int {
+export fn lookout_charts_loading(h: ?*lookout) c_int {
     const l = locked(h);
     defer l.apiUnlock();
-    return @intFromBool(l.chartsComing());
+    return @intFromBool(l.chartsLoading());
 }
 
 /// How many files still open behind the picture. See lookout-library.h.

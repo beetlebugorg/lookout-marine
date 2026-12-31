@@ -1,6 +1,6 @@
 # Plays a demo of Lookout by itself.
 #
-#   lookout demo/play.tcl demo/annapolis.demo ?-again? ?-finger|-mouse? ?CHART ...?
+#   lookout demo/play.tcl demo/annapolis.demo ?-again? ?-finger|-mouse? ?-size WIDTHxHEIGHT? ?CHART ...?
 #
 # The app starts as always, and this script then uses it as a person does: each
 # finger goes through ztk::inject, so the hit test and the gestures are the real
@@ -10,7 +10,7 @@
 # person had before it.
 #
 # It is no part of the app: the folder app/ has none of it. So a person who opens
-# Lookout never meets the boat of a demo, which is not real.
+# Lookout never meets the boat and the ship of a demo, which are not real.
 #
 # demo/README.md has the steps of a demo. It is no program: a word that is no step
 # is an error.
@@ -40,11 +40,19 @@ namespace eval demo {
     variable speed {0 0 0 1}
     variable since 0
     variable depth ""
+    # The points of the way as the file has them, and {METERS DEPTH ...} when the file says
+    # the depths
+    variable points {}
+    variable depths {}
+    # The made-up ship: its number, name, start, course, and speed in m/s, and when it was
+    # there. Then when it said its place and its name.
+    variable ship {}
+    variable told {0 0}
     # The place where a finger made a ripple, until its mark shows
     variable marked {}
     # 0 in the first round, and one more with each new one
     variable round 0
-    variable words {start 3 way {} boat 2 speed 2 back 1 move 3 zoom 2 tap {1 2} try 1 swipe 2 wait 1}
+    variable words {start 3 way {} depths {} boat 2 speed 2 ship {3 4} back 1 move 3 zoom 2 tap {1 2} try 1 swipe 2 wait 1}
     # finger or mouse, or "" for the one that fits the window
     variable form ""
     variable pointer {}
@@ -67,6 +75,7 @@ proc demo::Read {file} {
     close $f
     set n 0
     set out {}
+    set points 0
     foreach line [split $text \n] {
         incr n
         set line [string trim $line]
@@ -77,10 +86,12 @@ proc demo::Read {file} {
         if {![dict exists $words $word]} { error "$file, line $n: no step \"$word\": must be [join [dict keys $words] {, }]" }
         set counts [dict get $words $word]
         set count [llength $args]
-        if {$counts ne "" ? $count ni $counts : $count < 4 || $count % 2} { error "$file, line $n: wrong count of words for \"$word\"" }
+        if {$word eq "way"} { set points [expr {$count / 2}] }
+        if {$word eq "depths" ? $count != $points : $counts ne "" ? $count ni $counts : $count < 4 || $count % 2} { error "$file, line $n: wrong count of words for \"$word\"" }
         if {$word eq "swipe" ? ![string is double -strict [lindex $args 1]] : 0} { error "$file, line $n: \"[lindex $args 1]\" is no number" }
         if {$word ni {tap try swipe} || ($word eq "tap" && $count == 2)} {
-            foreach x $args { if {![string is double -strict $x]} { error "$file, line $n: \"$x\" is no number" } }
+            # The last word of a ship is its name.
+            foreach x [expr {$word eq "ship" ? [lrange $args 0 2] : $args}] { if {![string is double -strict $x]} { error "$file, line $n: \"$x\" is no number" } }
         }
         lappend out [list $n $only $word {*}$args]
     }
@@ -153,19 +164,21 @@ proc demo::Sign {} {
     if {[dict exists $taken .compass]} {
         lassign [dict get $taken .compass] x0 y0 x1 y1
         lappend places [list [expr {$x1 - $wide}] [expr {$y1 + 8}]]
-    } else { lappend places [list [expr {$all - $wide - 12}] 12] }
+    }
+    lappend places [list [expr {$all - $wide - 12}] 12]
     if {[dict exists $taken $card]} {
         lassign [dict get $taken $card] x0 y0 x1 y1
         # The card at rest can be at the top, and then the sign is beside its scale.
         set above [expr {$y0 - $high - 8 < 4 ? [list [expr {$x1 + 8}] [expr {($y0 + $y1 - $high) / 2}]] : [list $x0 [expr {$y0 - $high - 8}]]}]
         # The scale stands above the left end of the card, so the sign has the right end too.
         set right [list [expr {$x1 - $wide}] [expr {$y0 - $high - 8}]]
-        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above $right {*}$places] : [list {*}$places $above]}]
+        set places [expr {[info commands ::rest::state] ne "" && [::rest::state] eq "rest" ? [list $above $right {*}$places] : [list {*}$places $above $right]}]
     }
     lappend places [list [expr {($all - $wide) / 2}] 10] [list 12 12]
     foreach at $places {
         lassign $at x y
-        set free 1
+        # The compass can stand in the bar, and below that is no window.
+        set free [expr {$x >= 0 && $y >= 0 && $x + $wide <= $all && $y + $high <= [winfo height .]}]
         dict for {w b} $taken {
             lassign $b x0 y0 x1 y1
             if {$x < $x1 && $x + $wide > $x0 && $y < $y1 && $y + $high > $y0} { set free 0; break }
@@ -531,18 +544,20 @@ proc demo::do-tap {args} {
         return
     }
     set name [lindex $args 0]
-    if {$name in {Charts "Boat data" Night Day Settings} && [Control $name] eq "" && [Control Menu] ne ""} { Entry $name; return }
+    # The colors stand in the settings, when no button of the bar has them.
+    if {$name in {Day Dusk Night} && [Control $name] eq "" && [Control Settings] ne ""} {
+        Press {*}[Middle [Control Settings]]
+        Wait 600
+        # On a phone the list of the pages comes first.
+        if {[Control $name] eq ""} { Press {*}[Middle [Seen "Display*"]]; Wait 600 }
+        Press {*}[Middle [Seen $name]]
+        Wait 800
+        Press {*}[Middle [Seen "Close*"]]
+        return
+    }
     Press {*}[Middle [Seen $name]]
 }
 
-# A button of the menu that the button in the bar opens
-proc demo::Entry {name} {
-    Press {*}[Middle [Control Menu]]
-    Open .menucard "no menu above the bar"
-    Wait 700
-    foreach w [winfo children .menucard] { if {[winfo class $w] eq "Button" && [$w cget -text] eq $name} { Press {*}[Middle $w]; return } }
-    error "the menu has no \"$name\" now"
-}
 # Waits until the menu M is there.
 proc demo::Open {m why} {
     set end [expr {[Now] + 4000}]
@@ -609,7 +624,7 @@ proc demo::Seen {name} {
         Later 50
     }
     # A person reads it first.
-    if {[string match "*: \*" $name]} { Wait 1300 }
+    if {[string match "*: \*" $name]} { Wait 1300 } elseif {[string match "OK, *" $name]} { Wait 2500 }
     return $w
 }
 
@@ -681,7 +696,39 @@ proc demo::Along {way meters} {
     list $lat1 $lon1 $course
 }
 
-proc demo::do-way {args} { variable way [Bend $args] }
+proc demo::do-way {args} {
+    variable points $args
+    variable way [Bend $args]
+    variable depths {}
+}
+
+# One depth for each point of the way, as the chart prints them. The boat turns inside a
+# corner, so a depth counts where the boat is nearest to its point, and changes evenly from
+# there to the next one.
+proc demo::do-depths {args} {
+    variable points
+    variable way
+    variable depths {}
+    set after 0
+    foreach {lat lon} $points depth $args {
+        set best ""
+        foreach {a b meters -} $way {
+            if {$meters < $after} continue
+            set far [expr {hypot($a - $lat, ($b - $lon) * cos($lat * acos(-1) / 180))}]
+            if {$best eq "" || $far < $best} { set best $far; set at $meters }
+        }
+        lappend depths $at $depth
+        set after $at
+    }
+}
+
+# The depth of the file after METERS of the way
+proc demo::Deep {depths meters} {
+    foreach {from low} [lrange $depths 0 end-2] {to high} [lrange $depths 2 end] {
+        if {$meters <= $to} { return [expr {$to > $from ? $low + ($high - $low) * max(0, $meters - $from) / double($to - $from) : $high}] }
+    }
+    return $high
+}
 
 proc demo::do-boat {meters knots} {
     variable server
@@ -703,6 +750,83 @@ proc demo::do-boat {meters knots} {
         set server ""
     }
     if {$server ne ""} Sail
+}
+
+# A made-up ship comes from METERS away, DEGREES to the right of the bow, and after SECONDS it
+# is 100 meters behind the place that the boat then has. So the app warns of it.
+proc demo::do-ship {meters degrees seconds {name "MADE UP"}} {
+    variable server
+    variable way
+    variable gone
+    variable ship
+    variable told {0 0}
+    if {$server eq ""} { error "a ship needs a boat first" }
+    lassign [Along $way $gone] lat lon course
+    lassign [From $lat $lon [expr {$course + $degrees}] $meters] a b
+    lassign [Along $way [expr {$gone + [Knots] * 1852 / 3600 * $seconds - 100}]] c d
+    lassign [Between $a $b $c $d] to far
+    # Another round has another ship: none jumps.
+    set number [expr {$ship eq "" ? 899000001 : [dict get $ship number] + 1}]
+    set ship [dict create number $number name [string toupper $name] lat $a lon $b course $to speed [expr {$far / $seconds}] since [Now]]
+}
+
+# The place METERS from LAT LON toward COURSE
+proc demo::From {lat lon course meters} {
+    set r [expr {$course * acos(-1) / 180}]
+    list [expr {$lat + $meters * cos($r) / 111320.0}] [expr {$lon + $meters * sin($r) / 111320.0 / cos($lat * acos(-1) / 180)}]
+}
+
+# The course and the meters from A B to C D
+proc demo::Between {a b c d} {
+    set north [expr {($c - $a) * 111320.0}]
+    set east [expr {($d - $b) * 111320.0 * cos($a * acos(-1) / 180)}]
+    list [expr {fmod(atan2($east, $north) * 180 / acos(-1) + 360, 360)}] [expr {hypot($north, $east)}]
+}
+
+# What the ship says now: its place each second, and its name every five
+proc demo::Ship {} {
+    variable ship
+    variable told
+    if {$ship eq ""} return
+    set now [Now]
+    lassign $told placed named
+    set out ""
+    dict with ship {
+        if {$now - $placed >= 1000} {
+            set placed $now
+            lassign [From $lat $lon $course [expr {$speed * ($now - $since) / 1000.0}]] y x
+            append out [Radio [list 1 6 0 2 $number 30 0 4 128 8 [expr {round($speed * 36000 / 1852)}] 10 1 1 \
+                [expr {round($x * 600000)}] 28 [expr {round($y * 600000)}] 27 [expr {round($course * 10) % 3600}] 12 \
+                [expr {round($course) % 360}] 9 [expr {$now / 1000 % 60}] 6 0 2 0 3 0 1 0 19]]
+        }
+        if {$now - $named >= 5000} {
+            set named $now
+            set letters {}
+            foreach c [split [format %-20.20s $name] ""] { lappend letters [expr {[scan $c %c] & 63}] 6 }
+            append out [Radio [list 24 6 0 2 $number 30 0 2 {*}$letters 0 8]]
+        }
+    }
+    set told [list $placed $named]
+    return $out
+}
+
+# The sentence of the radio of a ship, from NUMBER BITS ...
+proc demo::Radio {fields} {
+    set bits ""
+    foreach {v n} $fields { append bits [format %0${n}b [expr {$v & ((1 << $n) - 1)}]] }
+    set text ""
+    for {set i 0} {$i < [string length $bits]} {incr i 6} {
+        set c [scan [string range $bits $i $i+5] %b]
+        append text [format %c [expr {$c < 40 ? $c + 48 : $c + 56}]]
+    }
+    return "!AIVDM,1,1,,A,$text,0*[Sum AIVDM,1,1,,A,$text,0]\r\n"
+}
+
+# The two digits at the end of a sentence
+proc demo::Sum {body} {
+    set sum 0
+    foreach c [split $body ""] { set sum [expr {$sum ^ [scan $c %c]}] }
+    format %02X $sum
 }
 
 # 1 when the boat is on the screen
@@ -751,6 +875,7 @@ proc demo::Sail {} {
     variable since
     variable way
     variable depth
+    variable depths
     set now [Now]
     set knots [Knots]
     set gone [expr {$gone + $knots * 1852 / 3600000 * ($now - $since)}]
@@ -758,9 +883,9 @@ proc demo::Sail {} {
     lassign [Along $way $gone] lat lon course
     # From far away the chart answers with a shoal beside the boat, so the depth of
     # before stays then.
-    if {[lindex [::lookout::chart view] 2] >= 15} { ::lookout::pick at $lon $lat -command demo::Water }
+    if {$depths ne ""} { set depth [Deep $depths $gone] } elseif {[lindex [::lookout::chart view] 2] >= 14.4} { ::lookout::pick at $lon $lat -command demo::Water }
     # The numbers of a real sensor are never quite still.
-    set text [Sentences $lat $lon $course [expr {max(0, $knots + ($knots > .2 ? .1 * sin($now / 900.0) : 0))}] $depth]
+    set text [Sentences $lat $lon $course [expr {max(0, $knots + ($knots > .2 ? .1 * sin($now / 900.0) : 0))}] $depth][Ship]
     foreach c $clients { if {[catch { puts -nonewline $c $text }]} { Gone $c 1 } }
 }
 
@@ -802,9 +927,7 @@ proc demo::Sentences {lat lon course knots depth} {
     foreach body [list \
         "GPRMC,[clock format $now -format %H%M%S.00 -gmt 1],A,[Degrees $lat 2 N S],[Degrees $lon 3 E W],[format %.1f,%.1f $knots $course],[clock format $now -format %d%m%y -gmt 1],,,A" \
         [format HCHDT,%.1f,T $course] {*}[expr {$depth eq "" ? "" : [list [format SDDPT,%.1f,0.0 $depth]]}]] {
-        set sum 0
-        foreach c [split $body ""] { set sum [expr {$sum ^ [scan $c %c]}] }
-        append out [format "$%s*%02X\r\n" $body $sum]
+        append out "$$body*[Sum $body]\r\n"
     }
     return $out
 }
@@ -875,6 +998,8 @@ proc demo::Stop {} {
     variable clients
     variable server
     variable sail
+    variable ship
+    variable pointer
     if {!$playing} return
     set playing 0
     after cancel $next
@@ -890,15 +1015,32 @@ proc demo::Stop {} {
     set down {}
     if {[winfo exists .demopointer]} {
         set own 1
-        catch { ztk::inject . release 1 {*}[lmap v $demo::pointer { expr {round($v)} }] }
+        catch { ztk::inject . release 1 {*}[lmap v $pointer { expr {round($v)} }] }
         set own 0
     }
-    destroy .demofinger90 .demofinger91 .demomark .demopointer .democover
+    destroy .demofinger90 .demofinger91 .demopointer .democover
+    if {$ship eq ""} { destroy .demomark } else { Leave [expr {[Now] + 5000}] }
     Back
     foreach c $clients { Gone $c 1 }
     if {$server ne ""} { close $server; set server "" }
     puts "demo: the end"
 }
+
+# The app keeps a ship for three minutes after its last report, as it must for a real one.
+# So "Demo" stays until no list has the ship. Before END a list that just opened can be empty.
+proc demo::Leave {end {status ok} {rows {}}} {
+    if {[Now] > $end && ($status ne "ok" || ![llength [lsearch -all -inline -glob [lmap row $rows { dict get $row id }] t899000*]])} {
+        destroy .demomark
+        # The list stays open for the part "Ships" of the bar.
+        if {![ships::needs]} { ::lookout::table open org.beetlebug.ais targets 0 }
+        return
+    }
+    Sign
+    ::lookout::table open org.beetlebug.ais targets 1
+    after 500 [list ::lookout::table rows org.beetlebug.ais targets -command [list demo::Left $end]]
+}
+# `Run` takes an answer for a fault.
+proc demo::Left {end status value args} { after 0 [list demo::Leave $end $status $value]; return }
 
 # A press with button 3 while a finger is down is the long press that ztk makes of
 # the finger of the demo.
@@ -914,10 +1056,14 @@ set app [file join [file dirname [info nameofexecutable]] app main.tcl]
 if {![file exists $app]} { set app [file join [file dirname [file dirname [file normalize [info script]]]] app main.tcl] }
 set ::demo::again [expr {"-again" in $argv}]
 foreach f {finger mouse} { if {"-$f" in $argv} { set ::demo::form $f; set argv [lsearch -all -inline -exact -not $argv -$f] } }
+# The size of the window, for a film on a screen where no window manager gives it one
+set size ""
+if {[set i [lsearch -exact $argv -size]] >= 0} { set size [lindex $argv $i+1]; set argv [lreplace $argv $i $i+1] }
 set argv [lassign [lsearch -all -inline -exact -not $argv -again] file]
-if {$file eq ""} { puts stderr "lookout play.tcl DEMO ?-again? ?CHART ...?"; exit 2 }
+if {$file eq "" || ($size ne "" && ![regexp {^\d+x\d+$} $size])} { puts stderr "lookout play.tcl DEMO ?-again? ?-finger|-mouse? ?-size WIDTHxHEIGHT? ?CHART ...?"; exit 2 }
 if {[catch { demo::Read $file } ::demo::steps]} { puts stderr $::demo::steps; exit 2 }
 uplevel #0 [list source $app]
+if {$size ne ""} { lassign [split $size x] w h; wm minsize . $w $h; wm geometry . $size }
 ztk::style add {
     Frame.demofinger { background: rgba(255, 255, 255, 0.75); border: 1px solid rgba(16, 32, 44, 0.35); border-radius: 15px; }
     Label.demopointer { background: transparent; color: #101820; padding: 0px; }

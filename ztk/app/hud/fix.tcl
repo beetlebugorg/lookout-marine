@@ -25,6 +25,8 @@ namespace eval hud {
     variable since {0 0}
     # 1 in a narrow window: the position is one small line at the foot of the bar
     variable narrow 0
+    # 1 while the longitude in the bar has three digits, as in California
+    variable hundred 0
     # The least age of a position that is lost: the core waits that long.
     variable silent 5
     variable clock ""
@@ -39,6 +41,9 @@ proc hud::fix {w} {
     foreach {part class} {who name far far} { label $w.$part; ztk::class $w.$part add $class }
     label $w.text -justify left -anchor w -takefocus 1
     ztk::class $w.text add place
+    # Never on the screen: it says how high two lines are.
+    label $w.high -text "0\n0"
+    ztk::class $w.high add place
     grid $w.who -row 0 -column 0 -sticky w
     grid $w.far -row 0 -column 1 -sticky w -padx {8 0}
     grid $w.text -row 1 -column 0 -columnspan 2 -sticky w
@@ -56,8 +61,8 @@ bind HudFix <Key-Return> hud::Pressed
 proc hud::Pressed {} {
     variable written
     if {![change::free]} return
-    if {[goto::shown]} { goto::close; return }
-    if {$written eq ""} { page::open "Boat data" } else { goto::place bar }
+    if {[goto::shown] && $::goto::bar eq ".bar.fix"} { goto::close; return }
+    if {$written eq ""} { page::open "Boat data" } else { goto::place .bar.fix }
 }
 # Blue while the panel of the position is open
 proc hud::Lit {on} {
@@ -104,8 +109,8 @@ proc hud::Narrows {on} {
     variable fix
     variable narrow
     variable stacked
-    # On the smallest phone the position has two lines between the buttons.
-    set two [expr {$on && "slim" in [ztk::class .]}]
+    # On a phone the position has two lines between the buttons: one line would have small letters.
+    set two [expr {$on && [winfo width .] < 440}]
     if {$on == $narrow && $two == $stacked} return
     set narrow $on
     set stacked $two
@@ -181,7 +186,12 @@ proc hud::Fix {} {
     set written $at
     Set $fix.who -text $who
     Set $fix.far -text $far
-    if {$at ne ""} { set text [Table $at] }
+    if {$at ne ""} {
+        set text [Table $at]
+        # Three digits need more room in a small window. It stays while the position is lost.
+        set three [regexp {\s1\d\d°} $at]
+        if {$three != $::hud::hundred} { set ::hud::hundred $three; after idle {if {[winfo exists .bar]} screen::layout} }
+    }
     # In one line the position of the cross has the sign of the cross.
     if {$narrow} {
         # The time since the loss stands at the top of the bar.
@@ -197,4 +207,10 @@ proc hud::Fix {} {
     if {($fixed eq "lost") != ($before eq "lost") && ![fixes]} screen::layout
     if {$at ne "" && [here::shown]} here::Again
     if {$fixed ne $before} connect::Changed
+}
+
+# The height of the bar in a wide window, with PAD points above and below the position
+proc hud::Tall {pad} {
+    variable fix
+    expr {[winfo reqheight $fix.who] + [winfo reqheight $fix.high] + 2 * $pad}
 }

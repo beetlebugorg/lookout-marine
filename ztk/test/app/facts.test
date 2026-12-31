@@ -32,6 +32,26 @@ test facts.line-1 {the card names the chart in the middle, and it has no such li
     set out
 } -result {{US5MD1MC {Annapolis Harbor}} {US5MD1MC {About this chart}} none}
 
+test facts.line-place {the pictures keep their place when the line of the chart comes, or the switch of a scan} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        set at {}
+        foreach origin [list $checked {}] {
+            bar $size $origin
+            lappend at [winfo rooty .goto.row.t0]
+            lappend out [winfo exists .goto.chart]
+        }
+        bar $size $checked layers {{name NOAA_RNC_1.kap here 1 shown 1 active 0}}
+        lappend at [winfo rooty .goto.row.t0]
+        drive::click "NOAA RNC 1" -in .goto
+        core::tell Raster
+        drive::Settle
+        lappend at [winfo rooty .goto.row.t0]
+        lappend out [winfo exists .goto.top] [winfo exists .goto.chart] [llength [lsort -unique $at]]
+    }
+    set out
+} -result {1 0 1 0 1 1 0 1 0 1}
+
 test facts.line-2 {a scan has no such line} -body {
     bar 1280x800 $checked layers {{name NOAA_RNC_1.kap here 1 shown 1 active 1}}
     core::tell Raster

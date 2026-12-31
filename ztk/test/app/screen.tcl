@@ -9,7 +9,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
 source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/fix hud/ships qr hud/here hud/change hud/choose hud/facts hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins settings/bar boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/sides hud/fix hud/ships qr hud/here hud/change hud/choose hud/facts hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins settings/bar boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 # With no display a picture comes at another time than a timer, and a test steps the timers. The
@@ -110,7 +110,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
-        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} coming 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} loading 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -139,7 +139,7 @@ proc core::screen {} {
                 }
                 return $::core::faults
             }
-            water - outdated - lacking - coming { {*}[lindex $args end] ok [set ::core::$verb] }
+            water - outdated - lacking - loading { {*}[lindex $args end] ok [set ::core::$verb] }
         }
         return
     }
@@ -245,6 +245,11 @@ proc core::screen {} {
         if {$verb eq "list"} { return [lmap s $::core::sets { dict merge {path /d name d on 1 read 1 charts 0 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 0 bands {}} $s }] }
         if {$verb eq "boxes"} { return [lmap c $::core::charts { dict getdef $::core::boxes $c "" }] }
         if {$verb in {charts progress}} { return [set ::core::$verb] }
+        if {$verb eq "switch"} {
+            lassign $args path on
+            set ::core::sets [lmap s $::core::sets { if {[dict getdef $s path /d] eq $path} { dict set s on $on }; set s }]
+            event generate . <<LookoutLibrary>> -when tail
+        }
     }
     # The state is the default with the changes in ::core::online. A new chart is
     # there at once, and a link with "wrong" in it has a problem. ::core::pictures
@@ -252,7 +257,7 @@ proc core::screen {} {
     does online {verb args} {
         set url [lindex $args 0]
         switch $verb {
-            state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 added 0 links {}} $::core::online] }
+            state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 lacks "" added 0 links {}} $::core::online] }
             add {
                 if {[info exists ::core::late]} return
                 dict set ::core::online problem ""

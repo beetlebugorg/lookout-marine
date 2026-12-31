@@ -188,7 +188,7 @@ void lookout_water_logical(lookout *h, float x_pt, float y_pt, float most, float
  * The fields are for the core. */
 typedef struct {
     double lon, lat, zoom, up_deg;
-    int feet, hidden, step;
+    int feet, hidden, step, level;
 } lookout_spot;
 void lookout_spot_at(lookout *h, double lon, double lat, lookout_spot *out);
 void lookout_spot_at_logical(lookout *h, float x_pt, float y_pt, lookout_spot *out);
@@ -218,8 +218,9 @@ int lookout_follow_active(lookout *h);
 
 /* How much of the foot of the view something covers, such as a bar, in the points of
  * lookout_resize. The chart holds own ship above it, at three quarters of the free
- * height. 0 at the start. While the chart follows, the new place counts at once: call
- * lookout_glide_from after it to glide there. */
+ * height, and an area that reaches above it has its sign there. 0 at the start. While
+ * the chart follows, the new place counts at once: call lookout_glide_from after it to
+ * glide there. */
 void lookout_follow_foot(lookout *h, float points);
 
 /* Course up: turn the chart so own ship's heading points up the screen, and
@@ -361,7 +362,7 @@ void lookout_set_waiting(lookout *h, const lookout_area *areas, size_t n);
  * An area over the 180th meridian has an east above 180. */
 typedef struct {
     lookout_area area;
-    uint8_t coming; /* 1 while the better chart is on its way */
+    uint8_t on_its_way; /* 1 while the better chart is on its way */
 } lookout_better;
 
 /* Say on the chart where a better one exists and does not draw. Without it a coarse

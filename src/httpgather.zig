@@ -62,7 +62,7 @@ pub const Gather = struct {
     }
 
     /// Take one piece. Returns the finished body on the last piece, and null
-    /// while more is coming.
+    /// while there is more.
     ///
     /// A shell holding the whole body calls this once with `done` set, and
     /// nothing is buffered: the body is copied straight out.

@@ -8,7 +8,7 @@ proc waters {device args} {
     screen_on $device {*}$args
     set ::noaa::agreed 0
     page::open Charts; drive::Settle
-    drive::click [expr {$::core::here eq "" ? "Charts from NOAA" : "NOAA ENC: more"}] -role button
+    drive::click [expr {$::core::here eq "" ? "Charts from NOAA" : "NOAA: more"}] -role button
 }
 set ::set_of_noaa {{path /n name "NOAA ENC" on 1 read 1 charts 118 pictures 0 unprepared 0 refused 0 outdated 0 noaa 1 size 96000000 bands {Overview 0 Harbor 118}}}
 proc answer_with {word} { proc tk_messageBox {args} "lappend ::asked \[dict get \$args -message\]; return $word"; set ::asked {} }
@@ -390,7 +390,7 @@ test noaa.pick-4 {the first screen leads there} -body {
     lappend out [page::at]
 } -cleanup { page::close; set ::looks::overview 0 } -result {Terms 0 Waters}
 
-# ---- Charts that come by themselves (#145)
+# ---- Charts that load by themselves (#145)
 
 proc looks {args} {
     screen_on phone {*}$args

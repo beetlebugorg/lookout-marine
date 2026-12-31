@@ -147,7 +147,7 @@ public final class Lookout implements AutoCloseable {
 
     /** Nothing to advance and something to draw. */
     public static final int FRAME_RENDER = 0;
-    /** Nothing to draw yet, and something is coming: ask again in waitMs. */
+    /** Nothing to draw yet, and something is loading: ask again in waitMs. */
     public static final int FRAME_WAIT = 1;
     /** Nothing is moving. Stop the loop; frameKick starts it again. */
     public static final int FRAME_IDLE = 2;

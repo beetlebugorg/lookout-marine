@@ -1121,13 +1121,14 @@ pub const Host = struct {
             // the one that has no bytes.
             const at = s.key.tileId();
             const drawn = s.answered or failed and self.tiles.bareAt(at.z, at.x, at.y, at.variant);
-            out.appendAssumeCapacity(.{ .z = at.z, .x = at.x, .y = at.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
+            out.appendAssumeCapacity(.{ .z = at.z, .x = at.x, .y = at.y, .state = if (drawn) .drawn else if (failed) .failed else .loading });
         }
     }
 
     /// Asks for the signs that the view lacks, once it rests. The answer is the time
-    /// in which this wants to be called again, or null.
-    pub fn stepSigns(self: *Host, ship: ?[2]f64, mariner: cc.tile57_mariner) ?c_int {
+    /// in which this wants to be called again, or null. Something covers the foot of the
+    /// view, `foot` points high.
+    pub fn stepSigns(self: *Host, ship: ?[2]f64, foot: f64, mariner: cc.tile57_mariner) ?c_int {
         const st = self.m.style orelse return null;
         if (self.bound != .compositor or !st.sources.contains(csigns.source_name)) return null;
         const v = self.view();
@@ -1135,7 +1136,7 @@ pub const Host = struct {
         // those of before belong to it.
         const step = self.tiles.stepAt(v.lat, self.m.cam.zoom);
         if (self.tileStep()) |on_screen| if (on_screen != step) return csigns.look_ms;
-        const s = self.signs.step(&self.tiles, .{
+        const all: csigns.View = .{
             .lon = v.lon,
             .lat = v.lat,
             .zoom = v.zoom,
@@ -1143,7 +1144,8 @@ pub const Host = struct {
             .w = @intFromFloat(@max(1, self.m.cam.vw)),
             .h = @intFromFloat(@max(1, self.m.cam.vh)),
             .step = step,
-        }, ship, mariner, clock.ticksMs());
+        };
+        const s = self.signs.step(&self.tiles, all.uncovered(foot, &self.tiles), ship, mariner, clock.ticksMs());
         if (s.changed) _ = self.m.refreshSource(csigns.source_name, self.signs.source()) catch {};
         return s.wait_ms;
     }
@@ -1169,6 +1171,58 @@ pub const Host = struct {
     /// view passes the scale of a chart it is still the one before.
     pub fn tileStep(self: *const Host) ?u4 {
         return self.m.tileVariant(cstyle.source_name);
+    }
+
+    /// The tile of the charts that the screen shows at this place of the world, whose sides
+    /// go from 0 to 1. Null when no tile is there yet. The finer of two lies on top.
+    pub fn tileAt(self: *const Host, x: f64, y: f64) ?ct.coord.TileId {
+        const source = for (self.m.bound.items) |b| {
+            if (std.mem.eql(u8, b.name, cstyle.source_name)) break b.index;
+        } else return null;
+        return topTile(self.m.resident.items, source, x, y);
+    }
+
+    fn topTile(keys: []const u64, source: anytype, x: f64, y: f64) ?ct.coord.TileId {
+        var best: ?ct.coord.TileId = null;
+        for (keys) |k| {
+            const key: ct.cache.Key = @bitCast(k);
+            if (key.source != source) continue;
+            const t = key.tileId();
+            if (best != null and best.?.z >= t.z) continue;
+            if (holds(t, x, y)) best = t;
+        }
+        return best;
+    }
+
+    fn holds(t: ct.coord.TileId, x: f64, y: f64) bool {
+        const n = std.math.exp2(@as(f64, @floatFromInt(t.z)));
+        // East of the date line the world begins again.
+        return @floor((x - @floor(x)) * n) == @as(f64, @floatFromInt(t.x)) and @floor(y * n) == @as(f64, @floatFromInt(t.y));
+    }
+
+    // While the chart moves, the tile in the middle still has the chart of before, and the one beside it
+    // the next chart. A tap must read the one that a person sees there.
+    test topTile {
+        const old = ct.cache.Key.of(1, .{ .z = 12, .x = 1178, .y = 1564, .variant = 0 });
+        const new = ct.cache.Key.of(1, .{ .z = 12, .x = 1179, .y = 1564, .variant = 7 });
+        const other = ct.cache.Key.of(2, .{ .z = 14, .x = 4712, .y = 6256, .variant = 3 });
+        const keys = [_]u64{ old.pack(), new.pack(), other.pack() };
+        const n = 4096.0;
+        try std.testing.expectEqual(0, topTile(&keys, 1, 1178.01 / n, 1564.01 / n).?.variant);
+        try std.testing.expectEqual(0, topTile(&keys, 1, 1178.99 / n, 1564.5 / n).?.variant);
+        try std.testing.expectEqual(7, topTile(&keys, 1, 1179.01 / n, 1564.5 / n).?.variant);
+        try std.testing.expectEqual(null, topTile(&keys, 1, 1180.5 / n, 1564.5 / n));
+        // The finer one of two lies on top.
+        const finer = ct.cache.Key.of(1, .{ .z = 13, .x = 2356, .y = 3128, .variant = 7 });
+        const both = [_]u64{ finer.pack(), old.pack() };
+        try std.testing.expectEqual(7, topTile(&both, 1, 1178.2 / n, 1564.2 / n).?.variant);
+        try std.testing.expectEqual(0, topTile(&both, 1, 1178.7 / n, 1564.2 / n).?.variant);
+    }
+
+    test holds {
+        const t: ct.coord.TileId = .{ .z = 2, .x = 1, .y = 3 };
+        try std.testing.expect(holds(t, 0.25, 0.75) and holds(t, 0.49, 0.99) and holds(t, 1.3, 0.8) and holds(t, -0.7, 0.8));
+        try std.testing.expect(!holds(t, 0.5, 0.75) and !holds(t, 0.25, 0.74));
     }
 
     pub fn pendingTiles(self: *const Host) usize {

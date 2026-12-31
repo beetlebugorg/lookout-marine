@@ -50,7 +50,7 @@ pub const run = command.area("chart", .{
     .refused = refused,
     .waiting = waiting,
     .sooner = sooner,
-    .coming = coming,
+    .loading = loading,
     .lacking = lacking,
     .faults = faults,
     .pin = pin,
@@ -309,10 +309,10 @@ fn sooner(c: Call) Result {
 }
 
 /// 1 until the charts of each `sooner` before are in the picture
-fn coming(c: Call) Result {
+fn loading(c: Call) Result {
     try c.count(2, 2, "-command cmd");
     const o = try c.options(0, struct { command: []const u8 = "" });
-    try ch().ask(o.command, comingJob, {});
+    try ch().ask(o.command, loadingJob, {});
     return .empty;
 }
 
@@ -516,8 +516,8 @@ fn placeJob(x: *Chart, a: std.mem.Allocator, p: [2]f64) chart.Failure!chart.Data
 }
 
 /// The paths of the open charts that an older engine made
-fn comingJob(x: *Chart, _: std.mem.Allocator, _: void) chart.Failure!chart.Data {
-    return .{ .int = x.api.charts_coming(try x.handle()) };
+fn loadingJob(x: *Chart, _: std.mem.Allocator, _: void) chart.Failure!chart.Data {
+    return .{ .int = x.api.charts_loading(try x.handle()) };
 }
 
 fn soonerJob(x: *Chart, all: struct { []const [:0]const u8 }) void {

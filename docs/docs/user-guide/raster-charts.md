@@ -40,10 +40,14 @@ Outside of the picture, and in its holes, you see the whole ENC.
 Press the chart in the bar. A card opens with your favorites side by side. Each has a small
 picture or a sign. Press one, and it shows. The place of the chart stays the same.
 
-- **Normal** is the chart that Lookout draws from your own files.
+- **Your charts** is the chart that Lookout draws from the charts on this device. When they are
+  all off, its picture is gray and has the word **Off**. Press it, and they are on again.
+- The switch below turns one set on or off. It is the same switch as on the page **Charts**.
+- **Seamap** and **Seascape** are online charts from others. The first press opens a page that
+  says what they are. Nothing loads before you press **Show this chart** there.
 - A picture shows alone. Turn on **Your charts on top** to see the ENC on it.
-- **All** opens the whole list. Press the star of a chart to put it on the card, or to take
-  it out.
+- **All charts** opens the page **Charts**. There, press **Favorites** to put a chart on the
+  card, or to take it out.
 
 The chart in the bar also has a button for the picture:
 
@@ -53,7 +57,7 @@ The chart in the bar also has a button for the picture:
   the picture, or to take it off. They are blue while your chart lies there.
 
 The chart comes into the bar with your first raster chart, and stays there. You can
-[take it out](chart-window.md#choosing-the-numbers-in-the-bar). Without it, the name of the
+[take it out](chart-window.md#choosing-what-stands-in-the-bar). Without it, the name of the
 picture shows above the bar when there is one for the water in view. It has the word **off**
 when the picture is off. Press the name for the list.
 
@@ -74,4 +78,4 @@ stay as they are.
 Look at a jetty, and hide and show the ENC a few times. If the jetty jumps, the two
 do not agree. Trust neither of them there before you know why.
 
-<!-- not here: raster chart -->
+<!-- not here: raster chart; sheets -->

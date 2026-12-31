@@ -65,6 +65,20 @@ foreach {n scale} {1 1.0 2 1.15 3 1.5 6 2.0 7 2.35 8 3.12} {
     test app.words-$n "each word is whole with text of $scale" -setup { textsize $scale } -body { unseen [walk $::states cut {320x568 390x844 800x480 1280x800}] } -cleanup { textsize 1.0 } -result {}
 }
 
+test app.words-13 {a tile of the chart card always has its name, and with the largest text no picture} -body {
+    lmap {scale size} {1.0 390x844 2.35 320x568 1.0 320x568} {
+        textsize $scale
+        screen_on phone objects {}
+        wm geometry . $size
+        drive::Settle
+        choose::show
+        drive::Settle
+        choose::Fill
+        set t .goto.row.t0
+        list [expr {[$t cget -image] ne ""}] [expr {[winfo reqheight $t] > ([$t cget -image] ne "" ? [image height [$t cget -image]] + 20 : 20)}] [lindex [split [$t cget -text] \n] 0]
+    }
+} -cleanup { textsize 1.0 } -result {{1 1 {Your charts}} {0 1 {Your charts}} {1 1 {Your charts}}}
+
 # What a list of widths does not see: two parts of a row that lie on each other, and
 # words or buttons below the window that nobody can scroll to.
 proc under {} {

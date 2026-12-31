@@ -79,7 +79,7 @@ test setup.flow-1 {NOAA: the terms, the waters, the boat, and the work, and back
     lappend out [here] [::lookout::setup done]
 } -result {Terms Waters Boat {{noaa apply d5}} {Boat data} Preparing 5.0 {1.8 0.6} {Boat data} Boat Waters Start d5 0 Boat {Boat data} Preparing {} 1}
 
-# What the app asked of the charts that come by themselves
+# What the app asked of the charts that load by themselves
 proc looked {} { lmap c [core::calls {noaa look *}] { lindex $c end } }
 test setup.overview-1 {the overview charts begin with "I agree", and not before, and the switch stays off} -body {
     begin

@@ -223,8 +223,9 @@ test "a connection to nothing comes back as a close, not a hang" {
     b.setLog(null, silentLog);
 
     try b.start();
-    // A name no resolver answers, and a port nothing listens on.
-    try t.expect(b.openConn(0, "no-such-host.invalid", 10110) > 0);
+    // DNS holds at most 63 letters between two dots, so this name fails on this computer
+    // and no server is asked for it.
+    try t.expect(b.openConn(0, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.invalid", 10110) > 0);
     try t.expectEqual(Kind.tcp_closed, try expectEvent(&b, 5_000));
 }
 

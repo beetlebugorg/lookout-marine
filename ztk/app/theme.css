@@ -45,8 +45,6 @@ Frame.clear { background: transparent; }
 /* A row and a cell that a finger pressed */
 Frame.lit { background: var(--line); }
 Label.bare { background: transparent; }
-/* Over what is in a card that grows (app/motion.tcl) */
-Frame.cover { background: var(--card); border: 0; border-radius: 5px; }
 /* The page of a computer that cannot draw (app/nodraw.tcl) */
 Frame.plain { background: var(--card); }
 Frame.rule { background: var(--line); }
@@ -60,11 +58,13 @@ Label.big.large { font-size: 31px; }
 Label.big.slim, Label.big.low { font-size: 28px; }
 Label.big.large.slim { font-size: 25px; }
 /* Beside the position in a wide window: as high as its two lines */
-Label.big.tall { font-size: 41px; }
+Label.big.tall { font-size: 36px; }
 Label.big.tall.low { font-size: 33px; }
 /* The line at the foot of the bar (app/hud/strip.tcl) */
 Label.thin, Button.thin { font-size: 12px; font-weight: 500; color: var(--soft); }
 Button.thin { min-height: 31px; padding: 0 8px 3px 8px; border-radius: 4px; }
+/* "More" at the foot of a sheet, high enough for a finger */
+Button.thin.more { min-height: 44px; padding: 0; }
 Button.thin:disabled, Button.thin:disabled:hover { background: transparent; color: var(--soft); opacity: 1; }
 Button.thin.warn, Button.thin.warn:disabled { color: var(--warn); font-weight: 700; }
 Label.unit { font-size: 15px; font-weight: 600; color: var(--soft); }
@@ -108,18 +108,18 @@ Button.off { color: var(--warn); }
 /* "Later" in the place of the cross, in the steps of the first start */
 Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
 /* The ends of the bar: the menu, the boat, and the compass. A press colors all of the end. */
-Button.end { font-size: 12px; font-weight: 600; border: 0; border-radius: 0; min-width: 64px; min-height: 56px; }
+Button.end { font-size: 12px; font-weight: 600; border: 0; border-radius: 0; min-width: 44px; min-height: 56px; }
 /* In the line at the foot of a narrow window */
 Button.foot { min-width: 44px; min-height: 44px; border: 0; padding: 0; }
 /* The position in the bar: a table of two lines (app/hud/fix.tcl) */
 Frame.fix { background: transparent; border: 0; }
-Label.place { font-size: 20px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
+Label.place { font-size: 17px; font-weight: 700; border-radius: 4px; outline: 3px solid transparent; }
 Label.place:focus-visible { outline-color: var(--go); }
 /* One small line at the foot of the bar */
 Label.place.foot { font-size: 14px; font-weight: 600; }
 Label.place.foot.slim { font-size: 13px; }
 Label.place.foot.tight { font-size: 12px; }
-Label.place.low { font-size: 17px; }
+Label.place.low { font-size: 16px; }
 Label.place.small { font-size: 15px; }
 Label.place.lost { color: var(--warn); }
 Label.place.none { color: var(--go); }
@@ -140,7 +140,9 @@ Button.chip { min-height: 48px; padding: 0 14px; font-size: 15px; }
 Frame.loose { background: var(--press); border-radius: 2px; outline: 5px solid var(--press); }
 /* The line at the foot has no room for a wide edge. */
 Frame.fix.loose { background: var(--press); outline: 0px solid transparent; }
-Frame.away { opacity: 0.35; }
+Button.loose { background: var(--press); }
+Frame.away, Button.away { opacity: 0.35; }
+Frame.tray Checkbutton { background: transparent; min-height: 44px; font-size: 15px; font-weight: 600; }
 Frame.gap { background: var(--go); border-radius: 2px; }
 /* A button with its word below the icon, in the card of a resting finger */
 Button.nav { min-width: 84px; min-height: 60px; font-size: 13px; border-radius: 6px; }
@@ -228,7 +230,8 @@ Button.look { flex-shrink: 0; min-width: 110px; padding: 4px; font-size: 14px; f
 /* The sign of a scan in the cell of the chart, and its switch while the scan shows */
 Button.over { color: var(--go); border: 0; border-radius: 6px; padding: 0; background: var(--card); }
 Button.over.chosen { background: var(--go); color: var(--card); }
-Button.ofchart { min-height: 56px; padding: 6px 12px 6px 20px; font-size: 16px; font-weight: 600; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+Button.ofchart { min-height: 56px; padding: 6px 12px 6px 20px; font-size: 16px; font-weight: 600; border: 0; border-radius: 0; }
+Frame.oneset { background: transparent; min-height: 64px; border: 0; }
 Frame.facts { background: transparent; flex-shrink: 0; padding: 0 20px 18px 20px; }
 Label.fact { font-size: 16px; font-weight: 600; }
 Button.look.chosen { border-color: var(--go); color: var(--go); }
@@ -263,6 +266,15 @@ Button.picked, Button.picked:hover { background: var(--go); color: var(--goink);
 Frame.side.tight Button.section { min-height: 44px; }
 Label.worth { font-size: 14px; font-weight: 400; color: var(--soft); }
 Label.worth.picked { color: var(--goink); }
+/* With a mouse (app::Mouse): the row, the words, and the signs of the large size of the Mac, and the
+   list has three groups: the chart, the boat, and the app. */
+:root.mouse Frame.side Button.section { min-height: 32px; min-width: 232px; padding: 0 12px; margin: 0 8px; gap: 8px; border-radius: 6px; font-size: 15px; }
+:root.mouse Frame.side Button.begins { margin-top: 14px; }
+:root.mouse Frame.rows Label.row, :root.mouse Frame.rows Label.now { font-size: 15px; }
+:root.mouse Frame.rows Label.sub, :root.mouse Frame.rows Label.group, :root.mouse Label.worth { font-size: 13px; }
+:root.mouse Frame.rows Button.choice { min-height: 32px; font-size: 14px; }
+:root.mouse Frame.rows Button.to { min-height: 32px; min-width: 32px; font-size: 15px; }
+:root.mouse Frame.rows Checkbutton.switch { min-height: 32px; font-size: 20px; }
 /* The digits have the widths that `font measure` knows, so a large number stays whole when it changes. */
 Label.now { font-variant-numeric: proportional-nums; font-size: 17px; font-weight: 600; border: 0 solid var(--line); border-width: 0 1px; }
 Checkbutton.switch { background: transparent; min-height: 48px; padding: 0; font-size: 25px; outline: 3px solid transparent; }

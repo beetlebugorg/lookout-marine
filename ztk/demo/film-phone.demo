@@ -1,0 +1,11 @@
+# The end of the film at the top of the website: the same water on a phone. A finger
+# moves the chart, and the cross says the depth under it. 6 seconds, by day.
+way 37.8122 -122.4921  37.8145 -122.4852
+depths 88 41.1
+boat 10 5
+start 37.8140 -122.4880 14.4
+wait 0.8
+move 37.8165 -122.4830 1.6
+wait 1.2
+move 37.8110 -122.4930 1.6
+wait 1.2

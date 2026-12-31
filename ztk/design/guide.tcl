@@ -1,13 +1,19 @@
 # The pictures of the guide, made by the real app: guide.sh starts this for each
 # scene. A picture is always the whole window, in one of two sizes: `desktop`, or
-# `phone` for a page about small screens. So no page mixes the two.
+# `phone` for a page about small screens. So no page mixes the two. The picture
+# `share` of a shared link has a size of its own, 2 to 1, and so has `tall`, for the
+# top of the first page. The page cuts off as much of its upper end as the words
+# beside it need. `tablet` is for the page of the app on the website of beetlebug.
 #
 #     lookout design/guide.tcl FOLDER SCENE ?CELLS?
 lassign $argv folder scene cells
 # These two start with a folder of cells that are not ready yet.
-set argv [expr {$scene in {coming prepare} ? [list $cells] : {}}]
+set argv [expr {$scene in {loading prepare} ? [list $cells] : {}}]
 source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
-set sizes {desktop {1000 700} phone {390 844}}
+# A computer with no sound says so in each alarm. The one of a reader has sound. An
+# alarm can come at once, so this stands before the first wait.
+proc siren::works {} { return 1 }
+set sizes {desktop {1000 700} phone {390 844} share {1000 500} tall {1000 1440} tablet {820 1180}}
 
 proc wait {condition {ms 30000}} {
     set end [expr {[clock milliseconds] + $ms}]
@@ -24,10 +30,19 @@ proc size {name} { wm geometry . [join [dict get $::sizes $name] x]; update; wai
 proc go {lat lon scale} {
     ::lookout::chart follow off
     ::lookout::chart glide 0
+    # A window with no screen has a clock that runs ahead. So the warning about the
+    # scale would judge a chart that is still coarse. It looks when the chart is whole.
+    set was $::hud::patience
+    set ::hud::patience 600000
     ::lookout::chart go $lon $lat -scale $scale -rotation 0
     update
     wait 0 700
     need {![lookout::chart building]} "the chart did not end"
+    set ::hud::patience $was
+    after cancel $::hud::soon
+    set ::hud::soon ""
+    hud::Scale
+    wait 0 1200
 }
 proc take {name} {
     wait 0 900
@@ -77,15 +92,13 @@ if {$scene eq "prepare"} {
     puts "ok      [llength [lookout::library charts]] charts are ready"
     exit
 }
-# A computer with no sound says so in each alarm. The one of a reader has sound.
-proc siren::works {} { return 1 }
-if {$scene eq "coming"} { catch {start::over} }
-if {$scene ni {first coming}} {
+if {$scene eq "loading"} { catch {start::over} }
+if {$scene ni {first loading}} {
     catch {start::over}
     need {[lookout::library charts] ne ""} "HOME has no charts. The scene prepare makes them"
     need {[lookout::chart state] eq "open"} "the chart did not open"
     need {[dict get [lookout::boat position] state] eq "live"} "the boat has no position"
-    if {$scene ni {alarm ring}} quiet
+    if {$scene ni {alarm bay-alarm ring}} quiet
 }
 source [file join [file dirname [file normalize [info script]]] guide-$scene.tcl]
 exit

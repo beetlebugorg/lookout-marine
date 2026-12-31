@@ -39,7 +39,7 @@ pub const id_mark: u64 = @as(u64, 1) << 63;
 /// mariner on a marina uplink gains little past four.
 pub const MAX_INFLIGHT = 4;
 
-/// The same for the charts that come by themselves. Nobody waits for a whole
+/// The same for the charts that load by themselves. Nobody waits for a whole
 /// water then, and NOAA has many boats to answer.
 pub const LOOK_INFLIGHT = 2;
 
@@ -264,13 +264,13 @@ pub const State = extern struct {
     catalog_error: [256]u8 = @splat(0),
     /// About how many seconds the prepare still takes, or -1.
     prepare_left_s: i32 = -1,
-    /// A Looking: what the charts that come by themselves do.
+    /// A Looking: what the charts that load by themselves do.
     look: u8 = 0,
     /// The charts that the view shows better with and that do not draw yet.
     look_missing: u32 = 0,
     /// The seconds until the next try after a fault, or 0.
     look_wait_s: u32 = 0,
-    /// 1 when the download numbered `run` came by itself.
+    /// 1 when the download numbered `run` started by itself.
     look_run: u8 = 0,
     /// A Source: where the list and the charts come from.
     store: u8 = 0,
@@ -278,7 +278,7 @@ pub const State = extern struct {
     store_looked_at: i64 = 0,
 };
 
-/// What the charts that come by themselves do, for State.look.
+/// What the charts that load by themselves do, for State.look.
 pub const Looking = enum(u8) {
     /// Nobody asked for them.
     off = 0,
@@ -293,7 +293,7 @@ pub const Looking = enum(u8) {
     refused = 5,
     /// A person stopped it. The next view goes on.
     stopped = 6,
-    /// This device has little room left, so nothing comes by itself.
+    /// This device has little room left, so nothing loads by itself.
     full = 7,
 };
 
@@ -429,12 +429,12 @@ pub const Service = struct {
     run_districts: [noaa.regions.len]u8 = @splat(0),
     run_district_n: usize = 0,
     run_update: bool = false,
-    /// The run came by itself, for a view. It is an update too: it fetches by
+    /// The run started by itself, for a view. It is an update too: it fetches by
     /// cell, and no district.
     run_look: bool = false,
     /// Why the last chart of this run did not come.
     fault: Looking = .off,
-    /// The charts that come by themselves, for the snapshot.
+    /// The charts that load by themselves, for the snapshot.
     look: LookView = .{},
     /// The names that NOAA says it does not have. Owned. Asking again does not
     /// help before the next catalog.
@@ -2221,7 +2221,7 @@ pub const RegionInfo = extern struct {
     held_bytes: u64 = 0,
     all_held: u8 = 0,
     recorded: u8 = 0,
-    coming: u8 = 0,
+    on_its_way: u8 = 0,
     ordered: u8 = 0,
     newer: u32 = 0,
     waiting: u32 = 0,
@@ -2313,7 +2313,7 @@ pub const Missing = extern struct {
     box: Box,
     scale: u32,
     /// 1 while it is on its way, 0 when it cannot come now.
-    coming: u8,
+    on_its_way: u8,
 };
 
 /// The bake a prepare runs through. src/capi/noaa.zig sets src/bakejob.zig's,
@@ -2452,7 +2452,7 @@ pub const Handle = struct {
     scans_moved: std.atomic.Value(bool) = .init(false),
     following: bool = false,
 
-    /// The view that charts come for by themselves, or null: then none do.
+    /// The view that charts load for by themselves, or null: then none do.
     look_at: ?struct { view: noaa.View, dest: []u8 } = null,
     /// Something changed that the view's charts depend on.
     look_due: bool = false,
@@ -2841,7 +2841,7 @@ pub const Handle = struct {
             .held_bytes = h.held_bytes,
             .all_held = @intFromBool(whole),
             .recorded = @intFromBool(whole and (rec == null or rec.? & bit(at) != 0)),
-            .coming = @intFromBool(self.unfinishedOnDisk() & bit(at) != 0),
+            .on_its_way = @intFromBool(self.unfinishedOnDisk() & bit(at) != 0),
             .ordered = @intFromBool((rec orelse 0) & bit(at) != 0),
             .newer = h.newer,
             .waiting = h.waiting,
@@ -3279,7 +3279,7 @@ pub const Handle = struct {
 
     pub const looks_key = "noaa-looks";
 
-    /// Did a person say that the charts of a view come by themselves? It is kept,
+    /// Did a person say that the charts of a view load by themselves? It is kept,
     /// and off as long as nobody said it.
     pub fn looks(self: *Handle) bool {
         const st = self.store orelse return self.looks_mem;
@@ -3426,13 +3426,13 @@ pub const Handle = struct {
         self.svc.publish();
     }
 
-    // ---- charts that come by themselves -----------------------------------
+    // ---- charts that load by themselves -----------------------------------
 
     /// Get the charts that `view` needs into `dest`, and go on until all are
     /// here. A new view takes the place of the last one. A download that a person
     /// ordered goes first.
     ///
-    /// With an empty `dest` nothing comes by itself, and nothing asks the network:
+    /// With an empty `dest` nothing loads by itself, and nothing asks the network:
     /// lookMissing says what the view lacks, by the list that is on this device.
     /// Without a call, and after lookOff, it says nothing.
     pub fn look(self: *Handle, view: noaa.View, dest: []const u8) void {
@@ -3535,7 +3535,7 @@ pub const Handle = struct {
             self.look_due = true;
             return;
         }
-        // What comes by itself never takes the last room of a device. A person who
+        // What loads by itself never takes the last room of a device. A person who
         // orders charts decides that alone.
         if (self.room(at.dest)) |room| if (room < svc.lookNeeds(picks)) return self.lookFault(.full, now);
         svc.prepares = self.canPrepare();
@@ -3619,7 +3619,7 @@ pub const Handle = struct {
                 try self.look_lacks.append(alloc, .{
                     .box = .{ .west = west, .south = b.south, .east = west + b.width, .north = b.north },
                     .scale = c.scale,
-                    .coming = @intFromBool(!absent),
+                    .on_its_way = @intFromBool(!absent),
                 });
             }
             if (!absent and !noaa.isHeld(svc.held.items, c.name)) try out.append(alloc, .{ .cell = i });
@@ -3664,7 +3664,7 @@ pub const Handle = struct {
         const works = svc.phase == .downloading or svc.outcome == .running or svc.catalog_inflight or self.prep.stage != .none or (self.look_due and !self.look_stopped);
         const only_says = if (self.look_at) |l| l.dest.len == 0 else true;
         const looking: Looking = if (only_says) .off else if (waits) svc.look.looking else if (works) .getting else if (self.look_stopped) .stopped else .done;
-        for (self.look_lacks.items) |*l| l.coming &= @intFromBool(looking == .getting);
+        for (self.look_lacks.items) |*l| l.on_its_way &= @intFromBool(looking == .getting);
         const new: LookView = .{ .looking = looking, .missing = self.look_seen, .again_at = if (waits) self.look_again_at else 0 };
         if (std.meta.eql(new, svc.look)) return;
         svc.look = new;
@@ -6328,9 +6328,9 @@ test "a download that a process left goes on with the charts that are not there"
         f.h.adopt();
         try testing.expectEqual(@as(usize, 0), f.rec.ids.items.len);
         // A picker ticks the water that was asked for, and no other.
-        try testing.expectEqual(@as(u8, 1), f.h.regionState("d5").?.coming);
+        try testing.expectEqual(@as(u8, 1), f.h.regionState("d5").?.on_its_way);
         try testing.expectEqual(@as(u8, 0), f.h.regionState("d5").?.recorded);
-        try testing.expectEqual(@as(u8, 0), f.h.regionState("d7").?.coming);
+        try testing.expectEqual(@as(u8, 0), f.h.regionState("d7").?.on_its_way);
 
         f.h.@"resume"(f.dest);
         _ = adoptUntil(&f, askedAgain);
@@ -6343,7 +6343,7 @@ test "a download that a process left goes on with the charts that are not there"
         f.settle();
         try testing.expectEqual(@as(usize, 3), onlySet(&f).charts);
         try testing.expectEqualStrings("(none)", unfinishedOf(&f));
-        try testing.expectEqual(@as(u8, 0), f.h.regionState("d5").?.coming);
+        try testing.expectEqual(@as(u8, 0), f.h.regionState("d5").?.on_its_way);
         try testing.expectEqual(@as(u8, 1), f.h.regionState("d5").?.recorded);
         try testing.expect(!f.has("NOAA/US500002.zip.part"));
     }
@@ -6397,7 +6397,7 @@ test "a chart the server does not have is not asked for at each start" {
     try testing.expectEqualStrings("(none)", unfinishedOf(&f));
 }
 
-// ---- charts that come by themselves -------------------------------------------
+// ---- charts that load by themselves -------------------------------------------
 
 /// A view over the water of the cells 1 to 3 of apply_xml, and one over cell 4.
 const look_south: noaa.View = .{ .zoom = 13, .box = .{ .start = -70, .width = 0.4, .south = 1.0, .north = 2.5, .known = true } };
@@ -6450,7 +6450,7 @@ test "a view gets the charts that it lacks, two at a time, and then no more" {
     try testing.expectEqual(2, f.h.poll().look_missing);
     var lacks: [1]Missing = undefined;
     try testing.expectEqual(2, f.h.lookMissing(&lacks));
-    try testing.expect(lacks[0].coming == 1 and lacks[0].scale == 20000);
+    try testing.expect(lacks[0].on_its_way == 1 and lacks[0].scale == 20000);
 
     try lookSend(&f, 0);
     try lookSend(&f, 1);
@@ -6504,7 +6504,7 @@ test "a look with no folder says what the view lacks, and asks for nothing" {
     try testing.expectEqual(2, f.h.poll().look_missing);
     var lacks: [2]Missing = undefined;
     try testing.expectEqual(2, f.h.lookMissing(&lacks));
-    try testing.expect(lacks[0].coming == 0 and lacks[1].coming == 0);
+    try testing.expect(lacks[0].on_its_way == 0 and lacks[1].on_its_way == 0);
     // The charts that were on their way stop.
     f.h.look(look_south, f.dest);
     try testing.expectEqual(2, f.rec.ids.items.len);
@@ -6551,7 +6551,7 @@ test "a look waits longer after each fault, and a chart that NOAA does not have 
     try testing.expectEqual(Looking.network, lookSays(&f));
     var lack: [1]Missing = undefined;
     try testing.expectEqual(1, f.h.lookMissing(&lack));
-    try testing.expectEqual(0, lack[0].coming);
+    try testing.expectEqual(0, lack[0].on_its_way);
     const first = f.h.poll().look_wait_s;
     try testing.expect(first > 25 and first <= 30);
     // Moving the chart does not ask sooner.
@@ -6617,7 +6617,7 @@ test "a look stops for a person, and gives way to what a person orders" {
     try testing.expectEqual(5, f.h.svc.reqs.items.len + 2);
 }
 
-test "with no look nothing comes by itself" {
+test "with no look nothing loads by itself" {
     var f: ApplyFixture = undefined;
     try f.init(&.{}, &.{});
     defer f.deinit();
@@ -6743,7 +6743,7 @@ test "a chart with two panels is missing in each panel, and not between them" {
     try testing.expectApproxEqAbs(169.74, lacks[1].box.west, 1e-6);
 }
 
-test "that charts come by themselves is off, and is kept" {
+test "that charts load by themselves is off, and is kept" {
     var f = try SetsFixture.init(null);
     defer f.deinit();
     var h = Handle.init(testing.allocator);
