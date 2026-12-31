@@ -396,3 +396,21 @@ test choose.picture-1 {the card asks again for a picture of the own charts that 
     drive::Settle
     lappend out [expr {[.goto.row.t0 cget -image] eq [lindex [dict get $::online::pictures {{} tile}] 0]}]
 } -result {icon-tilecharts 1}
+
+test choose.picture-3 {the card asks less often for a picture that stays away, and not at all when it is closed} -body {
+    bar 1280x800 pictures {{} pending}
+    set ::core::calls {}
+    choose::show
+    foreach - {1 2 3 4 5 6} { drive::Wait 500 }
+    set asked [llength [lsearch -all -glob $::core::calls {online picture {}*}]]
+    set long [dict get $::online::waits {{} tile}]
+    # A picture that came makes the wait short again.
+    set ::core::pictures [list "" [list ready "P6 2 1 255\nabcdef"]]
+    foreach - {1 2 3 4 5 6 7 8 9 10} { drive::Wait 500 }
+    set after [dict exists $::online::waits {{} tile}]
+    goto::close
+    drive::Settle
+    set ::core::calls {}
+    foreach - {1 2 3 4 5 6 7 8 9 10} { drive::Wait 500 }
+    list [expr {$asked in {3 4 5}}] [expr {$long > 300}] $after [llength [lsearch -all -glob $::core::calls {online picture *}]]
+} -result {1 1 0 0}
