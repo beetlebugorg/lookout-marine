@@ -17,9 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       charts:
-        description: "list: the charts that docs/pictures.tsv names. noaa: the charts of Maryland from NOAA today, kept as a new fixed set"
+        description: "list: the charts that docs/pictures.tsv names. noaa, noaa-california: the charts of Maryland or of California from NOAA today, kept as a new fixed set"
         type: choice
-        options: [list, noaa]
+        options: [list, noaa, noaa-california]
         default: list
   push:
     branches: [main]
@@ -101,19 +101,24 @@ jobs:
           zig build plugins
           zig build lib -Doptimize=fast
           cd ztk && zig build -Doptimize=safe
+      # The charts of Maryland in charts/, for each scene but `bay`, and those of
+      # California in charts-california/, for `bay` (San Francisco). The new ones
+      # of NOAA replace those of one state in the list.
       - name: The charts
         env:
           CHARTS: ${{ inputs.charts || 'list' }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          if [ "$CHARTS" = noaa ]; then
-            sh docs/pictures.sh noaa "$RUNNER_TEMP/out" > "$RUNNER_TEMP/cells.line"
+          new() {
+            sh docs/pictures.sh noaa "$RUNNER_TEMP/out" "$1" > "$RUNNER_TEMP/cells.line"
             zip=$RUNNER_TEMP/out/$(cut -f2 "$RUNNER_TEMP/cells.line")
-            mkdir -p "$RUNNER_TEMP/charts" && (cd "$RUNNER_TEMP/charts" && unzip -q "$zip")
+            mkdir -p "$2" && (cd "$2" && unzip -q "$zip")
             echo "CELLS=$zip" >> "$GITHUB_ENV"
-          else
-            sh docs/pictures.sh cells "$RUNNER_TEMP/charts"
-          fi
+          }
+          if [ "$CHARTS" = noaa ]; then new maryland "$RUNNER_TEMP/charts"
+          else sh docs/pictures.sh cells "$RUNNER_TEMP/charts"; fi
+          if [ "$CHARTS" = noaa-california ]; then new california "$RUNNER_TEMP/charts-california"
+          elif grep -q '^cells-california	' docs/pictures.tsv; then sh docs/pictures.sh cells "$RUNNER_TEMP/charts-california" california; fi
       - name: Take the pictures
         working-directory: ztk
         env:
@@ -122,6 +127,13 @@ jobs:
           start=$(date +%s)
           CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png" prepare
           CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png"
+          # San Francisco, in a home of its own with the charts of California.
+          if [ -d "$RUNNER_TEMP/charts-california/ENC_ROOT" ]; then
+            CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png" prepare
+            CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png" bay
+          else
+            echo "The list names no charts of California, so the scene \`bay\` did not run." >> "$GITHUB_STEP_SUMMARY"
+          fi
           # The two drawings of the parts. A part that is gone, or a list in the guide
           # with other names, makes the run red.
           sh design/parts.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png"
