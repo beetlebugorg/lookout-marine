@@ -956,7 +956,7 @@ html:not([data-theme="light"])  {
 
 .lm-shot img {
   width: 100%;
-  aspect-ratio: 1600 / 1021;
+  aspect-ratio: 10 / 7;
   object-fit: cover;
   display: block;
   border: var(--hairline) solid var(--border-panel);
