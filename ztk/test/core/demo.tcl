@@ -27,7 +27,7 @@ proc good {line} {
 
 foreach {text says} {
     "fly 1 2" {*no step "fly"*} "move 1 2" {*wrong count*} "wait long" {*"long" is no number*} "tap \"x" {*quotes*}
-    "wait \[exit\]" {*no number*}
+    "wait \[exit\]" {*no number*} "depths 3 4" {*wrong count*}
 } {
     set f [file tempfile path]
     puts $f "# a demo\n$text"
@@ -39,6 +39,27 @@ foreach {text says} {
 foreach f [lsort [glob [file join $here ../../demo/*.demo]]] {
     check "each step of [file tail $f] is right" [expr {![catch { demo::Read $f } e]}]
 }
+
+# The depths of a file: at each point its own, and evenly between them. The boat goes north
+# for a mile, and then east.
+apply {{} {
+    set of [list $demo::points $demo::way $demo::depths]
+    demo::do-way 10 20  10.0166667 20  10.0166667 20.0169
+    demo::do-depths 10 40 20
+    lassign $demo::depths a - b - c
+    check "a depth of the file is there at its point" [expr {[lmap m [list $a $b $c] { format %.1f [demo::Deep $demo::depths $m] }] eq {10.0 40.0 20.0}}]
+    check "and between two points it changes evenly" [expr {[format %.1f [demo::Deep $demo::depths [expr {($a + $b) / 2}]]] eq "25.0" && $b > 1500 && $b < 1852}]
+    # The boat sails where its bow points.
+    set worst 0
+    for {set m 0} {$m < $c - 20} {incr m 20} {
+        lassign [demo::Along $demo::way $m] lat lon course
+        lassign [demo::Along $demo::way [expr {$m + 5}]] lat1 lon1
+        set to [lindex [demo::Between $lat $lon $lat1 $lon1] 0]
+        set worst [expr {max($worst, abs(fmod($to - $course + 540, 360) - 180))}]
+    }
+    check "the bow points where the boat sails, within [format %.1f $worst] degrees" [expr {$worst < 10}]
+    lassign $of demo::points demo::way demo::depths
+}}
 
 check "the demo begins" [until {[winfo exists .demomark]}]
 # What the sign lies on. It has a tenth of a second to go out of the way.

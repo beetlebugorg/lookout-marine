@@ -40,6 +40,10 @@ namespace eval demo {
     variable speed {0 0 0 1}
     variable since 0
     variable depth ""
+    # The points of the way as the file has them, and {METERS DEPTH ...} when the file says
+    # the depths
+    variable points {}
+    variable depths {}
     # The made-up ship: its number, name, start, course, and speed in m/s, and when it was
     # there. Then when it said its place and its name.
     variable ship {}
@@ -48,7 +52,7 @@ namespace eval demo {
     variable marked {}
     # 0 in the first round, and one more with each new one
     variable round 0
-    variable words {start 3 way {} boat 2 speed 2 ship {3 4} back 1 move 3 zoom 2 tap {1 2} try 1 swipe 2 wait 1}
+    variable words {start 3 way {} depths {} boat 2 speed 2 ship {3 4} back 1 move 3 zoom 2 tap {1 2} try 1 swipe 2 wait 1}
     # finger or mouse, or "" for the one that fits the window
     variable form ""
     variable pointer {}
@@ -71,6 +75,7 @@ proc demo::Read {file} {
     close $f
     set n 0
     set out {}
+    set points 0
     foreach line [split $text \n] {
         incr n
         set line [string trim $line]
@@ -81,7 +86,8 @@ proc demo::Read {file} {
         if {![dict exists $words $word]} { error "$file, line $n: no step \"$word\": must be [join [dict keys $words] {, }]" }
         set counts [dict get $words $word]
         set count [llength $args]
-        if {$counts ne "" ? $count ni $counts : $count < 4 || $count % 2} { error "$file, line $n: wrong count of words for \"$word\"" }
+        if {$word eq "way"} { set points [expr {$count / 2}] }
+        if {$word eq "depths" ? $count != $points : $counts ne "" ? $count ni $counts : $count < 4 || $count % 2} { error "$file, line $n: wrong count of words for \"$word\"" }
         if {$word eq "swipe" ? ![string is double -strict [lindex $args 1]] : 0} { error "$file, line $n: \"[lindex $args 1]\" is no number" }
         if {$word ni {tap try swipe} || ($word eq "tap" && $count == 2)} {
             # The last word of a ship is its name.
@@ -690,7 +696,39 @@ proc demo::Along {way meters} {
     list $lat1 $lon1 $course
 }
 
-proc demo::do-way {args} { variable way [Bend $args] }
+proc demo::do-way {args} {
+    variable points $args
+    variable way [Bend $args]
+    variable depths {}
+}
+
+# One depth for each point of the way, as the chart prints them. The boat turns inside a
+# corner, so a depth counts where the boat is nearest to its point, and changes evenly from
+# there to the next one.
+proc demo::do-depths {args} {
+    variable points
+    variable way
+    variable depths {}
+    set after 0
+    foreach {lat lon} $points depth $args {
+        set best ""
+        foreach {a b meters -} $way {
+            if {$meters < $after} continue
+            set far [expr {hypot($a - $lat, ($b - $lon) * cos($lat * acos(-1) / 180))}]
+            if {$best eq "" || $far < $best} { set best $far; set at $meters }
+        }
+        lappend depths $at $depth
+        set after $at
+    }
+}
+
+# The depth of the file after METERS of the way
+proc demo::Deep {depths meters} {
+    foreach {from low} [lrange $depths 0 end-2] {to high} [lrange $depths 2 end] {
+        if {$meters <= $to} { return [expr {$to > $from ? $low + ($high - $low) * max(0, $meters - $from) / double($to - $from) : $high}] }
+    }
+    return $high
+}
 
 proc demo::do-boat {meters knots} {
     variable server
@@ -837,6 +875,7 @@ proc demo::Sail {} {
     variable since
     variable way
     variable depth
+    variable depths
     set now [Now]
     set knots [Knots]
     set gone [expr {$gone + $knots * 1852 / 3600000 * ($now - $since)}]
@@ -844,7 +883,7 @@ proc demo::Sail {} {
     lassign [Along $way $gone] lat lon course
     # From far away the chart answers with a shoal beside the boat, so the depth of
     # before stays then.
-    if {[lindex [::lookout::chart view] 2] >= 14.4} { ::lookout::pick at $lon $lat -command demo::Water }
+    if {$depths ne ""} { set depth [Deep $depths $gone] } elseif {[lindex [::lookout::chart view] 2] >= 14.4} { ::lookout::pick at $lon $lat -command demo::Water }
     # The numbers of a real sensor are never quite still.
     set text [Sentences $lat $lon $course [expr {max(0, $knots + ($knots > .2 ? .1 * sin($now / 900.0) : 0))}] $depth][Ship]
     foreach c $clients { if {[catch { puts -nonewline $c $text }]} { Gone $c 1 } }

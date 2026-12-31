@@ -34,6 +34,7 @@ One step in each line, and `#` begins a comment. Places are degrees, latitude fi
 |---|---|
 | `start LAT LON ZOOM` | The first view. The demo shows it when its picture is whole. In a new round a hand goes back there |
 | `way LAT LON LAT LON ...` | The way of the boat. It turns in a bow at each corner, inside the line |
+| `depths DEPTH DEPTH ...` | The depth in meters at each point of the `way` before, as the chart prints it there. Between two points it changes evenly. With no such line, the depth comes from the depth area under the boat, and in deep water such an area is too wide to fit the soundings |
 | `boat METERS KNOTS` | The boat is on the way, this far from its start, and sails at its true speed. In a new round it sails on. Near the end of the way it begins anew at the next `boat` that finds it off the screen. It sends NMEA 0183 on port 10110 of this device, where the app looks by itself, with the depth of the chart |
 | `speed KNOTS SECONDS` | The boat goes to this speed in this time |
 | `ship METERS DEGREES SECONDS ?NAME?` | A made-up ship comes from this far away, so many degrees to the right of the bow, and crosses 100 meters behind the boat after this time. So the app warns of it, and `tap "OK, *"` answers. Its way is straight: look on the chart that it crosses no land |
