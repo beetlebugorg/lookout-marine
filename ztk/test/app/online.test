@@ -8,7 +8,10 @@ proc gallery {device args} {
     screen_on $device {*}$args
     foreach {name value} {wanted "" begun 0 link "" pictures {} place {}} { set ::online::$name $value }
     page::open Charts; drive::Settle
-    drive::click "Shown now: [expr {[dict exists $::core::online active] ? "Harbor map" : "Normal"}]" -role button
+    # The row stands at the end of the page.
+    flex scroll .page.view 0 2000
+    drive::Settle
+    drive::click Favorites -role button
 }
 # The core with one chart that a person added, and it shows
 set ::harbor {online {active https://maps.example.org/style.json credit "© The mappers" links {https://maps.example.org/style.json "Harbor map"}}}
@@ -22,7 +25,7 @@ proc asks {} { lsort -unique [lmap c [core::calls {online picture *}] { if {[lin
 
 test online.gallery-1 {each chart has a row and a picture, the one that shows has the mark, and no service is asked} -body {
     gallery phone pictures [list $::seamap [list ready "P6 2 1 255\nabcdef"]]
-    set out [lmap n {Normal Seamap Seascape} { chosen $n }]
+    set out [lmap n {"Your charts" Seamap Seascape} { chosen $n }]
     lappend out [asks]
     foreach name {Seamap Seascape} {
         set w [winfo parent [drive::find $name -role button]]
@@ -43,7 +46,7 @@ test online.gallery-2 {a picture that is not ready comes later, and the work end
     drive::click Close
     core::tell Online
     lappend out [llength [core::calls {online rest}]] [expr {[eval $asked] == $later}] $::online::pictures [asks]
-} -result {1 1 0 1 1 {} https://maps.example.org/style.json}
+} -result {2 1 0 1 1 {} https://maps.example.org/style.json}
 
 test online.example-1 {a chart of the app always has its drawn picture, and the page says so} -body {
     gallery computer
@@ -74,21 +77,20 @@ test online.example-2 {at night the drawn picture is dark, also when the night c
     set out
 } -result {bright 440 dark 440 dark 440 bright 440}
 
-test online.example-3 {a star on a chart that nobody chose asks no service either} -body {
+test online.example-3 {the row has the charts that nobody chose, and asks no service for them} -body {
     screen_on computer
-    foreach c [choose::all] { if {[dict get $c name] eq "Seamap"} { choose::star [dict get $c id] 1 } }
     choose::show
     drive::Settle
     set tiles [lsearch -all -inline [winfo children .goto.row] *.t*]
     list [lmap w $tiles { lindex [split [$w cget -text] \n] 0 }] [image width [[lindex $tiles end] cget -image]] [asks]
-} -result {{Normal Seamap} 96 {}}
+} -result {{{Your charts} Seamap Seascape} 96 {}}
 
 test online.select-1 {a press shows a chart, and the other press shows the one of Lookout} -body {
     gallery phone
     drive::click Seamap -role button
-    set out [list [chosen Seamap] [chosen Normal]]
-    drive::click Normal -role button
-    lappend out [chosen Normal]
+    set out [list [chosen Seamap] [chosen "Your charts"]]
+    drive::click "Your charts" -role button
+    lappend out [chosen "Your charts"]
     drive::click Seamap -role button
     # The core has it already, so it is not added again.
     lappend out {*}[lmap c [concat [core::calls {online add *}] [core::calls {online select*}]] { lrange $c 1 end }]
@@ -163,7 +165,7 @@ test online.manage-1 {read it again, and remove it} -body {
     drive::click "Reload"
     lappend out [core::calls {online refresh *}]
     drive::click Remove
-    lappend out [core::calls {online remove *}] [page::at] [chosen Normal] [drive::sees "Harbor map"]
+    lappend out [core::calls {online remove *}] [page::at] [chosen "Your charts"] [drive::sees "Harbor map"]
 } -result {1 {{online refresh https://maps.example.org/style.json}} {{online remove https://maps.example.org/style.json}} Shown Chosen 0}
 
 test online.manage-2 {a chart that everybody has cannot go, and a press shows it} -body {
@@ -258,7 +260,7 @@ test setup.online-1 {the first screen leads to the online charts} -body {
     start::show
     drive::Settle
     drive::click "Choose an online chart"
-    list [winfo exists .start] [page::at] [chosen Normal]
+    list [winfo exists .start] [page::at] [chosen "Your charts"]
 } -result {0 Shown Chosen}
 
 # The tests have no folder, so no thread counts the room.
@@ -269,6 +271,9 @@ test online.kept-1 {the page "Charts" shows the room of the online charts, and l
     drive::Settle
     set out [drive::sees "Online charts"]
     kept::Room 42000000
+    drive::Settle
+    # The row stands at the end of the page.
+    flex scroll .page.view 0 2000
     drive::Settle
     lappend out [drive::sees "42 MB kept on this device"]
     drive::click "Online charts" -role button

@@ -3312,7 +3312,7 @@ test library.list-1 {the page names each set, its size, and what is wrong with i
     screen_on computer sets $two
     page::open Charts; drive::Settle
     set out {}
-    foreach l {Annapolis "1 chart, 2 MB" "The Bay" "42 charts, 1 picture, 96 MB. 3 files not ready. 2 charts are damaged and were left out"} { lappend out [expr {$l in [text_of]}] }
+    foreach l {Annapolis "1 chart, 2 MB" "The Bay" "Off. 42 charts are on this device. 3 files not ready. 2 charts are damaged and were left out"} { lappend out [expr {$l in [text_of]}] }
     set out
 } -result {1 1 1 1}
 
@@ -3320,10 +3320,9 @@ test library.switch-1 {the switch of a set changes the chart, and the place stay
     set chart::loose {}
     screen_on phone sets $two charts /d/a.pmtiles
     page::open Charts; drive::Settle
-    drive::click "The Bay" -role "check box"
-    set ::core::sets [lreplace $::two 1 1 [dict replace [lindex $::two 1] on 1]]
     set ::core::charts {/d/a.pmtiles /d/b.pmtiles}
-    core::tell Library
+    drive::click "The Bay" -role "check box"
+    drive::Settle
     list [core::calls {library switch *}] [core::calls {chart open *}] $chart::fitting [core::calls {chart go *}]
 } -result {{{library switch {/d/The Bay.zip} 1}} {{chart open {/d/a.pmtiles /d/b.pmtiles}}} 0 {}}
 
