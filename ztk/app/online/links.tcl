@@ -184,8 +184,15 @@ proc online::Got {key ok answer} {
     dict set pictures $key [list $image $state]
     if {$state eq "none"} { after idle online::Pictured }
     # The core tells when a part of an online chart is there, but not for the own chart.
-    if {$state eq "pending" && $key eq [list "" [lindex $key 1]]} { after 300 [list online::Later $key] }
+    # Each wait is twice as long as the one before, up to five seconds.
+    variable waits
+    if {$state eq "pending" && $key eq [list "" [lindex $key 1]]} {
+        set ms [dict getdef $waits $key 300]
+        dict set waits $key [expr {min(5000, $ms * 2)}]
+        after $ms [list online::Later $key]
+    }
 }
+namespace eval online { variable waits {} }
 proc online::Later {key} {
     variable pictures
     if {[lindex [dict getdef $pictures $key ""] 1] eq "pending"} { Ask $key }
@@ -218,6 +225,7 @@ proc online::Rest {} {
     dict for {- p} $pictures { if {[lindex $p 0] ne ""} { image delete [lindex $p 0] } }
     set pictures {}
     variable kinds {}
+    variable waits {}
 }
 
 # ---- The page with the stars

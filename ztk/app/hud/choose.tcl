@@ -405,6 +405,8 @@ proc choose::Tiles {w on} {
         ztk::class $t [expr {[dict get $c on] ? "add" : "remove"}] chosen
         ztk::accessible $t -name [dict get $c name] -description [expr {[dict get $c on] ? "Chosen" : [dict get $c about]}]
     }
+    # A tile that is gone leaves no picture for a later one with its name.
+    foreach t [dict keys $::choose::low] { if {![winfo exists $t]} { dict unset ::choose::low $t } }
 }
 
 # The page has the same pictures as the card.
@@ -481,7 +483,8 @@ proc choose::Set {} {
         place $w.rule -relwidth 1 -height 1
         grid $w.name -row 0 -column 0 -sticky sw -padx {20 8}
         grid $w.sub -row 1 -column 0 -sticky nw -padx {20 8}
-        grid $w.c -row 0 -column 1 -rowspan 2 -sticky e -padx [list 0 [expr {$one eq "" ? 8 : 20}]]
+        # A large switch needs some room below the line above it.
+        grid $w.c -row 0 -column 1 -rowspan 2 -sticky e -padx [list 0 [expr {$one eq "" ? 8 : 20}]] -pady [list [expr {[letters::huge] ? 6 : 0}] 0]
         grid rowconfigure $w {0 1} -weight 1
         grid columnconfigure $w 0 -weight 1
         grid $w -row 4 -column 0 -columnspan 3 -sticky ew -pady {0 8}
