@@ -9,7 +9,7 @@
 //! display, and `LOOKOUT_COPY=1` copies each frame of the chart (`surface.zig`).
 //!
 //! An iPhone or iPad has no command line. The app opens `app/first.pmtiles` when
-//! it has that chart, and `ztk bundle` puts the plugins into `app/plugins`.
+//! it has that chart.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -139,7 +139,6 @@ fn start(init: std.process.Init) !void {
         .settings = dir,
         .charts = try charts(init.environ_map, a),
         .downloads = try downloads(init.environ_map, a),
-        .plugins = try beside(init.io, a, if (ios) "app/plugins" else "plugins"),
     });
     defer end();
 
@@ -183,7 +182,6 @@ const Folders = struct {
     settings: ?[:0]const u8,
     charts: ?[:0]const u8,
     downloads: ?[:0]const u8,
-    plugins: ?[:0]const u8,
 };
 
 /// Opens the chart with its store and starts its thread, and gives the scripts
@@ -200,7 +198,6 @@ fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
         .shared = .{ .io = io },
         .alerts = .{ .gpa = gpa, .io = io },
         .guests = .{ .gpa = gpa, .io = io },
-        .plugins = f.plugins,
         .store = store,
         .library = .{
             .gpa = gpa,
@@ -234,7 +231,6 @@ fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
     try the.it.register("lookout::noaa", @import("areas/noaa.zig").run);
     try the.it.register("lookout::online", @import("areas/online.zig").run);
     try the.it.register("lookout::raster", @import("areas/raster.zig").run);
-    try the.it.register("lookout::plugin", @import("areas/plugin.zig").run);
     try the.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try the.it.register("lookout::setup", @import("areas/setup.zig").run);
     try the.it.register("lookout::build", build);
@@ -279,7 +275,6 @@ pub fn startAndroid(it: *ztcl.Interp) !void {
         .settings = try std.fs.path.joinZ(gpa, &.{ base, "settings" }),
         .charts = try std.fs.path.joinZ(gpa, &.{ base, "charts" }),
         .downloads = try std.fs.path.joinZ(gpa, &.{ base, "downloads" }),
-        .plugins = try std.fs.path.joinZ(gpa, &.{ root, "plugins" }),
     });
 }
 

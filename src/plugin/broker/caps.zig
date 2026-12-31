@@ -10,25 +10,14 @@ const std = @import("std");
 // ---- event kinds (PROTOTYPE.md) --------------------------------------------
 
 pub const Kind = struct {
-    pub const config_changed: u32 = 1;
-    pub const view_changed: u32 = 2;
-    pub const timer: u32 = 3;
     pub const tcp_connected: u32 = 4;
     pub const tcp_data: u32 = 5;
     pub const tcp_closed: u32 = 6;
     pub const udp_data: u32 = 7;
     pub const http_response: u32 = 8;
-    pub const file_opened: u32 = 9;
-    pub const store_changed: u32 = 10;
-    pub const ais_changed: u32 = 11;
     pub const ws_open: u32 = 12;
     pub const ws_data: u32 = 13;
     pub const ws_closed: u32 = 14;
-    pub const table_open: u32 = 15;
-    pub const table_closed: u32 = 16;
-    pub const grants_changed: u32 = 17;
-    pub const bus_data: u32 = 18;
-    pub const shutdown: u32 = 99;
 };
 
 // ---- log levels ------------------------------------------------------------

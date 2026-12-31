@@ -22,7 +22,6 @@
       "copyright": "© 2026 Jeremy Collins",
       "url": "https://github.com/beetlebugorg/tile57",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",
@@ -46,7 +45,6 @@
       "copyright": "© 2026 Jeremy Collins",
       "url": "https://github.com/beetlebugorg/charttable",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",
@@ -70,7 +68,6 @@
       "copyright": "International Hydrographic Organization",
       "url": "https://github.com/iho-ohi/S-101_Portrayal-Catalogue",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",
@@ -94,7 +91,6 @@
       "copyright": "© 2017 Sean Barrett",
       "url": "https://github.com/nothings/stb",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",
@@ -118,7 +114,6 @@
       "copyright": "© Paul Wessel (SOEST, University of Hawaii) and Walter H. F. Smith (NOAA Laboratory for Satellite Altimetry)",
       "url": "https://www.soest.hawaii.edu/pwessel/gshhg/",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",
@@ -142,7 +137,6 @@
       "copyright": "© 2015-2026 The Khronos Group Inc.",
       "url": "https://github.com/KhronosGroup/Vulkan-Headers",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-android"
       ],
@@ -182,7 +176,6 @@
       "copyright": "© 2010 Google Inc.",
       "url": "https://github.com/webmproject/libwebp",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",
@@ -206,7 +199,6 @@
       "copyright": "© 1995-2026 The PNG Reference Library Authors",
       "url": "https://github.com/pnggroup/libpng",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",
@@ -230,7 +222,6 @@
       "copyright": "© 1995-2024 Jean-loup Gailly and Mark Adler",
       "url": "https://github.com/madler/zlib",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",
@@ -323,7 +314,6 @@
       "copyright": "© 2026 Jeremy Collins",
       "url": "https://github.com/beetlebugorg/ztcl",
       "shells": [
-        "android",
         "ztk-linux",
         "ztk-macos",
         "ztk-windows",

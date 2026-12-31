@@ -2574,51 +2574,65 @@ test boat.connections-1 {one press connects Signal K on this computer} -body {
     screen_on phone
     page::open "Boat data"; drive::Settle
     drive::click "Signal K on this device"
-    set out [list [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]]
+    set out [list [dict remove [lindex [dict get $::guest::chosen org.beetlebug.signalk servers] 0] id mmsi]]
+    linked waiting
+    plugin::Ask
     lappend out [drive::sees "Not connected. Trying again…"]
-    set ::core::answer connected
+    linked running
     plugin::Ask
     update
     lappend out [drive::sees Connected] [drive::sees "Signal K on this device"]
     drive::click "This device" -role "check box"
-    lappend out [drive::sees Off] [dict get [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] enabled]
+    lappend out [drive::sees Off] [dict get [lindex [dict get $::guest::chosen org.beetlebug.signalk servers] 0] enabled]
 } -result {{name {} host localhost port 3000 websocket 1 enabled 1} 1 1 0 1 0}
 
+# The buttons of the form are below its fields. BY is negative on the way down.
+proc roll {by} {
+    ztk::inject . wheel [expr {[winfo rootx .page.view] - [winfo rootx .] + [winfo width .page.view] / 2}] [expr {[winfo rooty .page.view] - [winfo rooty .] + [winfo height .page.view] / 2}] $by
+    drive::Settle
+}
+
 test boat.connections-2 {a second connection, and the first one stays} -body {
-    screen_on computer config {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 1}}}}
+    screen_on computer chosen {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 1}}}}
     page::open "Boat data"; drive::Settle
     drive::click "Add connection"
     set out [list [drive::sees "New connection"]]
     drive::fill Address 192.168.4.1
     drive::fill Port 2000
+    roll -1200
     drive::click Connect
     lappend out [drive::sees Mast] [drive::sees 192.168.4.1]
-    lappend out [lmap c [dict get $::core::config org.beetlebug.nmea0183 connections] { list [dict get $c host] [dict get $c port] [dict get $c enabled] }]
+    lappend out [lmap c [dict get $::guest::chosen org.beetlebug.nmea0183 connections] { list [dict get $c host] [dict get $c port] [dict get $c enabled] }]
 } -result {1 1 1 {{10.0.0.2 10110 1} {192.168.4.1 2000 1}}}
 
 test boat.connections-3 {a wrong address or port says so, and changes nothing} -body {
     screen_on phone
     page::open "Boat data"; drive::Settle
     drive::click "Add connection"
+    roll -1200
     drive::click Connect
     set out [list [drive::sees "Write the address first."]]
     drive::fill Address gps
     drive::fill Port 99999
+    roll -1200
     drive::click Connect
-    lappend out [drive::sees "This is a number from 1 to 65535."] [drive::sees "Write the address first."] [core::calls {plugin config *}]
+    lappend out [drive::sees "This is a number from 1 to 65535."] [drive::sees "Write the address first."] [dict get $::guest::chosen]
 } -result {1 1 0 {}}
 
 test boat.connections-4 {change a connection, and remove it with a second press} -body {
-    screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 0} {id b name "" host gps port 1 enabled 1}}}}
+    screen_on phone chosen {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 0} {id b name "" host gps port 1 enabled 1}}}}
     page::open "Boat data"; drive::Settle
     drive::click "Mast: more"
     drive::fill Name Masthead
+    roll -1200
     drive::click Save
-    set rows {lmap c [dict get $::core::config org.beetlebug.nmea0183 connections] { lmap k {id name host port enabled} { dict get $c $k } }}
+    set rows {lmap c [dict get $::guest::chosen org.beetlebug.nmea0183 connections] { lmap k {id name host port enabled} { dict get $c $k } }}
     set out [list [eval $rows]]
+    roll 1200
     drive::click "Masthead: more"
+    roll -1200
     drive::click Remove
-    lappend out [llength [dict get $::core::config org.beetlebug.nmea0183 connections]]
+    lappend out [llength [dict get $::guest::chosen org.beetlebug.nmea0183 connections]]
     drive::click "Yes, remove it"
     lappend out [eval $rows] [page::at]
 } -result {{{a Masthead 10.0.0.2 10110 0} {b {} gps 1 1}} 2 {{b {} gps 1 1}} {Boat data}}
@@ -2628,7 +2642,7 @@ test boat.connections-5 {an answer that comes while a person writes changes no f
     page::open "Boat data"; drive::Settle
     drive::click "Add connection"
     drive::fill Address 192.168
-    set ::core::answer connected
+    dict set ::guest::statuses org.beetlebug.nmea0183 main {running {}}
     plugin::Ask
     page::refresh
     update
@@ -2679,9 +2693,9 @@ test boat.discovery-1 {a server on the network is one press away, and then it is
     lan::server _signalk-ws._tcp "Signal K of Aurora" aurora.local. 3000
     lappend out [drive::sees "On the network of the boat"] [drive::sees "aurora.local, port 3000"]
     drive::click "Signal K of Aurora: add"
-    lappend out [dict remove [lindex [dict get $::core::config org.beetlebug.signalk servers] 0] id]
+    lappend out [dict remove [lindex [dict get $::guest::chosen org.beetlebug.signalk servers] 0] id]
     lappend out [drive::sees "On the network of the boat"] [drive::sees "Signal K of Aurora"]
-} -result {0 1 1 {name {Signal K of Aurora} host aurora.local port 3000 websocket 1 enabled 1} 0 1}
+} -result {0 1 1 {name {Signal K of Aurora} host aurora.local port 3000 websocket 1 mmsi {} enabled 1} 0 1}
 
 test boat.discovery-2 {one server on two networks is one row, and it goes when both are gone} -body {
     screen_on phone
@@ -2697,7 +2711,7 @@ test boat.discovery-2 {one server on two networks is one row, and it goes when b
 } -result {1 1 0}
 
 test boat.discovery-3 {a server that is in the list already is not offered} -body {
-    screen_on phone config {org.beetlebug.nmea0183 {connections {{id a name Mast host GW.local port 10110 enabled 1}}}}
+    screen_on phone chosen {org.beetlebug.nmea0183 {connections {{id a name Mast host GW.local port 10110 enabled 1}}}}
     page::open "Boat data"; drive::Settle
     lan::server _nmea-0183._tcp Gateway gw.local. 10110
     set out [list [drive::sees Gateway]]
@@ -2773,19 +2787,32 @@ test settings.plugin-reset-1 {a step, its limits, and back to the default} -body
     page::open Alarms
     set out [list [drive::sees "0.5 nm"]]
     drive::click "Closer than: more"
-    lappend out [drive::sees "0.6 nm"] [dict get $::core::config org.beetlebug.ais cpa_limit]
+    lappend out [drive::sees "0.6 nm"] [dict get $::guest::chosen org.beetlebug.ais cpa_limit]
     for {set i 0} {$i < 9} {incr i} { drive::click "Closer than: less" }
-    lappend out [dict get $::core::config org.beetlebug.ais cpa_limit]
+    lappend out [dict get $::guest::chosen org.beetlebug.ais cpa_limit]
     drive::click "Reset to defaults"
-    lappend out [dict get $::core::config org.beetlebug.ais cpa_limit] [drive::sees "Reset to defaults"]
+    lappend out [dict get $::guest::chosen org.beetlebug.ais cpa_limit] [drive::sees "Reset to defaults"]
 } -result {1 1 1111.2 93 926 0}
 
+test boat.connections-7 {the core hears of a connection that goes off, so its position ends with no alarm} -body {
+    screen_on phone chosen {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 1}}}}
+    page::open "Boat data"
+    dict set ::guest::places org.beetlebug.nmea0183 ready
+    drive::click Mast -role "check box"
+    set out [core::calls {guest call * changed *}]
+    # With no place in the core there is nobody to call.
+    dict unset ::guest::places org.beetlebug.nmea0183
+    drive::click Mast -role "check box"
+    lappend out [llength [core::calls {guest call * changed *}]]
+} -result {{guest call org.beetlebug.nmea0183 changed 0 {} {}} 1}
+
 test plugin.list-1 {a plugin that stopped says why} -body {
-    set stopped [lmap p $::plugins { if {[dict get $p name] eq "Laylines"} { dict set p live 0; dict set p state disabled; dict set p detail "It used too much time." }; set p }]
-    screen_on computer plugins [list {*}$stopped {id org.example.tides name Tides version 2.1 origin installed live 1 state running detail {} items {} rights {} settings {}}]
+    screen_on computer
+    dict set ::guest::stopped org.beetlebug.laylines 1
+    guest::offer {id org.example.tides name Tides version 2.1 origin installed} ""
     page::open Plugins
     set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
-    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of Lookout. It used too much time."] [drive::sees "Version 2.1. You installed it."]
+    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of Lookout. It had a fault."] [drive::sees "Version 2.1. You installed it."]
 } -result {On Stopped 1 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
@@ -2794,7 +2821,8 @@ test boat.connections-6 {the state of a connection is in the words of a sailor} 
     }
 } -result {Connected {Connected. No data yet.} {Connected. Own ship not named.} {Not connected. Trying again…} {No answer. Check the address, and that it is turned on.} {Enter an address to connect.}}
 
-set ::tides {id org.example.tides name "Tides" version 1.0 rights {"Draw on the chart." "Fetch data from: tides.example.org."}}
+set ::tides {id org.example.tides name "Tides" version 1.0 rights {"Draw on the chart" "Get data from tides.example.org"}}
+unpacked
 
 test plugin.grants-1 {a right goes off, and the page says so} -body {
     screen_on phone
@@ -2802,53 +2830,45 @@ test plugin.grants-1 {a right goes off, and the page says so} -body {
     drive::click "Ships (AIS)" -role button
     # Its settings come first.
     flex scroll .page.view 0 2000
-    drive::click "Read AIS traffic." -role "check box"
-    set out [list [core::calls {plugin grant *}]]
+    drive::click "Read the ships around you." -role "check box"
     update
-    lappend out [dict get [lindex [dict get [plugin::Find org.beetlebug.ais] rights] 1] on] [drive::sees Uninstall]
-} -result {{{plugin grant org.beetlebug.ais ais.read 0 -command plugin::Did}} 0 0}
+    list $::guest::allowed [drive::sees Uninstall]
+} -result {{org.beetlebug.ais {read-ships 0}} 0}
 
 test plugin.install-1 {a file shows what it may do, and only the button installs it} -body {
     screen_on phone file $::tides
     chart::Dropped {/d/Tides.lkplug}
     update
-    set out [list [page::at] [drive::sees "Fetch data from: tides.example.org."] [llength [core::calls {plugin install *}]]]
+    set out [list [page::at] [drive::sees "Get data from tides.example.org."] [llength [core::calls {package install *}]]]
     drive::click Cancel
-    lappend out [page::at] [llength [core::calls {plugin install *}]]
+    lappend out [page::at] [llength [core::calls {package install *}]]
     chart::Dropped {/d/Tides.lkplug}
     update
     drive::click Install -role button
-    lappend out [core::calls {plugin install *}] [page::at] [drive::sees Tides]
-} -result {Install 1 0 Plugins 0 {{plugin install /d/Tides.lkplug -command {plugin::Installed Tides}}} Plugins 1}
+    lappend out [core::calls {package install *}] [page::at] [drive::sees Tides]
+} -result {Install 1 0 Plugins 0 {{package install /d/Tides.lkplug}} Plugins 1}
 
 test library.opened-file-1 {a plugin that another app opens asks, and a chart goes on the list} -body {
     screen_on phone file $::tides
     start::show
     event generate . <<OpenFile>> -data "/d/My Tides.lkplug"
     update
-    set out [list [page::at] [core::calls {plugin inspect *}] [winfo exists .start] [llength [core::calls {plugin install *}]] [core::calls {library prepare *}]]
+    set out [list [page::at] [core::calls {package offer *}] [winfo exists .start] [llength [core::calls {package install *}]] [core::calls {library prepare *}]]
     page::close
     event generate . <<OpenFile>> -data "/d/My Bay.zip"
     update
     lappend out [core::calls {library prepare *}] [page::at]
-} -result {Install {{plugin inspect {/d/My Tides.lkplug} -command {plugin::Offered {/d/My Tides.lkplug}}}} 0 0 {} {{library prepare {/d/My Bay.zip}}} Charts}
+} -result {Install {{package offer {/d/My Tides.lkplug}}} 0 0 {} {{library prepare {/d/My Bay.zip}}} Charts}
 
-test library.opened-file-2 {a file that a plugin reads goes to it, and another one is a chart} -body {
+test library.opened-file-2 {a file of another kind goes to the page Charts, which says what is wrong with it} -body {
     screen_on phone
     chart::Dropped {/d/GFS.grib2 /d/a.031}
     update
-    set out [list [core::calls {plugin open *}] [core::calls {library prepare *}] [page::at]]
-    page::close
-    chart::Dropped {/d/GFS.grib2}
-    update
-    lappend out [drive::sees "GFS.grib2 is open."] [page::at]
-    chart::Dropped {/d/a.two}
-    update
-    lappend out [drive::sees "a.two did not open: two plugins read it."]
-} -result {{{plugin open /d/GFS.grib2 -command {chart::Offered /d/GFS.grib2}} {plugin open /d/a.031 -command {chart::Offered /d/a.031}}} {{library prepare /d/a.031}} Charts 1 {} 1}
+    list [core::calls {library prepare *}] [page::at]
+} -result {{{library prepare /d/GFS.grib2} {library prepare /d/a.031}} Charts}
 
 test plugin.install-2 {an update says what is new, and an older version says so} -body {
-    screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms."} off {"Draw on the chart."} drops {} older 1}}]
+    screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms"} off {"Draw on the chart"} drops {} older 1}}]
     plugin::Offer /d/Tides.lkplug
     update
     list [drive::sees "Plugin org.example.tides. Version 1.0, in place of version 2.0."] [drive::sees "You have a newer version."] [drive::sees "Raise alarms."] [drive::sees "Stays off"] [drive::sees "It has already"] [llength [drive::Name [drive::find Update -role button]]]
@@ -2858,7 +2878,7 @@ test plugin.install-3 {a damaged file says why, and opens nothing} -body {
     screen_on phone
     chart::Dropped {/d/a.lkplug}
     update
-    list [drive::sees "a.lkplug is not a plugin package this host can read."] [page::at]
+    list [drive::sees "The file is damaged, or it is no plugin."] [page::at]
 } -result {1 {}}
 
 test plugin.uninstall-1 {the second press uninstalls} -body {
@@ -2868,15 +2888,15 @@ test plugin.uninstall-1 {the second press uninstalls} -body {
     update
     drive::click Tides -role button
     drive::click Uninstall
-    set out [llength [core::calls {plugin uninstall *}]]
+    set out [dict exists $::guest::all org.example.tides]
     drive::click "Yes, uninstall it"
-    lappend out [core::calls {plugin uninstall *}] [page::at] [drive::sees Tides]
-} -result {0 {{plugin uninstall org.example.tides -command {plugin::Gone Tides}}} Plugins 0}
+    lappend out [dict exists $::guest::all org.example.tides] [page::at] [drive::sees Tides]
+} -result {1 0 Plugins 0}
 
 # The AIS plugin says "No ships heard for 3 min" in the state `notice`. The app
 # knows no plugin by name: it shows what each one says in that state.
 proc says {id state detail} {
-    set ::core::plugins [lmap p $::plugins { if {[dict get $p id] eq $id} { dict set p state $state; dict set p detail $detail }; set p }]
+    set ::guest::statuses [dict create $id [dict create main [list $state $detail]]]
     plugin::Hear
     after cancel plugin::Hear
     update
@@ -2887,7 +2907,7 @@ test plugin.notice-1 {what a plugin has for the mariner stands in the line of th
     screen_on phone
     set out [list [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]]
     lappend out [says org.beetlebug.ais notice "No ships heard for 3 min"] [strip]
-    lappend out [says org.beetlebug.ais degraded "3 targets, no own position: no CPA"]
+    lappend out [says org.beetlebug.ais waiting "3 targets, no own position: no CPA"]
     lappend out [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]
 } -result {{} {No ships heard for 3 min} {No ships heard for 3 min} {} {}}
 
@@ -2903,7 +2923,7 @@ test plugin.known-1 {a page has the settings of the plugins from its first momen
 test plugin.known-2 {a page opens with the plugins of now, also when they went since the last page} -body {
     screen_on phone
     page::open Plugins; update; page::close; update
-    set ::core::plugins {}
+    set ::guest::all {}
     plugin::Hear; after cancel plugin::Hear; update
     page::open Display
     set first [llength [winfo children .page.view.rows]]
@@ -2930,7 +2950,7 @@ test plugin.gone-1 {Save, Remove, and a switch do no harm when the plugin went w
         plugin::Edit org.beetlebug.nmea0183 connections ""
         update
         plugin::Draft name Mast
-        set ::core::plugins {}
+        set ::guest::all {}
         plugin::Hear; after cancel plugin::Hear; update
         set plugin::sure 1
         lappend out [catch $press] [drive::sees "The plugin of this connection is not on any more."]
@@ -2946,7 +2966,7 @@ test plugin.notice-2 {a plugin of the app that warns comes before what always st
     update
     lappend out [page::at]
     page::close
-    set ::core::plugins [lmap p $::core::plugins { dict set p origin installed; set p }]
+    dict set ::guest::all org.beetlebug.ais origin installed
     plugin::Hear
     after cancel plugin::Hear
     update
@@ -2957,10 +2977,9 @@ test plugin.notice-2 {a plugin of the app that warns comes before what always st
 
 test plugin.notice-3 {a plugin that is off says nothing, long words end, and the page of the plugin has them} -body {
     screen_on phone
-    set ::plugins0 $::plugins
     set out [list [says org.example.none notice "x"]]
     lappend out [string length [says org.beetlebug.laylines notice "[string repeat "word " 30]"]]
-    set ::core::plugins [lmap p $::core::plugins { dict set p live 0; set p }]
+    dict set ::guest::stopped org.beetlebug.laylines 1
     plugin::Hear; after cancel plugin::Hear; update
     lappend out [lindex [hud::Status] 0]
     says org.beetlebug.ais notice "No ships heard for 3 min"
@@ -2971,7 +2990,8 @@ test plugin.notice-3 {a plugin that is off says nothing, long words end, and the
 } -result {{} 60 {} 1 1}
 
 test plugin.list-3 {a plugin that waits has a page, and says what for} -body {
-    screen_on phone plugins [lmap p $::plugins { dict set p state starting; dict set p detail "waiting for position"; set p }]
+    screen_on phone
+    dict set ::guest::statuses org.beetlebug.ownship main {waiting "waiting for position"}
     page::open Plugins
     update
     drive::click "Own ship" -role button
@@ -3191,7 +3211,8 @@ test ais.target-list-7 {what the plugin leaves out is not in the list, and a per
 } -result {{ANNE 92.6 Alarm} {{Person in the water} {} Alarm} {{BAY PILOT} {} Warning}}
 
 test plugin.list-2 {an app with no plugins says so} -body {
-    screen_on phone plugins {}
+    screen_on phone
+    set ::guest::all {}
     page::open Plugins
     drive::sees "This app has no plugins."
 } -result 1

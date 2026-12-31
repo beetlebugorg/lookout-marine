@@ -23,7 +23,6 @@ out=$top/zig-out/iphone
 sysroot=$(xcrun --sdk $sdk --show-sdk-path)
 . scripts/chart-store.sh
 "$zig" build -Doptimize=fast $store -Dtarget=$target --sysroot "$sysroot" "-Dsysroot=$sysroot" --prefix "$out/core"
-"$zig" build plugins
 
 set -- package -Dtarget=$small -Doptimize=fast "-Dcore=$out/core/lib" --prefix "$out"
 [ -z "$chart" ] || set -- "$@" "-Dfirst=$chart"

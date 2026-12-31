@@ -157,8 +157,6 @@ pub const Chart = struct {
     library: Library,
     noaa: Noaa,
     online: Online,
-    /// The folder of the plugins that come with the app, or null.
-    plugins: ?[:0]const u8 = null,
     /// The settings file, or null. It ends after `stop`.
     store: ?*c.Store = null,
     /// The settings had a place of the chart when the app started.
@@ -317,11 +315,6 @@ pub const Chart = struct {
         try ch.question(command, f, args, false);
     }
 
-    /// As `ask`, for a choice as in `keep`.
-    pub fn askAndKeep(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype) Allocator.Error!void {
-        try ch.question(command, f, args, true);
-    }
-
     fn question(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype, kept: bool) Allocator.Error!void {
         const Args = @TypeOf(args);
         const S = struct {
@@ -473,14 +466,6 @@ pub const Chart = struct {
         ch.alerts_seq = null;
         ch.guests.forget();
         ch.api.set_wake(new, wake, ch);
-        // Before the plugins load, so each starts with the settings of the person
-        // and not with its defaults.
-        ch.restorePlugins(new);
-        // With none the chart still works, so this is no reason to fail.
-        // The ones of the app come first, so an installed one never takes the
-        // place of one of them.
-        if (ch.plugins) |dir| _ = ch.api.plugins_load(new, dir.ptr);
-        _ = ch.api.plugins_load_installed(new);
         ch.resize(ch.size);
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
@@ -575,21 +560,6 @@ pub const Chart = struct {
         var it = ch.files.keyIterator();
         while (it.next()) |name| ch.gpa.free(name.*);
         ch.files.clearRetainingCapacity();
-    }
-
-    /// Gives each plugin the settings that the person chose before. A plugin
-    /// that is not there keeps its settings in the file.
-    fn restorePlugins(ch: *Chart, h: *c.Handle) void {
-        const store = ch.store orelse return;
-        var n: usize = 0;
-        const ids = ch.api.store_keys(store, c.store_plugins, &n) orelse return;
-        for (ids[0..n]) |id| ch.restorePlugin(h, id orelse continue);
-    }
-
-    /// Gives one plugin its settings of before, also when it loads only later.
-    pub fn restorePlugin(ch: *Chart, h: *c.Handle, id: [*:0]const u8) void {
-        const json = ch.api.store_text(ch.store orelse return, c.store_plugins, id) orelse return;
-        _ = ch.api.config_saved(h, id, json);
     }
 
     /// Gives the settings to the chart that is open.

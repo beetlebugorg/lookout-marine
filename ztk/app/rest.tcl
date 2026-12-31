@@ -114,7 +114,7 @@ proc rest::Step {} {
     if {![winfo exists .chart]} return
     if {![Full] || [Asks]} { variable last [Now]; wake; return }
     if {$on} {
-        ::lookout::plugin list -command rest::Sources
+        Sources
         incr steps
         Pin
         Place
@@ -184,7 +184,7 @@ proc rest::Rest {} {
     ztk::class .rest add clear
     if {[Demo] ne ""} { ::lookout::chart follow 1 }
     ztk::accessible .rest -name "Show the buttons" -role button
-    ::lookout::plugin list -command rest::Sources
+    Sources
     screen::layout
 }
 
@@ -199,12 +199,10 @@ proc rest::Boat {} {
 
 # With no source, a chart with no ships looks like water with no ships. A source
 # that is connected and sends nothing says "no data".
-proc rest::Sources {status plugins} {
-    variable on
+proc rest::Sources {} {
     variable sources
-    if {!$on || $status ne "ok"} return
     set now {}
-    foreach p [concat $plugins [guest::Listed]] { foreach i [dict get $p items] { if {[dict get $i state] eq "connected" && [dict get $i detail] ne "no data"} { lappend now [dict get $i id] } } }
+    foreach p [guest::Listed] { foreach i [dict get $p items] { if {[dict get $i state] eq "connected" && [dict get $i detail] ne "no data"} { lappend now [dict get $i id] } } }
     foreach id $sources {
         if {$id in $now} continue
         Call

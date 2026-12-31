@@ -14,7 +14,7 @@
 //! there is no line to draw.
 
 const std = @import("std");
-const lk = @import("lk2");
+const lk = @import("nav");
 
 /// How far ahead a speed vector reaches, in seconds. The settings default, and
 /// what own ship uses.

@@ -1,7 +1,7 @@
 # The settings of a plugin of the app, and its place on the pages "Boat data", "Ships",
 # "Alarms", "Display", and "Plugins" (`app/plugins.tcl`).
 #
-#   guest::Listed          each plugin as `lookout::plugin list` gives one, for these pages
+#   guest::Listed          each plugin with its state, its rights, and its settings, for these pages
 #   guest::Choose ID KEY VALUE    the person changed one
 #   guest::do::setting     gives one to the plugin, as `guests/lookout.wit` says it
 #
@@ -34,6 +34,9 @@ proc guest::Choose {id key value} {
     # An item that went away has nothing to say any more.
     foreach source $before { if {![Entry $id $source]} { dict unset statuses $id $source } }
     Keep
+    # A connection that the person switched off takes its position along. Without this the
+    # core takes the silence for a lost GPS, and raises an alarm.
+    if {[dict getdef $::guest::places $id ""] eq "ready"} { ::lookout::guest call $id changed 0 "" "" }
     Tell settings
 }
 
@@ -83,7 +86,7 @@ proc guest::Listed {} {
         }
         if {[dict exists $stopped $id]} { set state stopped; set detail "It had a fault" }
         dict create id $id name [dict get $p name] version [dict get $p version] origin [dict get $p origin] \
-            live [expr {![dict exists $stopped $id]}] state $state detail $detail items $items guest 1 \
+            live [expr {![dict exists $stopped $id]}] state $state detail $detail items $items \
             rights [lmap r [dict get $p rights] { dict create id $r about [Words $r $id] on [Allowed $id $r] only {} }] \
             settings [lmap s [dict get $p settings] { Shaped $id $s }]
     }]

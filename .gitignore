@@ -14,13 +14,9 @@ zig-pkg/
 !assets/brand/*.png
 !assets/icons/**/*.png
 !ztk/app/online/*.png
-!android/app/src/main/res/mipmap-*/*.png
 # And the first-run pictures: the chart the welcome step shows, and one render
 # of each online chart the app offers. Sources for the build, not build
-# output. A clone without them cannot show a mariner what it draws. Android
-# reaches the hero as R.drawable.welcome_chart, so a clone without it does not
-# compile at all.
-!android/app/src/main/res/drawable-nodpi/*.png
+# output. A clone without them cannot show a mariner what it draws.
 .DS_Store
 # One developer's window positions, breakpoints and last-run scheme. Opening
 # the project writes these, so they appear whoever builds.
@@ -39,9 +35,6 @@ NOTES*
 
 # Claude Code agent worktrees / session data
 .claude/
-
-# Kotlin build session state, written by any gradle run.
-android/.kotlin/
 
 # Vendored upstream checkouts. They are build inputs for the codec options in
 # build.zig and are not this repository's source, so they stay out of it.

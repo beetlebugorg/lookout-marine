@@ -2,7 +2,7 @@
 
 **To write a plugin, read [the guide](../../docs/docs/developer-guide/plugins/index.md).** This page is for who works on the interface itself.
 
-[`lookout.wit`](../app/guests/lookout.wit) is the interface, and all plugins of the app use it. The core also has version 1 of each plugin, for the apps from before ([`plugins/WIRE.md`](../../plugins/WIRE.md)). Nobody writes a new one for it.
+[`lookout.wit`](../app/guests/lookout.wit) is the interface, and all plugins of the app use it.
 
 ## The files
 
@@ -14,11 +14,11 @@
 | `ring/` | The first plugin of the guide. It is no part of the app |
 | `kit.tcl`, `kit/` | Writes the Zig kit from the two WIT files, with their comments |
 | `wind/` | The wind panel, 110 lines. `../app/guests` has its module and its manifest |
-| `laylines/` | The laylines, 98 lines. Version 1 needs 281 |
-| `../../plugins/nmea0183/work.zig` | NMEA 0183 in 180 lines. It shares its parser with version 1 until that one goes |
+| `laylines/` | The laylines, 98 lines |
+| `../../plugins/nmea0183/work.zig` | NMEA 0183 in 180 lines. |
 | `../../plugins/signalk/work.zig` | Signal K over TCP and WebSocket, 220 lines, with the same `kit.Links` for its connections |
 | `../../plugins/ownship/work.zig` | The boat, its two lines, and its track, 150 lines. `kit.Line` and `kit.Sign` show, move, and hide a drawing |
-| `../../plugins/ais/work.zig` | The ships on the chart and the collision alarm. The ruling is `../../plugins/ais/judge.zig`, the same file for version 1 |
+| `../../plugins/ais/work.zig` | The ships on the chart and the collision alarm. The ruling is `../../plugins/ais/judge.zig` |
 | `../app/guest.tcl` | The host: the frame, the rights, and each function |
 | `../app/guest/package.tcl` | A plugin from a file: the checks, the question, and its place on the disk |
 | `../app/guest/record.tcl` | The record of what each plugin did |

@@ -19,7 +19,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const nav = @import("lk2");
+const nav = @import("nav");
 const Bow = @import("bow.zig").Bow;
 const trk = @import("track.zig");
 const boat = kit.boat;

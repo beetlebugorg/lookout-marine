@@ -101,7 +101,6 @@ Each page has the commands of one task:
 | [Settings of the chart](settings.md) | `mariner`, `setup` |
 | [Chart files](library.md) | `library`, `online`, `noaa` |
 | [The boat and the ships](boat.md) | `boat`, `alert`, `guest` |
-| [Plugins](plugins.md) | `plugin` |
 | [Marine text formatters](formats.md) | `format`, `parse`, `build` |
 
 ## Reading the units of a value
@@ -129,7 +128,6 @@ An event means that something changed. It has no data: read the state again. Sev
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online state`, and a picture that was `pending` |
 | `<<LookoutNoaa>>` | `noaa state` |
-| `<<LookoutPlugins>>` | `plugin list` |
 | `<<LookoutShips>>` | `guest ships` |
 
 ## Handling an error

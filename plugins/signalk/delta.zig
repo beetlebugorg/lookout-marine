@@ -22,7 +22,7 @@
 //! Nothing here talks to the host, so the tests run natively.
 
 const std = @import("std");
-const lk = @import("lk2");
+const lk = @import("nav");
 
 /// The vessel paths the host reads. Same names as the API's table.
 pub const Path = enum {

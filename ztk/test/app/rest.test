@@ -165,12 +165,13 @@ test rest.away-1 {it does not rest while the boat is not on the screen, and ends
 } -cleanup done -result {chart rest chart}
 
 test rest.source-1 {a source of boat data that is lost brings all back, and says so} -body {
-    still phone answer connected config {org.beetlebug.signalk {servers {{id a host 10.0.0.1 port 3000 on 1}}}}
+    still phone chosen {org.beetlebug.signalk {servers {{id a host 10.0.0.1 port 3000 on 1}}}}
+    linked running
     later 185
     set out [rest::state]
     later 5
     lappend out [rest::state]
-    set ::core::answer reconnecting
+    linked waiting
     later 5
     drive::Settle
     lappend out [rest::state] [string match "*Ships near you may be missing*" [.note.text cget -text]]

@@ -50,9 +50,7 @@ done
 pi='-Dtarget=aarch64-linux-gnu.2.36 -Dcpu=cortex_a72-aes-sha2'
 . "$top/scripts/chart-store.sh"
 "$zig" build lib $pi -Doptimize=fast $store --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
-# The plugins are wasm, so they are the same on each system.
-"$zig" build plugins -Doptimize=fast
-# The app with its plugins, and the small program that measures the chart.
+# The app, and the small program that measures the chart.
 for part in ztk ztk/chart; do
   cd "$top/$part"
   "$zig" build $pi -Doptimize=fast "-Dcore=$top/zig-out/pi/lib" "-Dversion=$version" --search-prefix "$libs/usr" --prefix "$top/zig-out/pi"
@@ -64,7 +62,6 @@ rm -rf "$out"
 mkdir -p "$out"
 cp "$top/zig-out/pi/bin/lookout" "$top/zig-out/pi/bin/lookout-chart" "$out/"
 cp -R "$top/zig-out/pi/bin/app" "$out/app"
-cp -R "$top/zig-out/pi/bin/plugins" "$out/plugins"
 # The debug data is three quarters of the program. The objcopy of Zig 0.17
 # cannot remove it, and the strip of macOS reads no Linux program.
 for strip in llvm-strip aarch64-linux-gnu-strip; do

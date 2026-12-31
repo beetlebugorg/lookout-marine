@@ -21,7 +21,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const nav = @import("lk2");
+const nav = @import("nav");
 const delta = @import("delta.zig");
 const transport = @import("transport.zig");
 const boat = kit.boat;

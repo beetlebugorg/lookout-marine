@@ -27,46 +27,6 @@ fn haveFile(b: *std.Build, rel: []const u8) bool {
     return true;
 }
 
-/// The `id` out of a plugin's manifest.json, read at configure time so the
-/// installed files are named the way the host looks them up (`<id>.wasm` and
-/// `<id>.manifest.json`). Falls back to the directory name, which keeps a
-/// plugin buildable while its manifest is being written.
-fn manifestId(b: *std.Build, dir_name: []const u8) []const u8 {
-    const path = pathFromRoot(b, b.fmt("plugins/{s}/manifest.json", .{dir_name}));
-    const text = std.Io.Dir.cwd().readFileAlloc(b.graph.io, path, b.allocator, .limited(64 * 1024)) catch
-        return dir_name;
-    const parsed = std.json.parseFromSlice(std.json.Value, b.allocator, text, .{}) catch
-        return dir_name;
-    defer parsed.deinit();
-    if (parsed.value != .object) return dir_name;
-    return switch (parsed.value.object.get("id") orelse return dir_name) {
-        .string => |s| b.dupe(s),
-        else => dir_name,
-    };
-}
-
-/// The directories of plugins/ that hold a plugin, sorted. A plugin is a
-/// directory with a main.zig, so a new one builds with no line here. `common`
-/// is the SDK and has none.
-fn pluginDirs(b: *std.Build) []const []const u8 {
-    const io = b.graph.io;
-    var names: std.ArrayList([]const u8) = .empty;
-    var dir = std.Io.Dir.cwd().openDir(io, pathFromRoot(b, "plugins"), .{ .iterate = true }) catch return &.{};
-    defer dir.close(io);
-    var it = dir.iterate();
-    while (it.next(io) catch null) |entry| {
-        if (entry.kind != .directory) continue;
-        if (!haveFile(b, b.fmt("plugins/{s}/main.zig", .{entry.name}))) continue;
-        names.append(b.allocator, b.dupe(entry.name)) catch @panic("OOM");
-    }
-    std.mem.sort([]const u8, names.items, {}, struct {
-        fn less(_: void, x: []const u8, y: []const u8) bool {
-            return std.mem.lessThan(u8, x, y);
-        }
-    }.less);
-    return names.items;
-}
-
 /// True when `text` declares a test at top level. zig fmt puts every one of
 /// them at column 0, so a line prefix finds them all. The three spellings are
 /// a named test, an anonymous one, and one named after a declaration.
@@ -248,15 +208,9 @@ pub fn build(b: *std.Build) void {
     // the shells link the loader their platform uses.
     const is_apple = target.result.os.tag == .macos or target.result.os.tag == .ios;
     const is_linux = target.result.os.tag == .linux;
-    // The wasm plugin host (src/plugin/). The WebAssembly engine of ztcl runs
-    // the plugins: Zig code that interprets, so it builds for each target and
-    // makes no executable pages, which iOS does not allow.
-    // `engine-only` leaves the terminal of ztcl out, a download of 40 MB.
-    const plugins = b.option(bool, "plugins", "Build the wasm plugin host (default: true)") orelse true;
-    const wasm_engine: ?*std.Build.Module = if (plugins)
-        b.dependency("ztcl", .{ .target = target, .optimize = optimize, .@"engine-only" = true }).module("wasm")
-    else
-        null;
+    // What the plugins of the app get from the core (src/plugin/): the connections, the
+    // values of the boat, the ships, and the alarms.
+    const plugins = b.option(bool, "plugins", "Build the connections of the boat and the alarms (default: true)") orelse true;
 
     const build_opts = b.addOptions();
     build_opts.addOption(bool, "plugins", plugins);
@@ -264,8 +218,7 @@ pub fn build(b: *std.Build) void {
     const build_opts_mod = build_opts.createModule();
 
     // Android cross-compile (mirrors tile57's -Dandroid-ndk): the C deps need the
-    // NDK sysroot's bionic + arch headers; the SDL backend also needs SDL3 headers
-    // (SDL itself is linked by the android gradle/CMake build, not here).
+    // bionic and arch headers of the NDK sysroot.
     const android_ndk = b.option([]const u8, "android-ndk", "Android NDK root (for -Dtarget=*-linux-android)");
     const android_api = b.option(u32, "android-api", "Android API level (default 24)") orelse 24;
     const android_libc: ?std.Build.LazyPath = if (androidTriple(target)) |triple|
@@ -368,16 +321,10 @@ pub fn build(b: *std.Build) void {
         \\#include "stb_image.h"
         \\
     , &.{ tile57_inc, b.path("vendor/stb") }, c_ndk, sysroot_opt);
-    const jni_c: ?*std.Build.Module = if (is_android)
-        cModule(b, target, "jni_c", "#include <jni.h>\n#include <android/native_window_jni.h>\n", &.{}, c_ndk, sysroot_opt)
-    else
-        null;
 
     const Cfg = struct {
         b: *std.Build,
         engine_c: *std.Build.Module,
-        wasm_engine: ?*std.Build.Module,
-        jni_c: ?*std.Build.Module,
         tile57_inc: std.Build.LazyPath,
         tile57_lib: std.Build.LazyPath,
         charttable_mod: *std.Build.Module,
@@ -385,8 +332,7 @@ pub fn build(b: *std.Build) void {
         sysroot: ?[]const u8,
         build_opts_mod: *std.Build.Module,
         /// charttable leaves the Vulkan loader to its host, so every
-        /// executable on a Vulkan target links it (the gradle
-        /// shell does the same for its own).
+        /// executable on a Vulkan target links it.
         vk_loader: bool,
         /// `link_archives` adds the prebuilt archive of tile57: for an exe, and
         /// never for a static lib (see addObjectFile below).
@@ -395,8 +341,6 @@ pub fn build(b: *std.Build) void {
             mod.addImport("build_options", self.build_opts_mod); // the plugin-host switch
             mod.addImport("charttable", self.charttable_mod);
             mod.addImport("engine_c", self.engine_c);
-            if (self.wasm_engine) |m| mod.addImport("wasm_engine", m);
-            if (self.jni_c) |m| mod.addImport("jni_c", m);
             // The world coastline src/basemap.zig embeds. An anonymous import
             // rather than a path: @embedFile cannot reach outside the module's
             // own directory, and the archive sits in vendor/ beside the source
@@ -446,7 +390,7 @@ pub fn build(b: *std.Build) void {
             if (link_archives and self.vk_loader) mod.linkSystemLibrary("vulkan", .{});
         }
     };
-    const cfg = Cfg{ .b = b, .engine_c = engine_c, .wasm_engine = wasm_engine, .jni_c = jni_c, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .sysroot = sysroot_opt, .build_opts_mod = build_opts_mod, .vk_loader = is_android or is_linux };
+    const cfg = Cfg{ .b = b, .engine_c = engine_c, .tile57_inc = tile57_inc, .tile57_lib = tile57_lib, .charttable_mod = charttable_mod, .android = is_android, .sysroot = sysroot_opt, .build_opts_mod = build_opts_mod, .vk_loader = is_android or is_linux };
 
     // A read's arena and its publishing helpers. Both the plugin shapes and
     // src/pick.zig hang off it, and a file belongs to one module, so it is a
@@ -534,37 +478,6 @@ pub fn build(b: *std.Build) void {
     run.addPassthruArgs();
     b.step("run", "Run the lookout demo").dependOn(&run.step);
 
-    // Tests and the harness set a variable of their own process.
-    const environ_mod = b.createModule(.{
-        .root_source_file = b.path("src/environ.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-
-    // ---- the plugin replay harness ----
-    // lookout-plugin-dev: the core opened offscreen with the plugin host
-    // inside it, fed a recorded NMEA log over loopback. Only buildable where
-    // the plugin host is, since it drives that host directly.
-    const dev_step = b.step("plugin-dev", "Build the plugin replay harness (lookout-plugin-dev)");
-    var dev_exe: ?*std.Build.Step.Compile = null;
-    if (plugins) {
-        const dev_mod = b.createModule(.{
-            .root_source_file = b.path("src/plugin_dev_main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        });
-        cfg.apply(dev_mod, true);
-        dev_mod.addImport("environ", environ_mod);
-        const dev = b.addExecutable(.{ .name = "lookout-plugin-dev", .root_module = dev_mod });
-        dev_exe = dev;
-        b.installArtifact(dev);
-        dev_step.dependOn(&b.addInstallArtifact(dev, .{}).step);
-    } else {
-        dev_step.dependOn(&b.addFail("plugin-dev: the harness drives the wasm plugin host, so it cannot be built with -Dplugins=false.").step);
-    }
-
     // ---- the bake, over a real archive ----
     // A raw S-57 cell is 300 KB of survey and the repository holds none, so
     // this bakes an exchange set the mariner already has, named by
@@ -607,7 +520,6 @@ pub fn build(b: *std.Build) void {
     test_mod.addImport("plugins", plugins_mod);
     test_mod.addImport("owned", owned_mod);
     cfg.apply(test_mod, true);
-    test_mod.addImport("environ", environ_mod);
     for ([_][]const u8{ "US3CU1EF", "US4TE3W0", "US5OR2XF" }) |cell| {
         test_mod.addAnonymousImport(b.fmt("cell_{s}", .{cell}), .{
             .root_source_file = b.path(b.fmt("test/cells/{s}.000", .{cell})),
@@ -616,16 +528,6 @@ pub fn build(b: *std.Build) void {
     const tests = b.addTest(.{ .root_module = test_mod });
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&b.addRunArtifact(tests).step);
-
-    // The day run exits nonzero when its chart is missing, before it opens
-    // anything.
-    if (dev_exe) |dev| {
-        const missing = b.addRunArtifact(dev);
-        missing.addArgs(&.{ "--chart", "test/no-such-chart.pmtiles" });
-        missing.expectStdErrEqual("lookout-plugin-dev: no chart at test/no-such-chart.pmtiles\n");
-        missing.expectExitCode(2);
-        test_step.dependOn(&missing.step);
-    }
 
     // ---- plugin-layer unit tests ----
     // Each file rooted the way its own `zig test <file>` roots it, so what the
@@ -667,9 +569,6 @@ pub fn build(b: *std.Build) void {
         "src/library.zig",
         "src/png.zig",
         "src/firstrun.zig",
-        "src/jni_rows.zig",
-        "src/plugin_dev_replay.zig",
-        "src/environ.zig",
         // The generator's round trip re-parses the log it writes and runs the
         // ais plugin's own solver over it, so the scenario the harness replays
         // is checked by the gate here rather than only by eye in the harness.
@@ -678,8 +577,7 @@ pub fn build(b: *std.Build) void {
         "tools/nmea_gen.zig",
     };
     // And each file of a plugin that carries tests, so a new plugin is tested
-    // with no line here. No path that a test reaches has a wasm builtin, and the
-    // host imports resolve to the seam at the bottom of plugins/common/lk.zig.
+    // with no line here.
     const test_roots = std.mem.concat(b.allocator, []const u8, &.{ &pure_test_roots, pluginTestFiles(b) }) catch @panic("OOM");
     for (test_roots) |path| {
         const mod = b.createModule(.{
@@ -688,11 +586,9 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .link_libc = true, // the stores' and overlay's lock is os_unfair_lock
         });
-        // A plugin file that declares its settings imports lk2 for the types
-        // and the schema generator. Nothing a test reaches calls a host
-        // import, so the same file compiles for the host and for wasm.
-        mod.addImport("lk2", b.createModule(.{
-            .root_source_file = b.path("plugins/common/lk2.zig"),
+        // What the plugins of the boat share.
+        mod.addImport("nav", b.createModule(.{
+            .root_source_file = b.path("plugins/common/nav.zig"),
             .target = target,
             .optimize = optimize,
         }));
@@ -707,480 +603,18 @@ pub fn build(b: *std.Build) void {
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
     }
 
-    // ---- the wasm plugins ----
-    // wasm32-freestanding, no WASI: what every plugin is built as. Exports
-    // only — no _start — and rdynamic so the linker keeps them. Each plugin
-    // lands in zig-out/plugins as `<id>.wasm` beside `<id>.manifest.json`,
-    // which is the pair src/plugin/host.zig loads.
-    const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
-    const lk_mod = b.createModule(.{
-        .root_source_file = b.path("plugins/common/lk.zig"),
-        .target = wasm_target,
-        .optimize = .small,
-    });
-    // lk v2: the simple surface. It roots its own copy of lk.zig as the raw
-    // shim below it, so a plugin imports one or the other and never both.
-    const lk2_mod = b.createModule(.{
-        .root_source_file = b.path("plugins/common/lk2.zig"),
-        .target = wasm_target,
-        .optimize = .small,
-    });
-    const plugins_step = b.step("plugins", "Build the wasm plugins into zig-out/plugins, and a .lkplug of each that Lookout does not ship into zig-out/packages");
-    // The tool that checks a manifest and writes the package. It runs on this
-    // machine, whatever the target is. It is installed too, for a plugin that
-    // lives in a repository of its own.
-    const pack = b.addExecutable(.{ .name = "lookout-plugin-pack", .root_module = b.createModule(.{
-        .root_source_file = b.path("src/plugin_pack_main.zig"),
-        .target = b.graph.host,
-        .optimize = .debug,
-        .link_libc = true,
-    }) });
-    plugins_step.dependOn(&b.addInstallArtifact(pack, .{}).step);
-    // The first two files of a new plugin. Its module is the one of windline.
-    const new_mod = b.createModule(.{
-        .root_source_file = b.path("src/plugin_new_main.zig"),
-        .target = b.graph.host,
-        .optimize = .debug,
-        .link_libc = true,
-    });
-    new_mod.addAnonymousImport("example", .{ .root_source_file = b.path("plugins/windline/main.zig") });
-    const new_plugin = b.addRunArtifact(b.addExecutable(.{ .name = "lookout-plugin-new", .root_module = new_mod }));
-    new_plugin.has_side_effects = true;
-    new_plugin.setCwd(b.path("."));
-    new_plugin.addPassthruArgs();
-    b.step("new-plugin", "Write a new plugin: -- org.example.downwind \"Downwind line\"").dependOn(&new_plugin.step);
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = new_mod })).step);
-    // The shipped set: the plugins the app carries inside itself, which are
-    // ours by id. Everything under org.example.* is a demo or a documentation
-    // example and is never bundled.
-    const shipped_prefix = "org.beetlebug.";
-    // `echo` is BUILT but not installed: it is the host tests' fixture, not a
-    // plugin anybody runs. Installed beside the four real ones it would be
-    // loaded by the harness and draw its own symbol over own ship. The other
-    // four are PROTOTYPE.md's.
-    var echo_wasm: ?std.Build.LazyPath = null;
-    // The nmea0183 module is installed like the other three AND handed to the
-    // multi-connection test below.
-    var nmea_wasm: ?std.Build.LazyPath = null;
-    // The signalk module is installed like the others AND handed to the
-    // Signal K host test below.
-    var signalk_wasm: ?std.Build.LazyPath = null;
-    // The ais module is installed like the others AND handed to the
-    // multi-connection test below, which drives an AIS name from the wire to
-    // the row the targets dialog shows.
-    var ais_wasm: ?std.Build.LazyPath = null;
-    // The ownship module is installed like the others AND handed to the test of
-    // the instruments below, which reads the hull that it draws.
-    var ownship_wasm: ?std.Build.LazyPath = null;
-    // The windline module is the install test's payload: the walkthrough's
-    // downwind plugin under the id its package carries.
-    var windline_wasm: ?std.Build.LazyPath = null;
-    for (pluginDirs(b)) |name| {
-        const main_rel = b.fmt("plugins/{s}/main.zig", .{name});
-        const mod = b.createModule(.{
-            .root_source_file = b.path(main_rel),
-            .target = wasm_target,
-            .optimize = .small,
-        });
-        mod.addImport("lk", lk_mod);
-        mod.addImport("lk2", lk2_mod);
-        const wasm_exe = b.addExecutable(.{ .name = name, .root_module = mod });
-        wasm_exe.entry = .disabled;
-        wasm_exe.rdynamic = true;
-
-        if (std.mem.eql(u8, name, "echo")) {
-            echo_wasm = wasm_exe.getEmittedBin();
-            continue;
-        }
-        // `windline` is BUILT but not installed, for the same reason as echo:
-        // it is the documentation's worked example, and beside the five real
-        // ones the harness would load it and draw a second line off own ship.
-        // Building it keeps the recipes compiling — and hands the install test
-        // below its module, which it packs as the doc's org.example.downwind.
-        if (std.mem.eql(u8, name, "windline")) {
-            windline_wasm = wasm_exe.getEmittedBin();
-            continue;
-        }
-        // `canvasdemo` installs into its own zig-out/plugins-canvas so the
-        // standard harness bar stays what it was; a canvas run copies the
-        // pair in beside the real plugins deliberately.
-        if (std.mem.eql(u8, name, "canvasdemo")) {
-            const cid = manifestId(b, name);
-            plugins_step.dependOn(&b.addInstallFileWithDir(
-                wasm_exe.getEmittedBin(),
-                .{ .custom = "plugins-canvas" },
-                b.fmt("{s}.wasm", .{cid}),
-            ).step);
-            plugins_step.dependOn(&b.addInstallFileWithDir(
-                b.path("plugins/canvasdemo/manifest.json"),
-                .{ .custom = "plugins-canvas" },
-                b.fmt("{s}.manifest.json", .{cid}),
-            ).step);
-            continue;
-        }
-        if (std.mem.eql(u8, name, "nmea0183")) nmea_wasm = wasm_exe.getEmittedBin();
-        if (std.mem.eql(u8, name, "signalk")) signalk_wasm = wasm_exe.getEmittedBin();
-        if (std.mem.eql(u8, name, "ownship")) ownship_wasm = wasm_exe.getEmittedBin();
-        if (std.mem.eql(u8, name, "ais")) ais_wasm = wasm_exe.getEmittedBin();
-
-        const id = manifestId(b, name);
-        const manifest_rel = b.fmt("plugins/{s}/manifest.json", .{name});
-        // Two destinations out of one build.
-        //
-        //   zig-out/plugins is the WORKING set: what LOOKOUT_PLUGINS points at
-        //   for the harness and the dev runs, and where a developer drops
-        //   extra pairs beside these.
-        //
-        //   zig-out/plugins-bundled holds the shipped set and nothing else, so
-        //   a shell's copy step takes a whole directory and gets exactly what
-        //   the product ships, whatever else is lying in the working set.
-        const shipped = std.mem.startsWith(u8, id, shipped_prefix);
-        // The package, and with it the check of the manifest: a manifest that
-        // Lookout refuses fails this build with the reason. Lookout installs no
-        // second copy of a plugin that it ships, so that one is only checked.
-        var checked: ?*std.Build.Step = null;
-        if (haveFile(b, manifest_rel)) {
-            const packed_it = b.addRunArtifact(pack);
-            packed_it.addFileArg(b.path(manifest_rel));
-            packed_it.addFileArg(wasm_exe.getEmittedBin());
-            const package = packed_it.addOutputFileArg(b.fmt("{s}.lkplug", .{id}));
-            plugins_step.dependOn(&packed_it.step);
-            checked = &packed_it.step;
-            if (!shipped) plugins_step.dependOn(&b.addInstallFileWithDir(
-                package,
-                .{ .custom = "packages" },
-                b.fmt("{s}.lkplug", .{id}),
-            ).step);
-        }
-        const dests: []const []const u8 = if (shipped)
-            &.{ "plugins", "plugins-bundled" }
-        else
-            &.{"plugins"};
-        for (dests) |dest| {
-            plugins_step.dependOn(&b.addInstallFileWithDir(
-                wasm_exe.getEmittedBin(),
-                .{ .custom = dest },
-                b.fmt("{s}.wasm", .{id}),
-            ).step);
-            // A manifest that was refused does not replace the good one.
-            if (checked) |good| {
-                const install = b.addInstallFileWithDir(b.path(manifest_rel), .{ .custom = dest }, b.fmt("{s}.manifest.json", .{id}));
-                install.step.dependOn(good);
-                plugins_step.dependOn(&install.step);
-            }
-        }
-    }
-
-    // ---- one command from a plugin to a picture of it ----
-    // The plugins of this build, a simulated boat with wind and traffic, and
-    // a chart of its harbor. What the caller gives comes last, so it wins.
-    const try_step = b.step("try-plugin", "Run your plugin over a chart of Annapolis, or -- --chart CHART");
-    if (dev_exe) |dev| {
-        const gen = b.addRunArtifact(b.addExecutable(.{ .name = "nmea_gen", .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/nmea_gen.zig"),
-            .target = b.graph.host,
-            .optimize = .debug,
-            .link_libc = true,
-        }) }));
-        const log = gen.addOutputFileArg("annapolis.nmea");
-        const go = b.addRunArtifact(dev);
-        go.has_side_effects = true;
-        go.step.dependOn(plugins_step);
-        go.addArg("--plugins");
-        go.addDirectoryArg(.{ .relative = .{ .base = .install_prefix, .sub_path = "plugins" } });
-        go.addArg("--replay");
-        go.addFileArg(log);
-        go.addArgs(&.{ "--rate", "20", "--until", "60", "--print", "status", "--png", "try-plugin.png" });
-        // The chart of Annapolis comes with the package of tile57.
-        go.addArg("--sample");
-        go.addFileArg(tile57_dep.path("bindings/go/testdata/US5MD1MC.000"));
-        go.addPassthruArgs();
-        try_step.dependOn(&go.step);
-    } else try_step.dependOn(dev_step);
-
-    // ---- wasm plugin host smoke tests ----
-    // A module built for the plugin ABI is loaded by the real embedding and
-    // driven through its exports: verification-bar item 4, and the guard that
-    // keeps the wiring of the engine honest.
+    // The broker and the stores import nothing above src/plugin/, so they build as a module
+    // of their own, with the tests of all their parts.
     if (plugins) {
-        const smoke_plugin_mod = b.createModule(.{
-            .root_source_file = b.path("test/smoke_plugin.zig"),
-            .target = wasm_target,
-            .optimize = .small,
-        });
-        const smoke_plugin = b.addExecutable(.{ .name = "smoke_plugin", .root_module = smoke_plugin_mod });
-        smoke_plugin.entry = .disabled;
-        smoke_plugin.rdynamic = true;
-
-        // The wrapper alone: the smoke test needs the runtime, not the chart
-        // engine, so it skips cfg.apply and its Metal/tile57 baggage.
-        const wasm_mod = b.createModule(.{
-            .root_source_file = b.path("src/plugin/wasm.zig"),
+        const broker_mod = b.createModule(.{
+            .root_source_file = b.path("src/plugin/broker.zig"),
             .target = target,
             .optimize = optimize,
             .link_libc = true,
         });
-        wasm_mod.addImport("wasm_engine", wasm_engine.?);
-
-        const smoke_mod = b.createModule(.{
-            .root_source_file = b.path("test/wasm_smoke.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        });
-        smoke_mod.addImport("wasm", wasm_mod);
-        smoke_mod.addAnonymousImport("smoke_plugin_wasm", .{ .root_source_file = smoke_plugin.getEmittedBin() });
-
-        const smoke_run = b.addRunArtifact(b.addTest(.{ .root_module = smoke_mod }));
-        b.step("wasm-smoke", "Run the smoke test of the plugin runtime").dependOn(&smoke_run.step);
-        test_step.dependOn(&smoke_run.step);
-
-        // host.zig and broker.zig import nothing above src/plugin/, so they
-        // build as their own module — which is what lets the tests below use
-        // them without the chart core. Rooting at host.zig picks up broker's
-        // and the stores' tests too.
-        const host_mod = b.createModule(.{
-            .root_source_file = b.path("src/plugin/host.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        });
-        host_mod.addImport("plugins", plugins_mod);
-        host_mod.addImport("owned", owned_mod);
-        host_mod.addImport("wasm_engine", wasm_engine.?);
-        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = host_mod })).step);
-
-        // The plugins with no window and no chart, for many boats on one
-        // computer: ztk/test/sim. Not part of an install.
-        const deck_mod = b.createModule(.{
-            .root_source_file = b.path("test/deck.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        });
-        deck_mod.addImport("host", host_mod);
-        const deck = b.addExecutable(.{ .name = "lookout-deck", .root_module = deck_mod });
-        b.step("deck", "Build Lookout with no window, for ztk/test/sim").dependOn(&b.addInstallArtifact(deck, .{}).step);
-
-        // The whole plugin layer end to end: manifests, grants, the broker's
-        // natives, the event loop and the overlay store, driven by the echo
-        // plugin. The overlay store rides in as its own module and is wired to
-        // the broker through OverlaySink.
-        if (echo_wasm) |bin| {
-            const ov_mod = b.createModule(.{
-                .root_source_file = b.path("src/overlay.zig"),
-                .target = target,
-                .optimize = optimize,
-                .link_libc = true,
-            });
-            // The store builds its geometry in the renderer's world space, so
-            // it takes the renderer's camera even in a host test that never
-            // draws anything.
-            ov_mod.addImport("charttable", cfg.charttable_mod);
-            if (cfg.vk_loader) ov_mod.linkSystemLibrary("vulkan", .{});
-
-            const host_smoke_mod = b.createModule(.{
-                .root_source_file = b.path("test/host_smoke.zig"),
-                .target = target,
-                .optimize = optimize,
-                .link_libc = true,
-            });
-            host_smoke_mod.addImport("plugins", plugins_mod);
-            host_smoke_mod.addImport("owned", owned_mod);
-            host_smoke_mod.addImport("host", host_mod);
-            host_smoke_mod.addImport("overlay", ov_mod);
-            host_smoke_mod.addAnonymousImport("echo_plugin_wasm", .{ .root_source_file = bin });
-            host_smoke_mod.addAnonymousImport("echo_manifest", .{ .root_source_file = b.path("plugins/echo/manifest.json") });
-            // The manifests the app ships, so the test can prove the real
-            // parser accepts them. A schema the parser refuses is a plugin
-            // that silently does not load.
-            host_smoke_mod.addAnonymousImport("nmea_manifest", .{ .root_source_file = b.path("plugins/nmea0183/manifest.json") });
-            host_smoke_mod.addAnonymousImport("ais_manifest", .{ .root_source_file = b.path("plugins/ais/manifest.json") });
-
-            const host_smoke_run = b.addRunArtifact(b.addTest(.{ .root_module = host_smoke_mod }));
-            b.step("host-smoke", "Run the plugin host + broker end-to-end test").dependOn(&host_smoke_run.step);
-            test_step.dependOn(&host_smoke_run.step);
-
-            // Several connections at once: the real nmea0183 module against two
-            // loopback gateways. It needs the plugin's own .wasm, which is
-            // built above for installation; the LazyPath is captured there.
-            // The ais module comes too: the second test in that file carries an
-            // AIS name off the wire all the way to the row the targets dialog
-            // shows, which takes both plugins running together.
-            if (nmea_wasm) |nbin| {
-                if (ais_wasm) |abin| {
-                    const nmea_mod = b.createModule(.{
-                        .root_source_file = b.path("test/nmea_multi.zig"),
-                        .target = target,
-                        .optimize = optimize,
-                        .link_libc = true,
-                    });
-                    nmea_mod.addImport("plugins", plugins_mod);
-                    nmea_mod.addImport("owned", owned_mod);
-                    nmea_mod.addImport("host", host_mod);
-                    nmea_mod.addAnonymousImport("nmea_plugin_wasm", .{ .root_source_file = nbin });
-                    nmea_mod.addAnonymousImport("nmea_manifest", .{ .root_source_file = b.path("plugins/nmea0183/manifest.json") });
-                    nmea_mod.addAnonymousImport("ais_plugin_wasm", .{ .root_source_file = abin });
-                    nmea_mod.addAnonymousImport("ais_manifest", .{ .root_source_file = b.path("plugins/ais/manifest.json") });
-                    const nmea_run = b.addRunArtifact(b.addTest(.{ .root_module = nmea_mod }));
-                    b.step("nmea-multi", "Run the multi-connection nmea0183 test").dependOn(&nmea_run.step);
-                    test_step.dependOn(&nmea_run.step);
-                }
-
-                // The Signal K plugin against a loopback delta stream, and
-                // beside the nmea0183 plugin so the store's election between
-                // two sources of one path is exercised end to end.
-                if (signalk_wasm) |sbin| {
-                    const sk_mod = b.createModule(.{
-                        .root_source_file = b.path("test/signalk_host.zig"),
-                        .target = target,
-                        .optimize = optimize,
-                        .link_libc = true,
-                    });
-                    sk_mod.addImport("plugins", plugins_mod);
-                    sk_mod.addImport("owned", owned_mod);
-                    sk_mod.addImport("host", host_mod);
-                    sk_mod.addAnonymousImport("signalk_plugin_wasm", .{ .root_source_file = sbin });
-                    sk_mod.addAnonymousImport("signalk_manifest", .{ .root_source_file = b.path("plugins/signalk/manifest.json") });
-                    sk_mod.addAnonymousImport("nmea_plugin_wasm", .{ .root_source_file = nbin });
-                    sk_mod.addAnonymousImport("nmea_manifest", .{ .root_source_file = b.path("plugins/nmea0183/manifest.json") });
-                    sk_mod.addAnonymousImport("signalk_deltas", .{ .root_source_file = b.path("test/signalk.deltas") });
-                    const sk_run = b.addRunArtifact(b.addTest(.{ .root_module = sk_mod }));
-                    b.step("signalk-host", "Run the Signal K stream + arbitration test").dependOn(&sk_run.step);
-                    test_step.dependOn(&sk_run.step);
-                }
-            }
-
-            // The instruments of one boat behind one row, from the bytes on a
-            // socket to the hull in the overlay store.
-            if (nmea_wasm != null and signalk_wasm != null and ownship_wasm != null) {
-                const inst_mod = b.createModule(.{
-                    .root_source_file = b.path("test/instruments_host.zig"),
-                    .target = target,
-                    .optimize = optimize,
-                    .link_libc = true,
-                });
-                inst_mod.addImport("plugins", plugins_mod);
-                inst_mod.addImport("owned", owned_mod);
-                inst_mod.addImport("host", host_mod);
-                inst_mod.addImport("overlay", ov_mod);
-                inst_mod.addAnonymousImport("nmea_plugin_wasm", .{ .root_source_file = nmea_wasm.? });
-                inst_mod.addAnonymousImport("nmea_manifest", .{ .root_source_file = b.path("plugins/nmea0183/manifest.json") });
-                inst_mod.addAnonymousImport("signalk_plugin_wasm", .{ .root_source_file = signalk_wasm.? });
-                inst_mod.addAnonymousImport("signalk_manifest", .{ .root_source_file = b.path("plugins/signalk/manifest.json") });
-                inst_mod.addAnonymousImport("ownship_plugin_wasm", .{ .root_source_file = ownship_wasm.? });
-                inst_mod.addAnonymousImport("ownship_manifest", .{ .root_source_file = b.path("plugins/ownship/manifest.json") });
-                const inst_run = b.addRunArtifact(b.addTest(.{ .root_module = inst_mod }));
-                b.step("instruments-host", "Run the test of two receivers and a magnetic compass").dependOn(&inst_run.step);
-                test_step.dependOn(&inst_run.step);
-            }
-
-            // The ais module's collision alarm on the data path: the real
-            // stores driven by hand, no gateway and no sockets. The overlay
-            // store comes too, to prove what did and did not reach the chart.
-            if (ais_wasm) |abin| {
-                const alarm_mod = b.createModule(.{
-                    .root_source_file = b.path("test/ais_alarm.zig"),
-                    .target = target,
-                    .optimize = optimize,
-                    .link_libc = true,
-                });
-                alarm_mod.addImport("plugins", plugins_mod);
-                alarm_mod.addImport("owned", owned_mod);
-                alarm_mod.addImport("host", host_mod);
-                alarm_mod.addImport("overlay", ov_mod);
-                alarm_mod.addAnonymousImport("ais_plugin_wasm", .{ .root_source_file = abin });
-                alarm_mod.addAnonymousImport("ais_manifest", .{ .root_source_file = b.path("plugins/ais/manifest.json") });
-                const alarm_run = b.addRunArtifact(b.addTest(.{ .root_module = alarm_mod }));
-                b.step("ais-alarm", "Run the AIS collision alarm data-path test").dependOn(&alarm_run.step);
-                test_step.dependOn(&alarm_run.step);
-            }
-
-            // The install path end to end: a .lkplug packed in-test around the
-            // windline module (the docs' downwind example), refused packages,
-            // hot install, live grant revocation, grants.json persistence and
-            // uninstall taking the directory and the overlay with it.
-            if (windline_wasm) |wbin| {
-                const install_mod = b.createModule(.{
-                    .root_source_file = b.path("test/install_host.zig"),
-                    .target = target,
-                    .optimize = optimize,
-                    .link_libc = true,
-                });
-                install_mod.addImport("plugins", plugins_mod);
-                install_mod.addImport("owned", owned_mod);
-                install_mod.addImport("host", host_mod);
-                install_mod.addImport("environ", environ_mod);
-                install_mod.addImport("overlay", ov_mod);
-                install_mod.addAnonymousImport("windline_plugin_wasm", .{ .root_source_file = wbin });
-                const install_run = b.addRunArtifact(b.addTest(.{ .root_module = install_mod }));
-                b.step("install-host", "Run the plugin install + consent test").dependOn(&install_run.step);
-                test_step.dependOn(&install_run.step);
-            }
-
-            // Time isolation: echo beside a plugin that stops answering. Like
-            // echo, the spinner is BUILT and never installed — it is a fixture
-            // for this test, not something `zig build plugins` should emit.
-            const spin_mod = b.createModule(.{
-                .root_source_file = b.path("test/spin_plugin.zig"),
-                .target = wasm_target,
-                .optimize = .small,
-            });
-            spin_mod.addImport("lk", lk_mod);
-            const spin_plugin = b.addExecutable(.{ .name = "spin_plugin", .root_module = spin_mod });
-            spin_plugin.entry = .disabled;
-            spin_plugin.rdynamic = true;
-
-            const isolation_mod = b.createModule(.{
-                .root_source_file = b.path("test/host_isolation.zig"),
-                .target = target,
-                .optimize = optimize,
-                .link_libc = true,
-            });
-            isolation_mod.addImport("plugins", plugins_mod);
-            isolation_mod.addImport("owned", owned_mod);
-            isolation_mod.addImport("host", host_mod);
-            isolation_mod.addImport("overlay", ov_mod);
-            isolation_mod.addAnonymousImport("echo_plugin_wasm", .{ .root_source_file = bin });
-            isolation_mod.addAnonymousImport("echo_manifest", .{ .root_source_file = b.path("plugins/echo/manifest.json") });
-            isolation_mod.addAnonymousImport("spin_plugin_wasm", .{ .root_source_file = spin_plugin.getEmittedBin() });
-
-            const isolation_run = b.addRunArtifact(b.addTest(.{ .root_module = isolation_mod }));
-            b.step("host-isolation", "Run the per-plugin thread + watchdog test").dependOn(&isolation_run.step);
-            test_step.dependOn(&isolation_run.step);
-
-            // Faults, restarts and load precedence: echo beside a plugin that
-            // traps on cue, in lk_event and in lk_start. Built and never
-            // installed, like echo and the spinner.
-            const trap_mod = b.createModule(.{
-                .root_source_file = b.path("test/trap_plugin.zig"),
-                .target = wasm_target,
-                .optimize = .small,
-            });
-            trap_mod.addImport("lk", lk_mod);
-            const trap_plugin = b.addExecutable(.{ .name = "trap_plugin", .root_module = trap_mod });
-            trap_plugin.entry = .disabled;
-            trap_plugin.rdynamic = true;
-
-            const restart_mod = b.createModule(.{
-                .root_source_file = b.path("test/host_restart.zig"),
-                .target = target,
-                .optimize = optimize,
-                .link_libc = true,
-            });
-            restart_mod.addImport("plugins", plugins_mod);
-            restart_mod.addImport("owned", owned_mod);
-            restart_mod.addImport("host", host_mod);
-            restart_mod.addImport("environ", environ_mod);
-            restart_mod.addImport("overlay", ov_mod);
-            restart_mod.addAnonymousImport("echo_plugin_wasm", .{ .root_source_file = bin });
-            restart_mod.addAnonymousImport("echo_manifest", .{ .root_source_file = b.path("plugins/echo/manifest.json") });
-            restart_mod.addAnonymousImport("trap_plugin_wasm", .{ .root_source_file = trap_plugin.getEmittedBin() });
-
-            const restart_run = b.addRunArtifact(b.addTest(.{ .root_module = restart_mod }));
-            b.step("host-restart", "Run the plugin fault, restart and load-precedence test").dependOn(&restart_run.step);
-            test_step.dependOn(&restart_run.step);
-        }
+        broker_mod.addImport("plugins", plugins_mod);
+        broker_mod.addImport("owned", owned_mod);
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = broker_mod })).step);
     }
 
     // Every other test-bearing .zig, and the compilation that analyses it.
@@ -1189,8 +623,6 @@ pub fn build(b: *std.Build) void {
     // there. checkTestCoverage fails the test step for a test-bearing file on
     // neither list.
     const reached_test_files = [_][]const u8{
-        // A program of its own, with its test, beside the step new-plugin.
-        "src/plugin_new_main.zig",
         // The test module's root, and the core files it reaches. pick and the
         // renderer layer are reached only through root.zig's `test` block.
         "src/root.zig",
@@ -1212,18 +644,11 @@ pub fn build(b: *std.Build) void {
         "src/ct/symbol.zig",
         "src/ct/provided.zig",
         "src/ct/raster.zig",
-        // The host test module's root, and the plugin layer under it. The
-        // host's and the broker's parts are reached through the comptime block
-        // in host.zig and broker.zig.
-        "src/plugin/host.zig",
+        // The parts of the broker are reached through the comptime block in broker.zig.
         "src/plugin/broker.zig",
         "src/plugin/guest.zig",
         "src/plugin/net.zig",
         "src/plugin/webio.zig",
-        "src/plugin/host/install.zig",
-        "src/plugin/host/manifest.zig",
-        "src/plugin/host/settings_json.zig",
-        "src/plugin/host/read.zig",
         "src/plugin/broker/alerts.zig",
         "src/plugin/broker/budgets.zig",
         "src/plugin/broker/caps.zig",
@@ -1236,20 +661,7 @@ pub fn build(b: *std.Build) void {
         "src/plugin/broker/registry_json.zig",
         "src/plugin/broker/sockets.zig",
         "src/plugin/broker/storage.zig",
-        "src/plugin/broker/tables.zig",
         "src/plugin/broker/ws.zig",
-        // One module each, rooted by the host test steps. They need the plugin host, so
-        // with -Dplugins=false none of them is built and none of their tests
-        // runs.
-        "test/wasm_smoke.zig",
-        "test/host_smoke.zig",
-        "test/nmea_multi.zig",
-        "test/signalk_host.zig",
-        "test/install_host.zig",
-        "test/host_isolation.zig",
-        "test/host_restart.zig",
-        "test/ais_alarm.zig",
-        "test/instruments_host.zig",
         // Rooted by the bake-host step. It needs an exchange set, so it skips
         // without $LOOKOUT_BAKE_ARCHIVE rather than running as part of `test`.
         "test/bake_host.zig",

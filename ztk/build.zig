@@ -89,8 +89,6 @@ pub fn build(b: *std.Build) void {
     // The page "Licenses" reads it.
     const licenses = b.path("../vendor/licenses/licenses.json");
     b.getInstallStep().dependOn(&b.addInstallBinFile(licenses, "app/licenses.json").step);
-    // The app loads the plugins beside the program.
-    b.installDirectory(.{ .source_dir = b.path("../zig-out/plugins"), .install_dir = .bin, .install_subdir = "plugins", .exclude_extensions = &moved });
     // The own backend of Zig makes the debug build in a minute, LLVM in ten. It
     // has no threads on ARM and no inline assembly of ztcl for Windows.
     const llvm: ?bool = if (optimize == .debug and os == .linux and target.result.cpu.arch == .x86_64) false else null;
@@ -103,22 +101,11 @@ pub fn build(b: *std.Build) void {
     if (os == .windows) windows(b, exe, version);
 }
 
-/// The plugins that this app runs itself (app/guests). The apps of before still load the
-/// first version of each one, so the core still builds it.
-const moved = [_][]const u8{
-    "org.beetlebug.laylines.wasm", "org.beetlebug.laylines.manifest.json",
-    "org.beetlebug.nmea0183.wasm", "org.beetlebug.nmea0183.manifest.json",
-    "org.beetlebug.signalk.wasm",  "org.beetlebug.signalk.manifest.json",
-    "org.beetlebug.ownship.wasm",  "org.beetlebug.ownship.manifest.json",
-    "org.beetlebug.ais.wasm",      "org.beetlebug.ais.manifest.json",
-};
-
 /// `zig build package -Dtarget=x86_64-windows-gnu`: the folder
 /// zig-out/package/LookoutMarine of a Windows release, which
 /// scripts/package-windows.sh zips. `ztk bundle` of the ztk of build.zig.zon
 /// gives the program its icon, its name, its version, and the GUI subsystem.
-/// The program runs app/main.tcl beside it, and loads the plugins of
-/// zig-out/plugins-bundled of the core from plugins/.
+/// The program runs app/main.tcl beside it.
 fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) void {
     const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
     const bundle = b.addRunArtifact(host.artifact("ztk"));
@@ -131,11 +118,10 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) vo
     // The app slot needs a main script. The program reads the one in app/.
     bundle.addFileArg(b.path("app/main.tcl"));
     const dir: std.Build.InstallDir = .{ .custom = "package/LookoutMarine" };
-    const step = package(b, "The folder zig-out/package/LookoutMarine of a Windows release") orelse return;
+    const step = b.step("package", "The folder zig-out/package/LookoutMarine of a Windows release");
     step.dependOn(&b.addInstallFileWithDir(program, dir, "LookoutMarine.exe").step);
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("app"), .install_dir = dir, .install_subdir = "app" }).step);
     step.dependOn(&b.addInstallFileWithDir(b.path("../vendor/licenses/licenses.json"), dir, "app/licenses.json").step);
-    step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("../zig-out/plugins-bundled"), .install_dir = dir, .install_subdir = "plugins", .exclude_extensions = &moved }).step);
 }
 
 /// The runtime of ztk for an Android app, with the commands of Lookout from
@@ -174,11 +160,10 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, 
 
     // `zig build package`: zig-out/LookoutMarine.apk, signed with the debug key
     // of this computer. The files of the app are in one folder, so they keep
-    // their paths: `main.tcl` at the top, `plugins/` beside it.
+    // their paths, with `main.tcl` at the top.
     const all = b.addWriteFiles();
     _ = all.addCopyDirectory(b.path("app"), "", .{});
     _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
-    _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{});
     if (b.option(std.Build.LazyPath, "cells", "A folder of cells (.000) that the app has in it and opens at each start")) |cells| _ = all.addCopyDirectory(cells, "cells", .{});
     const host_dep = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
     const bundle = b.addRunArtifact(host_dep.artifact("ztk"));
@@ -192,7 +177,7 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, 
     const apk = bundle.addOutputFileArg("LookoutMarine.apk");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
-    const step = package(b, "LookoutMarine.apk for Android, with the debug key of this computer") orelse return;
+    const step = b.step("package", "LookoutMarine.apk for Android, with the debug key of this computer");
     step.dependOn(&b.addInstallFile(apk, "LookoutMarine.apk").step);
 }
 
@@ -209,7 +194,6 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     const all = b.addWriteFiles();
     _ = all.addCopyDirectory(b.path("app"), "", .{});
     _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
-    _ = all.addCopyDirectory(b.path("../zig-out/plugins-bundled"), "plugins", .{ .exclude_extensions = &moved });
     if (b.option(std.Build.LazyPath, "first", "A chart (.pmtiles) that the app has in it and opens at each start")) |chart| _ = all.addCopyFile(chart, "first.pmtiles");
 
     const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
@@ -230,7 +214,7 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
     b.installArtifact(exe);
-    const step = package(b, "LookoutMarine.app for an iPhone or its simulator") orelse return;
+    const step = b.step("package", "LookoutMarine.app for an iPhone or its simulator");
     step.dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
 }
 
@@ -245,7 +229,7 @@ fn coreFolder(b: *std.Build, os: std.Target.Os.Tag) std.Build.LazyPath {
     std.Io.Dir.cwd().access(b.graph.io, file, .{}) catch {
         b.graph.poisonCache();
         const none = b.addWriteFiles();
-        none.step.dependOn(&b.addFail("the app needs the core: run `zig build lib plugins` for the same system in the folder above first").step);
+        none.step.dependOn(&b.addFail("the app needs the core: run `zig build lib` for the same system in the folder above first").step);
         return none.getDirectory();
     };
     b.dependOnDirectoryContents(b.path("../zig-out/lib"));
@@ -263,22 +247,6 @@ fn coreFits(b: *std.Build) *std.Build.Step {
     run.addFileArg(trees.captureStdOut(.{}));
     run.has_side_effects = true;
     return &run.step;
-}
-
-/// `zig build package`, or null when the plugins that go into it are not built. The
-/// step says then which command makes them.
-fn package(b: *std.Build, what: []const u8) ?*std.Build.Step {
-    const step = b.step("package", what);
-    const plugins = b.root.joinString(b.allocator, "../zig-out/plugins-bundled") catch @panic("OOM");
-    std.Io.Dir.cwd().access(b.graph.io, plugins, .{}) catch {
-        // Zig keeps the answer of a build file. This one must be asked again.
-        b.graph.poisonCache();
-        step.dependOn(&b.addFail("the package needs the plugins: run `zig build plugins` in the folder above first").step);
-        return null;
-    };
-    // The answer holds until something in that folder goes.
-    b.dependOnDirectoryContents(b.path("../zig-out"));
-    return step;
 }
 
 fn hereOf(b: *std.Build) []const u8 {

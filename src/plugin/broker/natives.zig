@@ -1,9 +1,5 @@
-//! The import table a plugin calls: every function in module `lookout`, the
-//! grant checked on each one, and the allowlist that says how far a granted
-//! call may reach.
-//!
-//! A call the manifest did not ask for returns -1 (void imports return nothing)
-//! and is counted. It never traps.
+//! The calls that a plugin makes, the right checked on each one, and the list that says
+//! how far a call may reach. A call with no right returns -1 and is counted.
 
 const std = @import("std");
 
@@ -17,7 +13,6 @@ const registry_json = @import("registry_json.zig");
 const storage = @import("storage.zig");
 const testing = @import("testing.zig");
 
-const wasm = @import("../wasm.zig");
 const webio = @import("../webio.zig");
 const net = @import("../net.zig");
 const ais_store = @import("../aisstore.zig");
@@ -36,25 +31,9 @@ const jsonBool = registry_json.jsonBool;
 const jsonInt = registry_json.jsonInt;
 const jsonNum = registry_json.jsonNum;
 const writeJsonValue = registry_json.writeJsonValue;
-const file_read_max = storage.file_read_max;
 
 /// Longest `http_fetch` or `ws_connect` request JSON accepted.
 const request_json_max = 8 * 1024;
-
-/// The instance that calls a native.
-const Caller = *wasm.Instance;
-
-/// The calling plugin, or null when the instance has no user data (which only
-/// happens if a module is driven outside the host).
-fn caller(env: Caller) ?*Plugin {
-    const raw = env.user_data orelse return null;
-    return @ptrCast(@alignCast(raw));
-}
-
-fn bytes(ptr: [*c]const u8, len: u32) []const u8 {
-    if (len == 0 or ptr == null) return &[_]u8{};
-    return ptr[0..len];
-}
 
 /// Grant check. Refusal is a log line and a -1, never a trap.
 fn allow(p: *Plugin, cap: Cap, call: []const u8) bool {
@@ -71,29 +50,6 @@ fn allow(p: *Plugin, cap: Cap, call: []const u8) bool {
         p.broker.say(level_err, p.id, "denied {s}: manifest does not request capability {s}", .{ call, cap.name() });
     }
     return false;
-}
-
-fn hostLog(env: Caller, level: u32, ptr: [*c]const u8, len: u32) void {
-    const p = caller(env) orelse return;
-    if (!p.chargeLog()) return;
-    p.broker.log_fn(p.broker.log_ctx, @min(level, level_err), p.id, bytes(ptr, len));
-}
-
-fn hostNowMs(env: Caller) i64 {
-    _ = env;
-    return wallMs();
-}
-
-fn hostMonoMs(env: Caller) i64 {
-    _ = env;
-    return monoMs();
-}
-
-fn hostPublish(env: Caller, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    defer p.broker.tellNews();
-    if (!allow(p, .vessel_publish, "publish")) return -1;
-    return applyPublish(p, bytes(ptr, len));
 }
 
 /// Which of the plugin's sources a batch was published under. `"source"`
@@ -149,13 +105,6 @@ fn applyPublish(p: *Plugin, json: []const u8) i32 {
         applied += 1;
     }
     return applied;
-}
-
-fn hostAisUpsert(env: Caller, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    defer p.broker.tellNews();
-    if (!allow(p, .ais_publish, "ais_upsert")) return -1;
-    return applyAisUpsert(p, bytes(ptr, len));
 }
 
 /// `{"targets":[...]}`, with an optional `"source"` naming the connection that
@@ -240,42 +189,6 @@ fn isNull(v: ?std.json.Value) bool {
     return v != null and v.? == .null;
 }
 
-fn hostOverlay(env: Caller, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    defer p.broker.tellNews();
-    if (!allow(p, .overlay_draw, "overlay")) return -1;
-    p.broker.overlay.apply(p.id, bytes(ptr, len)) catch |e| {
-        p.broker.say(level_warn, p.id, "overlay: {s}", .{@errorName(e)});
-        return -1;
-    };
-    return 0;
-}
-
-fn hostChromeStatus(env: Caller, ptr: [*c]const u8, len: u32) void {
-    const p = caller(env) orelse return;
-    const text = bytes(ptr, len);
-    // Only transitions: a plugin posting the same status at 1 Hz would
-    // otherwise fill the log with the line that says nothing changed.
-    if (!p.setStatus(text)) return;
-    p.broker.say(level_info, p.id, "status {s}", .{text});
-    p.broker.tellNews();
-}
-
-/// A table declaration, and the rows that feed it. Chrome, like
-/// `chrome_status`: no capability gates either, because a table shows the
-/// mariner what the plugin is already allowed to know.
-fn hostTableDeclare(env: Caller, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    defer p.broker.tellNews();
-    return p.broker.declareTable(p, bytes(ptr, len));
-}
-
-fn hostTableUpdate(env: Caller, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    defer p.broker.tellNews();
-    return p.broker.updateTable(p, bytes(ptr, len));
-}
-
 /// The log level an alert of this severity goes out at: alarm at error,
 /// warning at warn, notice at info.
 ///
@@ -291,15 +204,6 @@ fn alertLevel(json: []const u8) u32 {
     };
 }
 
-/// Raise an alert: the host holds it for the shell to show and to sound, and
-/// says it in the log. -1 for a payload with nothing in it, matching the SDK,
-/// where -1 means the grant is missing or the payload did not fit, and for an
-/// alert that the host refused, as too many wait for an acknowledgement.
-fn hostAlert(env: Caller, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    return alert(p, bytes(ptr, len));
-}
-
 fn alert(p: *Plugin, text: []const u8) i32 {
     defer p.broker.tellNews();
     if (!allow(p, .alerts_raise, "alert")) return -1;
@@ -309,21 +213,6 @@ fn alert(p: *Plugin, text: []const u8) i32 {
     return 0;
 }
 
-/// Say that the condition of an alert is over. The payload is the `key` it was
-/// raised with, in the same JSON, so the two are read by the same code. 0 also
-/// for a key that nothing holds; -1 only without the grant.
-fn hostAlertClear(env: Caller, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    defer p.broker.tellNews();
-    if (!allow(p, .alerts_raise, "alert_clear")) return -1;
-    p.broker.clearAlert(p, bytes(ptr, len));
-    return 0;
-}
-
-fn hostTcpConnect(env: Caller, host_ptr: [*c]const u8, host_len: u32, port: u32) i64 {
-    return tcpConnect(caller(env) orelse return -1, bytes(host_ptr, host_len), port);
-}
-
 fn tcpConnect(p: *Plugin, addr: []const u8, port: u32) i64 {
     if (!allow(p, .net_tcp_client, "tcp_connect")) return -1;
     if (port == 0 or port > 65535) return -1;
@@ -331,178 +220,15 @@ fn tcpConnect(p: *Plugin, addr: []const u8, port: u32) i64 {
     return p.broker.openConn(p.index, addr, @intCast(port));
 }
 
-fn hostTcpSend(env: Caller, id: i64, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .net_tcp_client, "tcp_send")) return -1;
-    const data = bytes(ptr, len);
-    if (!p.chargeWire("tcp_send", data.len)) return -1;
-    return p.broker.sendConn(p.index, id, data);
-}
-
-fn hostTcpClose(env: Caller, id: i64) void {
-    const p = caller(env) orelse return;
-    // Closing a socket the plugin already holds is harmless, but the contract
-    // says every net import is checked per call, and a contract with one
-    // exception is a contract nobody trusts.
-    if (!allow(p, .net_tcp_client, "tcp_close")) return;
-    p.broker.requestClose(p.index, id);
-}
-
-fn hostTimerSet(env: Caller, delay_ms: i64, periodic: u32) i64 {
-    const p = caller(env) orelse return -1;
-    const b = p.broker;
-    // Clamped both ways: see max_timer_delay_ms.
-    const delay = std.math.clamp(delay_ms, 1, broker.max_timer_delay_ms);
-    b.mu.lock();
-    defer b.mu.unlock();
-    var held: usize = 0;
-    for (b.timers.items) |tm| {
-        if (tm.plugin == p.index) held += 1;
-    }
-    if (held >= broker.max_timers_per_plugin) return -1;
-    const id = b.next_timer;
-    b.next_timer += 1;
-    b.timers.append(b.alloc, .{
-        .id = id,
-        .plugin = p.index,
-        .due = monoMs() + delay,
-        .period = if (periodic != 0) delay else 0,
-    }) catch return -1;
-    b.wakeIo();
-    return id;
-}
-
-fn hostTimerCancel(env: Caller, id: i64) void {
-    const p = caller(env) orelse return;
-    const b = p.broker;
-    b.mu.lock();
-    defer b.mu.unlock();
-    for (b.timers.items, 0..) |tm, i| {
-        if (tm.id == id and tm.plugin == p.index) {
-            _ = b.timers.orderedRemove(i);
-            return;
-        }
-    }
-}
-
-fn hostSubscribe(env: Caller, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .vessel_read, "subscribe")) return -1;
-    const alloc = p.broker.alloc;
-    var parsed = std.json.parseFromSlice(std.json.Value, alloc, bytes(ptr, len), .{}) catch {
-        p.broker.say(level_warn, p.id, "subscribe: malformed JSON", .{});
-        return -1;
-    };
-    defer parsed.deinit();
-    if (parsed.value != .array) return -1;
-
-    var paths: std.ArrayList([]const u8) = .empty;
-    defer paths.deinit(alloc);
-    for (parsed.value.array.items) |v| switch (v) {
-        .string => |s| paths.append(alloc, s) catch return -1,
-        else => {},
-    };
-    if (paths.items.len == 0) return -1;
-
-    const b = p.broker;
-    b.mu.lock();
-    defer b.mu.unlock();
-    // One subscription per plugin: a second call replaces the first, so a
-    // plugin that re-subscribes on reconnect does not leak handles.
-    if (p.sub) |old| b.vessels.unsubscribe(old);
-    p.sub = b.vessels.subscribe(p.source, paths.items) catch {
-        p.sub = null;
-        return -1;
-    };
-    return @intCast(paths.items.len);
-}
-
-fn hostAisSubscribe(env: Caller) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .ais_read, "ais_subscribe")) return -1;
-    const b = p.broker;
-    b.mu.lock();
-    defer b.mu.unlock();
-    p.ais_sub = true;
-    // Deliver the current target set on the next tick rather than waiting for
-    // a target to move.
-    p.ais_owed = true;
-    return 0;
-}
-
-/// Largest bus frame: enough for a read's worth of NMEA sentences or a JSON
-/// event. Larger data belongs in storage, announced with a small frame here.
-pub const bus_frame_max = 64 * 1024;
-
-fn hostBusPublish(env: Caller, topic_ptr: [*c]const u8, topic_len: u32, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .bus_publish, "bus_publish")) return -1;
-    const topic = bytes(topic_ptr, topic_len);
-    if (!topicListed(p.pub_topics, topic)) {
-        p.denied += 1;
-        p.broker.denied += 1;
-        p.broker.say(level_err, p.id, "denied bus_publish: {s} is not in the manifest's bus.publish topic list", .{topic});
-        return -1;
-    }
-    const data = bytes(ptr, len);
-    if (data.len > bus_frame_max) {
-        p.broker.say(level_warn, p.id, "bus_publish {s}: frame over {d} bytes dropped", .{ topic, bus_frame_max });
-        return -1;
-    }
-    return p.broker.busPublish(p, topic, data);
-}
-
 const topicListed = caps_mod.topicListed;
 
-fn hostViewSubscribe(env: Caller) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .view_read, "view_subscribe")) return -1;
-    const b = p.broker;
-    b.mu.lock();
-    defer b.mu.unlock();
-    p.view_sub = true;
-    // Deliver the current view to THIS plugin on the next tick rather than
-    // waiting for a pan; nobody else hears a duplicate.
-    p.view_pending = true;
-    return 0;
-}
-
 // -- UDP ----------------------------------------------------------------------
-
-fn hostUdpOpen(env: Caller, port: u32) i64 {
-    return udpOpen(caller(env) orelse return -1, port);
-}
 
 fn udpOpen(p: *Plugin, port: u32) i64 {
     if (!allow(p, .net_udp, "udp_open")) return -1;
     if (port > 65535) return -1;
     if (!allowPort(p, "udp_open", @intCast(port))) return -1;
     return p.broker.openUdp(p.index, @intCast(port));
-}
-
-fn hostUdpSend(
-    env: Caller,
-    id: i64,
-    ptr: [*c]const u8,
-    len: u32,
-    host_ptr: [*c]const u8,
-    host_len: u32,
-    port: u32,
-) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .net_udp, "udp_send")) return -1;
-    if (port == 0 or port > 65535) return -1;
-    const data = bytes(ptr, len);
-    const host = bytes(host_ptr, host_len);
-    if (!allowTarget(p, host)) return -1;
-    if (!p.chargeWire("udp_send", data.len)) return -1;
-    return p.broker.sendUdp(p.index, id, data, host, @intCast(port));
-}
-
-fn hostUdpClose(env: Caller, id: i64) void {
-    const p = caller(env) orelse return;
-    if (!allow(p, .net_udp, "udp_close")) return;
-    p.broker.closeUdp(p.index, id);
 }
 
 // -- the host allowlist ---------------------------------------------------------
@@ -596,13 +322,6 @@ fn allowUrl(p: *Plugin, cap: Cap, call: []const u8, url_text: []const u8) bool {
 
 // -- HTTP -----------------------------------------------------------------------
 
-/// `{"method":"GET","url":"https://…","headers":{"accept":"*/*"},"range":"bytes=0-1023"}`.
-/// Only `url` is required.
-fn hostHttpFetch(env: Caller, ptr: [*c]const u8, len: u32) i64 {
-    const p = caller(env) orelse return -1;
-    return httpFetch(p, bytes(ptr, len));
-}
-
 fn httpFetch(p: *Plugin, text: []const u8) i64 {
     if (text.len == 0 or text.len > request_json_max) return -1;
     const alloc = p.broker.alloc;
@@ -690,12 +409,6 @@ fn safeHeader(text: []const u8) bool {
 
 // -- WebSocket ------------------------------------------------------------------
 
-/// `{"url":"wss://…","protocols":["v1.signalk"]}`. Only `url` is required.
-fn hostWsConnect(env: Caller, ptr: [*c]const u8, len: u32) i64 {
-    const p = caller(env) orelse return -1;
-    return wsConnect(p, bytes(ptr, len));
-}
-
 fn wsConnect(p: *Plugin, text: []const u8) i64 {
     if (text.len == 0 or text.len > request_json_max) return -1;
     const alloc = p.broker.alloc;
@@ -738,74 +451,9 @@ fn wsConnect(p: *Plugin, text: []const u8) i64 {
     return p.broker.openWs(p.index, url_owned, proto_owned);
 }
 
-fn hostWsSend(env: Caller, id: i64, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .net_ws, "ws_send")) return -1;
-    const data = bytes(ptr, len);
-    if (!p.chargeWire("ws_send", data.len)) return -1;
-    return p.broker.sendWs(p.index, id, data);
-}
-
-fn hostWsClose(env: Caller, id: i64) void {
-    const p = caller(env) orelse return;
-    if (!allow(p, .net_ws, "ws_close")) return;
-    p.broker.closeWs(p.index, id);
-}
-
 // -- storage ---------------------------------------------------------------------
 
-fn hostStorageGet(
-    env: Caller,
-    kptr: [*c]const u8,
-    klen: u32,
-    vptr: [*c]u8,
-    vcap: u32,
-) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .storage, "storage_get")) return -1;
-    const out: []u8 = if (vcap == 0 or vptr == null) &[_]u8{} else vptr[0..vcap];
-    return p.broker.storageGet(p.index, bytes(kptr, klen), out);
-}
-
-fn hostStoragePut(
-    env: Caller,
-    kptr: [*c]const u8,
-    klen: u32,
-    vptr: [*c]const u8,
-    vlen: u32,
-) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .storage, "storage_put")) return -1;
-    return p.broker.storagePut(p.index, bytes(kptr, klen), bytes(vptr, vlen));
-}
-
 // -- files -------------------------------------------------------------------------
-
-fn hostFileRead(
-    env: Caller,
-    handle: i64,
-    offset: i64,
-    ptr: [*c]u8,
-    cap: u32,
-) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .files, "file_read")) return -1;
-    if (cap == 0 or ptr == null) return 0;
-    const want = @min(cap, file_read_max);
-    return p.broker.fileRead(p.index, handle, offset, ptr[0..want]);
-}
-
-fn hostFileWrite(env: Caller, handle: i64, ptr: [*c]const u8, len: u32) i32 {
-    const p = caller(env) orelse return -1;
-    if (!allow(p, .files, "file_write")) return -1;
-    return p.broker.fileWrite(p.index, handle, bytes(ptr, len));
-}
-
-fn hostFileClose(env: Caller, handle: i64) void {
-    const p = caller(env) orelse return;
-    if (!allow(p, .files, "file_close")) return;
-    p.broker.fileClose(p.index, handle);
-}
 
 // -- a plugin that the app runs ---------------------------------------------------
 
@@ -837,9 +485,12 @@ pub const Serve = enum(c_int) {
     load,
     /// The key and the value
     save,
+    /// The person changed its settings. A connection that they switched off takes its
+    /// position with it, and that is no news to them.
+    changed,
 };
 
-/// One call of a guest, with the same checks and limits as for a plugin with a module.
+/// One call of a guest, with its checks and limits.
 /// -1 when it is refused.
 pub fn serve(p: *Plugin, what: Serve, handle: i64, text: []const u8, more: []const u8, out: []u8) i64 {
     const b = p.broker;
@@ -882,72 +533,13 @@ pub fn serve(p: *Plugin, what: Serve, handle: i64, text: []const u8, more: []con
             if (!allow(p, .storage, "store-get")) return -1;
             return if (text.len == 0) b.storageAll(p.index, out) else b.storageGet(p.index, text, out);
         },
+        .changed => {
+            b.forgetFix(p.index);
+            return 0;
+        },
         .save => return if (allow(p, .storage, "store-set")) b.storagePut(p.index, text, more) else -1,
     }
 }
-
-/// The symbol table, exactly PROTOTYPE.md's frozen import list.
-const natives = [_]wasm.Native{
-    wasm.native("log", hostLog),
-    wasm.native("now_ms", hostNowMs),
-    wasm.native("mono_ms", hostMonoMs),
-    wasm.native("publish", hostPublish),
-    wasm.native("ais_upsert", hostAisUpsert),
-    wasm.native("overlay", hostOverlay),
-    wasm.native("chrome_status", hostChromeStatus),
-    wasm.native("table_declare", hostTableDeclare),
-    wasm.native("table_update", hostTableUpdate),
-    wasm.native("alert", hostAlert),
-    wasm.native("alert_clear", hostAlertClear),
-    wasm.native("tcp_connect", hostTcpConnect),
-    wasm.native("tcp_send", hostTcpSend),
-    wasm.native("tcp_close", hostTcpClose),
-    wasm.native("timer_set", hostTimerSet),
-    wasm.native("timer_cancel", hostTimerCancel),
-    wasm.native("subscribe", hostSubscribe),
-    wasm.native("ais_subscribe", hostAisSubscribe),
-    wasm.native("view_subscribe", hostViewSubscribe),
-    wasm.native("bus_publish", hostBusPublish),
-    wasm.native("udp_open", hostUdpOpen),
-    wasm.native("udp_send", hostUdpSend),
-    wasm.native("udp_close", hostUdpClose),
-    wasm.native("http_fetch", hostHttpFetch),
-    wasm.native("ws_connect", hostWsConnect),
-    wasm.native("ws_send", hostWsSend),
-    wasm.native("ws_close", hostWsClose),
-    wasm.native("storage_get", hostStorageGet),
-    wasm.native("storage_put", hostStoragePut),
-    wasm.native("file_read", hostFileRead),
-    wasm.native("file_write", hostFileWrite),
-    wasm.native("file_close", hostFileClose),
-};
-
-/// Give the import table to the runtime. Process-global: call once, before the
-/// first instance. A module that imports a name that is not here does not
-/// instantiate.
-pub fn registerNatives() void {
-    wasm.natives = &natives;
-    wasm.on_refused = &memoryRefused;
-}
-
-/// A `memory.grow` the engine refused, which is the linear-memory budget
-/// biting. The module has its -1 already, so the plugin sees its own
-/// allocation fail and decides what to do; this only makes the refusal
-/// visible, on the plugin's own dispatch thread.
-fn memoryRefused(user_data: ?*anyopaque, inc_pages: u32, current_bytes: u64) void {
-    const p: *Plugin = @ptrCast(@alignCast(user_data orelse return));
-    p.noteBudget(
-        .memory,
-        "throttled: memory.grow of {d} page(s) refused at the {d} MiB linear-memory budget ({d} MiB in use)",
-        .{ inc_pages, @divTrunc(max_memory_bytes, 1024 * 1024), @divTrunc(current_bytes, 1024 * 1024) },
-    );
-}
-
-/// Linear memory one plugin may hold. Kept here beside the other budgets; the
-/// host turns it into the page count it instantiates with.
-pub const max_memory_bytes: i64 = 64 * 1024 * 1024;
-pub const wasm_page_bytes: u32 = 64 * 1024;
-pub const max_memory_pages: u32 = @intCast(@divTrunc(max_memory_bytes, wasm_page_bytes));
 
 const t = std.testing;
 const Fixture = testing.Fixture;

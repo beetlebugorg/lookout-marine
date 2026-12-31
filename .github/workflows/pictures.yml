@@ -98,7 +98,6 @@ jobs:
         run: sh docs/test/pictures.sh
       - name: Build the app
         run: |
-          zig build plugins
           zig build lib -Doptimize=fast
           cd ztk && zig build -Doptimize=safe
       # The charts of Maryland in charts/, for each scene but those of the bay, and

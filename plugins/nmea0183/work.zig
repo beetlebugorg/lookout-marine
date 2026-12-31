@@ -21,7 +21,7 @@
 
 const std = @import("std");
 const kit = @import("kit");
-const nav = @import("lk2");
+const nav = @import("nav");
 const parser = @import("parser.zig");
 const paths = @import("paths.zig");
 const datum = @import("datum.zig");

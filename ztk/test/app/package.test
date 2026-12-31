@@ -42,8 +42,8 @@ proc why {path} { catch { package::read $path } text; return $text }
 
 test package-1 {a package gives its manifest and its module} -body {
     lassign [package::read [packed {}]] plugin module
-    list [dict get $plugin name] [dict get $plugin rights] [expr {$module eq $::wasm}] [package::Ours [file join $::folder tides.lkplug]]
-} -result {Tides read-boat 1 1}
+    list [dict get $plugin name] [dict get $plugin rights] [expr {$module eq $::wasm}]
+} -result {Tides read-boat 1}
 
 test package-2 {a manifest with a fault says which one} -body {
     lmap more {
@@ -78,10 +78,10 @@ test package-3 {a plugin for a later interface says so} -body {
 test package-4 {a file that is no plugin says so} -body {
     set out [list [why [author {} "no module"]]]
     put a.lkplug "no zip"
-    lappend out [why [file join $::folder a.lkplug]] [package::Ours [file join $::folder a.lkplug]]
+    lappend out [why [file join $::folder a.lkplug]]
     file delete [file join $::folder plugin.wasm]
     lappend out [why [file join $::folder manifest.json]]
-} -result {{Its plugin.wasm is no WebAssembly module.} {The file is damaged, or it is no plugin.} 0 {It has no plugin.wasm.}}
+} -result {{Its plugin.wasm is no WebAssembly module.} {The file is damaged, or it is no plugin.} {It has no plugin.wasm.}}
 
 test package-5 {nothing runs before the yes, and then it has its rights and starts with the app} -setup clean -body {
     set path [packed {}]

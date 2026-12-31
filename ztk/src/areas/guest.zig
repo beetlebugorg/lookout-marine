@@ -4,7 +4,7 @@
 //!     open ID GRANTS             a place for the plugin. GRANTS is as in lookout_guest_open
 //!     close ID FAULT             it ended (0), or it had a fault: the app starts it again (1),
 //!                                or a person must (2)
-//!     call ID WHAT HANDLE TEXT MORE ?-command CMD?    WHAT is one of `verbs`
+//!     call ID WHAT HANDLE TEXT MORE ?-command CMD?    WHAT is one of `core.GuestCall`
 //!     take                       {ID HANDLE KIND STATUS BYTES} for each event of a
 //!                                connection, after <<LookoutGuests>>
 //!     cores                      how many times the core started. A new one knows no plugin

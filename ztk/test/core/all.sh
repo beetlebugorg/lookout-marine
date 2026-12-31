@@ -88,7 +88,7 @@ for name in depths fromfiles full level library names noaa scamin sets; do sh_ $
 sh_ online "$made"
 sh_ setup "$cell"
 sh_ ahead "$made"
-sh_ plugins "$here/../../../zig-out/plugins/org.beetlebug.ownship.wasm"
+sh_ plugins
 for name in signalk nmea0183; do run "odd-$name" sh "$here/odd.sh" "$program" $name; done
 tcl water "$made" -76.47 38.97
 boat boat

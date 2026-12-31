@@ -393,7 +393,7 @@ void lookout_set_boat(lookout *h, double draft_m, double clearance_m, int known)
 /* The warning of a danger on the chart ahead of the boat: 1 is on, and it is on until the
  * first call. It looks along the course for the next minute, and half a minute for land and
  * for water that is less deep than the safety contour. It needs a position, a course, a
- * speed of more than 0.75 m/s, and the plugins. No warning does not say that the way is
+ * speed of more than 0.75 m/s. No warning does not say that the way is
  * safe. A warning says that nobody looks ahead: at once when the chart is a picture or one
  * from the network with no chart of ours under it, and after half a minute when the chart
  * gives no answer, when no chart of ours has the water at the boat, or when the position

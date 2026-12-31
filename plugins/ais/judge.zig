@@ -1,6 +1,5 @@
 //! The ruling of the collision alarm: which ship comes too close, which one is old, and what
-//! the mariner reads about it. Both versions of the plugin run this file, so the tests of
-//! `test/ais_alarm.zig` hold for both. It draws nothing.
+//! the mariner reads about it. It draws nothing. Its cases are in `ztk/test/app/alarm.test`.
 //!
 //! `Target` is one ship as the interface of the plugin gives it, and `Host` is Lookout:
 //!
@@ -10,7 +9,7 @@
 //!   log(text) void
 
 const std = @import("std");
-const nav = @import("lk2");
+const nav = @import("nav");
 const cpa = @import("cpa.zig");
 const aton = @import("aton.zig");
 const age = @import("age.zig");

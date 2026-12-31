@@ -70,44 +70,6 @@ pub const Severity = enum(c_int) { notice = 0, warning = 1, alarm = 2, _ };
 /// `lookout_alert`
 pub const Alert = extern struct { id: u64, plugin: Text, title: Text, body: Text, severity: Severity, acknowledged: c_int, raised: i64, ended: i64 };
 
-/// `lookout_plugins`
-pub const Plugins = opaque {};
-/// `lookout_plugin`
-pub const Plugin = extern struct { id: Text, name: Text, version: Text, status: Text, origin: c_int, live: c_int };
-/// `lookout_plugin_capability`
-pub const Right = extern struct { name: Text, sentence: Text, granted: c_int };
-/// `lookout_plugin_service`
-pub const Service = extern struct { type: Text };
-/// `lookout_plugin_setting_kind`
-pub const SettingKind = enum(c_int) { number = 0, toggle = 1, text = 2, list = 3, _ };
-/// `lookout_plugin_setting`
-pub const Setting = extern struct {
-    key: Text,
-    label: Text,
-    desc: Text = null,
-    group: Text = null,
-    kind: SettingKind,
-    section: c_int = 0,
-    unit: Text = null,
-    min: f64 = 0,
-    max: f64 = 0,
-    default_number: f64 = 0,
-    default_text: Text = null,
-    placeholder: Text = null,
-    optional: c_int = 0,
-    max_text: usize = 0,
-    footer: Text = null,
-    empty: Text = null,
-    add_label: Text = null,
-    switch_key: Text = null,
-    max_items: usize = 0,
-    value: f64 = 0,
-};
-/// `lookout_plugin_item`
-pub const Item = extern struct { id: Text };
-/// `lookout_plugin_value`
-pub const ItemValue = extern struct { key: Text, kind: SettingKind, number: f64, text: Text };
-
 /// `lookout_store`, the settings file
 pub const Store = opaque {};
 /// `LOOKOUT_STORE_PLUGINS`
@@ -325,7 +287,7 @@ pub const Link = extern struct { url: Text, name: Text };
 pub const LinkState = extern struct { active: Text, attribution: Text, err: Text, busy: c_int, missing: c_int = 0, lacks: Text = "" };
 
 /// `LOOKOUT_GUEST_*`
-pub const GuestCall = enum(c_int) { publish, ships, alarm, @"alarm-over", tcp, udp, @"web-socket", http, send, end, load, save };
+pub const GuestCall = enum(c_int) { publish, ships, alarm, @"alarm-over", tcp, udp, @"web-socket", http, send, end, load, save, changed };
 
 /// `lookout_guest_event`
 pub const GuestEvent = extern struct {
@@ -464,7 +426,6 @@ pub const Api = struct {
     alerts_all: *const fn (*const Alerts, *usize) callconv(.c) List(Alert),
     alert_ack: *const fn (*Handle, u64) callconv(.c) c_int,
     alert_place: *const fn (*Handle, u64, *f64, *f64, *f64) callconv(.c) c_int,
-    plugins_load: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
     charts_count: *const fn (*Handle) callconv(.c) u32,
     charts_add: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
     chart_outdated: *const fn (*Handle, u32) callconv(.c) ?[*:0]const u8,
@@ -476,29 +437,6 @@ pub const Api = struct {
     chart_refused: *const fn (*Handle, u32, *[*:0]const u8) callconv(.c) ?[*:0]const u8,
     chart_lacking: *const fn (*Handle, u32) callconv(.c) ?[*:0]const u8,
     chart_faults: *const fn (*Handle) callconv(.c) u32,
-    plugins_load_installed: *const fn (*Handle) callconv(.c) c_int,
-    plugin_inspect: *const fn (*Handle, [*:0]const u8, *usize) callconv(.c) ?[*]const u8,
-    /// Null when it worked, else the reason.
-    plugin_install: *const fn (*Handle, [*:0]const u8) callconv(.c) Text,
-    plugin_uninstall: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
-    /// 1 when a plugin took the file, 0 when none reads this kind, -1 when it failed.
-    open_file: *const fn (*Handle, [*:0]const u8) callconv(.c) c_int,
-    plugin_grant: *const fn (*Handle, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int,
-    plugin_rights: *const fn (*const Plugin, *usize) callconv(.c) List(Right),
-    right_allows: *const fn (*const Right, *usize) callconv(.c) ?[*]const Text,
-    setting_services: *const fn (*const Setting, *usize) callconv(.c) List(Service),
-    service_values: *const fn (*const Service, *usize) callconv(.c) List(ItemValue),
-    plugins_read: *const fn (*Handle) callconv(.c) ?*Plugins,
-    plugins_free: *const fn (*Plugins) callconv(.c) void,
-    plugins_all: *const fn (*const Plugins, *usize) callconv(.c) List(Plugin),
-    plugins_find: *const fn (*const Plugins, [*:0]const u8) callconv(.c) ?*const Plugin,
-    plugin_settings: *const fn (*const Plugin, *usize) callconv(.c) List(Setting),
-    setting_fields: *const fn (*const Setting, *usize) callconv(.c) List(Setting),
-    setting_items: *const fn (*const Setting, *usize) callconv(.c) List(Item),
-    item_values: *const fn (*const Item, *usize) callconv(.c) List(ItemValue),
-    config_get: *const fn (*Handle, [*:0]const u8, *usize) callconv(.c) ?[*]const u8,
-    config_set: *const fn (*Handle, [*:0]const u8, [*:0]const u8) callconv(.c) c_int,
-    config_saved: *const fn (*Handle, [*:0]const u8, [*:0]const u8) callconv(.c) c_int,
     store_keys: *const fn (*Store, [*:0]const u8, *usize) callconv(.c) ?[*]const Text,
     store_text: *const fn (*Store, [*:0]const u8, [*:0]const u8) callconv(.c) Text,
     store_set_text: *const fn (*Store, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void,
@@ -629,7 +567,6 @@ pub const core: Api = .{
     .alerts_all = lookout_alerts_all,
     .alert_ack = lookout_plugin_alert_ack,
     .alert_place = lookout_alert_place,
-    .plugins_load = lookout_plugins_load,
     .charts_count = lookout_charts_count,
     .charts_add = lookout_charts_add,
     .chart_outdated = lookout_chart_outdated,
@@ -641,27 +578,6 @@ pub const core: Api = .{
     .chart_refused = lookout_chart_refused,
     .chart_lacking = lookout_chart_lacking,
     .chart_faults = lookout_chart_faults,
-    .plugins_load_installed = lookout_plugins_load_installed,
-    .plugin_inspect = lookout_plugin_inspect,
-    .plugin_install = lookout_plugin_install,
-    .plugin_uninstall = lookout_plugin_uninstall,
-    .open_file = lookout_open_file,
-    .plugin_grant = lookout_plugin_grant_set,
-    .plugin_rights = lookout_plugin_capabilities,
-    .right_allows = lookout_plugin_capability_allows,
-    .setting_services = lookout_plugin_setting_services,
-    .service_values = lookout_plugin_service_values,
-    .plugins_read = lookout_plugins_read,
-    .plugins_free = lookout_plugins_free,
-    .plugins_all = lookout_plugins_all,
-    .plugins_find = lookout_plugins_find,
-    .plugin_settings = lookout_plugin_settings,
-    .setting_fields = lookout_plugin_setting_fields,
-    .setting_items = lookout_plugin_setting_items,
-    .item_values = lookout_plugin_item_values,
-    .config_get = lookout_plugin_config_get,
-    .config_set = lookout_plugin_config_set,
-    .config_saved = lookout_plugin_config_saved,
     .store_keys = lookout_store_keys,
     .store_text = lookout_store_text,
     .store_set_text = lookout_store_set_text,
@@ -878,28 +794,6 @@ extern fn lookout_pick_rows(f: *const Feature, out_n: *usize) List(Row);
 extern fn lookout_pick_source(f: *const Feature, out_n: *usize) List(Row);
 extern fn lookout_aux_file(h: *Handle, cell: [*:0]const u8, name: [*:0]const u8, bytes: *?[*]const u8, len: *usize, mime: *Text) void;
 // include/lookout-plugins.h
-extern fn lookout_plugins_load(h: *Handle, dir: [*:0]const u8) c_int;
-extern fn lookout_plugins_load_installed(h: *Handle) c_int;
-extern fn lookout_plugin_inspect(h: *Handle, path: [*:0]const u8, out_len: *usize) ?[*]const u8;
-extern fn lookout_plugin_install(h: *Handle, path: [*:0]const u8) Text;
-extern fn lookout_plugin_uninstall(h: *Handle, id: [*:0]const u8) c_int;
-extern fn lookout_open_file(h: *Handle, path: [*:0]const u8) c_int;
-extern fn lookout_plugin_grant_set(h: *Handle, id: [*:0]const u8, cap: [*:0]const u8, on: c_int) c_int;
-extern fn lookout_plugin_capabilities(p: *const Plugin, out_n: *usize) List(Right);
-extern fn lookout_plugin_capability_allows(r: *const Right, out_n: *usize) ?[*]const Text;
-extern fn lookout_plugin_setting_services(s: *const Setting, out_n: *usize) List(Service);
-extern fn lookout_plugin_service_values(s: *const Service, out_n: *usize) List(ItemValue);
-extern fn lookout_plugins_read(h: *Handle) ?*Plugins;
-extern fn lookout_plugins_free(p: *Plugins) void;
-extern fn lookout_plugins_all(p: *const Plugins, out_n: *usize) List(Plugin);
-extern fn lookout_plugins_find(p: *const Plugins, id: [*:0]const u8) ?*const Plugin;
-extern fn lookout_plugin_settings(p: *const Plugin, out_n: *usize) List(Setting);
-extern fn lookout_plugin_setting_fields(s: *const Setting, out_n: *usize) List(Setting);
-extern fn lookout_plugin_setting_items(s: *const Setting, out_n: *usize) List(Item);
-extern fn lookout_plugin_item_values(i: *const Item, out_n: *usize) List(ItemValue);
-extern fn lookout_plugin_config_get(h: *Handle, id: [*:0]const u8, out_len: *usize) ?[*]const u8;
-extern fn lookout_plugin_config_set(h: *Handle, id: [*:0]const u8, json: [*:0]const u8) c_int;
-extern fn lookout_plugin_config_saved(h: *Handle, id: [*:0]const u8, json: [*:0]const u8) c_int;
 extern fn lookout_marker_add(h: *Handle, lon: f64, lat: f64) u64;
 extern fn lookout_marker_count(h: *Handle) u32;
 extern fn lookout_marker_get(h: *Handle, i: u32, out: *Marker) c_int;

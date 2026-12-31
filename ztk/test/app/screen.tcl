@@ -8,7 +8,6 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-source [file join $root test/app/plugins.tcl]
 foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/others hud/scale hud/picture hud/buttons hud/sides hud/fix hud/ships qr hud/here hud/change hud/choose hud/facts hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins settings/bar boat/nearby boat/tables settings/advanced guest guest/core guest/layer guest/settings guest/record guest/package licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
@@ -51,20 +50,38 @@ proc lan::server {type name host port} {
 
 proc core::tell {args} { foreach e $args { event generate . <<Lookout$e>> }; update }
 
-# The five plugins. ::core::set has the values that a person changed, ID to
-# {KEY VALUE ...}, and ::core::answer the state of each connection.
-proc core::plugins {} {
-    lmap p $::core::plugins {
-        set id [dict get $p id]
-        set items {}
-        dict set p settings [lmap s [dict get $p settings] {
-            set key [dict get $s key]
-            if {[dict exists $::core::config $id $key]} { dict set s value [dict get $::core::config $id $key] }
-            if {[dict get $s kind] eq "list"} { foreach r [dict get $s value] { lappend items [dict create id [dict get $r id] state $::core::answer detail ""] } }
-            set s
-        }]
-        dict set p items $items
-        set p
+# The plugins of the app, each with its manifest and no module, so nothing of them runs.
+proc bundled {} {
+    foreach v {all chosen allowed statuses stopped silent places} { set ::guest::$v {} }
+    foreach name {ais laylines nmea0183 ownship signalk} {
+        if {![info exists ::manifests($name)]} {
+            set f [open [file join $::root app/guests/$name.json]]
+            fconfigure $f -encoding utf-8
+            set ::manifests($name) [dict replace [ztcl::json parse [read $f]] work 0]
+            close $f
+        }
+        guest::offer $::manifests($name) ""
+    }
+}
+# Every connection in the settings has the state NOW.
+proc linked {now {detail ""}} {
+    dict for {id p} $::guest::all {
+        foreach s [dict get $p settings] {
+            if {[dict get $s kind] eq "list"} { foreach item [guest::Chosen $id [dict get $s key]] { dict set ::guest::statuses $id [dict get $item id] [list $now $detail] } }
+        }
+    }
+}
+# A package with no file: ::core::file is what is in it, or nothing when it is damaged.
+# package.test has the true one.
+proc unpacked {} {
+    proc ::package::offer {path} {
+        lappend ::core::calls [list package offer $path]
+        if {$::core::file eq ""} { return -code error "The file is damaged, or it is no plugin." }
+        return $::core::file
+    }
+    proc ::package::install {path} {
+        lappend ::core::calls [list package install $path]
+        guest::offer [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed] ""
     }
 }
 
@@ -110,7 +127,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open opens 1 cores 1 building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
-        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} loading 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} loading 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 file {} scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -215,25 +232,6 @@ proc core::screen {} {
             list { return $::core::alerts }
             place { {*}[lindex $args end] ok [expr {[dict exists $::core::danger [lindex $args 0]] ? [dict get $::core::danger [lindex $args 0]] : $::core::danger}] }
         }
-    }
-    does plugin {verb args} {
-        if {$verb eq "config" && [llength $args] == 4} {
-            foreach {key value} [lindex $args 1] { dict set ::core::config [lindex $args 0] $key $value }
-        }
-        set id [lindex $args 0]
-        switch $verb {
-            open { {*}[lindex $args end] {*}[switch [file extension $id] .grib2 { list ok 1 } .two { list error "two plugins read it" } default { list ok 0 }]; return }
-            inspect { if {$::core::file eq ""} { {*}[lindex $args end] error "a.lkplug is not a plugin package this host can read."; return } }
-            install { lappend ::core::plugins [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed live 1 state running detail "" items {} rights {} settings {}] }
-            uninstall { set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq $id} continue; set p }] }
-            grant {
-                set ::core::plugins [lmap p $::core::plugins {
-                    if {[dict get $p id] eq $id} { dict set p rights [lmap r [dict get $p rights] { if {[dict get $r id] eq [lindex $args 1]} { dict set r on [lindex $args 2] }; set r }] }
-                    set p
-                }]
-            }
-        }
-        {*}[lindex $args end] ok [switch $verb list core::plugins inspect { set ::core::file } default { string cat "" }]
     }
     # What a plugin of the app asks the core. ::core::refuses has the calls that fail, and
     # each connection gets the next number. ::core::news has the events of `take`.
@@ -345,6 +343,7 @@ proc screen_on {device args} {
     array unset ::app::listeners
     set ::app::listeners {}
     core::screen
+    bundled
     after cancel $::plugin::next
     after cancel plugin::Hear
     after cancel $::table::next
@@ -352,8 +351,10 @@ proc screen_on {device args} {
     after cancel $::tip::next
     foreach {name value} {rows {} watched 0 early 1 sort cpa down 0 next ""} { set ::table::$name $value }
     set ::guest::judged {}
-    foreach {name value} $args { if {$name eq "table"} { vessels $value } else { set ::core::$name $value } }
-    foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
+    foreach {name value} $args {
+        switch $name { table { vessels $value } chosen { set ::guest::chosen $value } default { set ::core::$name $value } }
+    }
+    foreach {name value} {all {} next ""} { set ::plugin::$name $value }
     set ::noaa::aim ""
     set ::noaa::seen {0 0}
     proc ::screen::insets {} { tk insets . }

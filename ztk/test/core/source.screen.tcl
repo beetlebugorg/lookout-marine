@@ -18,7 +18,7 @@ proc says {pattern} { expr {[lsearch -glob [words] $pattern] >= 0} }
 proc check {what condition} {
     set end [expr {[clock milliseconds] + 15000}]
     while {![uplevel #0 [list expr $condition]]} {
-        if {[clock milliseconds] > $end} { puts "FAILED $what: [words]\n$::plugin::all"; exit 1 }
+        if {[clock milliseconds] > $end} { puts "FAILED $what: [words]\n[guest::Listed]"; exit 1 }
         # With no display the timers run at once, so this waits by the clock.
         set ::tick 0; after 5 {set ::tick 1}; vwait ::tick
     }

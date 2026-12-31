@@ -31,7 +31,6 @@ pub const Event = enum {
     LookoutRaster,
     LookoutOnline,
     LookoutNoaa,
-    LookoutPlugins,
     LookoutGuests,
     LookoutShips,
 
@@ -46,10 +45,9 @@ pub const Event = enum {
         LookoutRaster: bool = false,
         LookoutOnline: bool = false,
         LookoutNoaa: bool = false,
-        LookoutPlugins: bool = false,
         LookoutGuests: bool = false,
         LookoutShips: bool = false,
-        unused: u19 = 0,
+        unused: u20 = 0,
     };
 };
 

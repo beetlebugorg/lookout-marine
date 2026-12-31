@@ -24,15 +24,14 @@ extern "C" {
  *       "license_short":"BSD-2-Clause",
  *       "license_note":"...","version":"1.0.0","commit":"25bd7eb...",
  *       "pinned_in":"build.zig.zon","copyright":"...","url":"...",
- *       "shells":["android","ztk-linux","ztk-macos","ztk-windows","ztk-ios","ztk-android"],
+ *       "shells":["ztk-linux","ztk-macos","ztk-windows","ztk-ios","ztk-android"],
  *       "text":"<the full license text>","notice":""}]}
  *
  * `app` is this app's own terms. It is not a component and does not belong in
  * the component count.
  *
- * `shells` is which builds carry that component: "android" for the app in
- * android/, and "ztk-linux", "ztk-macos", "ztk-windows", "ztk-ios" or
- * "ztk-android" for the app in ztk/. One manifest serves every build, so a shell draws the
+ * `shells` is which builds carry that component: "ztk-linux", "ztk-macos",
+ * "ztk-windows", "ztk-ios" or "ztk-android". One manifest serves every build, so a shell draws the
  * entries that name it and no others.
  *
  * `license_short` names the same terms in twenty characters or less, for the
@@ -84,7 +83,7 @@ typedef struct {
     const char *notice;
 } lookout_license;
 
-/* The components `shell` ships with: "android", "ztk-linux", "ztk-macos",
+/* The components `shell` ships with: "ztk-linux", "ztk-macos",
  * "ztk-windows", "ztk-ios" or "ztk-android". One manifest serves every build, so a shell reads the entries
  * that name it and no others. A shell the manifest never names gets this app's
  * terms and no components. NULL only when the read cannot be allocated. */

@@ -1,7 +1,7 @@
 # The core
 
 Rendering, the camera, the raster underlay, the C API in `include/lookout.h`,
-and the plugin host under `src/plugin/`.
+and the core's side of the plugins under `src/plugin/`.
 
 ## What must stay true
 

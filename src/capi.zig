@@ -17,11 +17,11 @@ const lk = @import("root.zig");
 const cc = @import("c.zig").c;
 const owned = @import("owned");
 
-/// The plugin host, for the install surface below. Present only when the
+/// What the core has for the plugins of the app. Present only when the
 /// build has one; every entry point checks, so a build without plugins keeps
 /// exporting the symbols and answers "no".
 pub const plugins_enabled = @import("build_options").plugins;
-pub const phost = if (plugins_enabled) @import("plugin/host.zig") else struct {};
+pub const phost = if (plugins_enabled) @import("plugin/guest.zig") else struct {};
 
 pub const capi_io = std.Io.Threaded.global_single_threaded.io();
 
@@ -841,11 +841,4 @@ comptime {
     _ = @import("capi/settings.zig");
     _ = @import("capi/plugins.zig");
     _ = @import("capi/setup.zig");
-    // The Android Java shell's JNI natives ride in the same archive (they
-    // wrap this C ABI for org.beetlebug.lookout.Lookout). Only an android
-    // target analyzes the file: it takes the NDK's jni.h, which only the
-    // NDK sysroot holds.
-    if (builtin.abi.isAndroid()) {
-        _ = @import("jni_android.zig");
-    }
 }

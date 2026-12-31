@@ -64,11 +64,6 @@ proc chart::Dropped {files} {
     if {[winfo exists .start]} { start::close }
     foreach f $files { if {[plugin::Is $f]} { plugin::Offer $f } }
     set files [lmap f $files { if {[plugin::Is $f]} continue; set f }]
-    foreach f $files {
-        if {[IsChart $f]} continue
-        set files [lmap g $files { if {$g eq $f} continue; set g }]
-        ::lookout::plugin open $f -command [list chart::Offered $f]
-    }
     if {$files ne ""} { List $files }
 }
 
@@ -78,18 +73,11 @@ proc chart::List {files} {
 }
 
 # 1 for a folder and for a kind of file that is a chart for sure. Each other file
-# can be one that a plugin reads, for example a forecast.
+# is a plugin, or the page Charts says what is wrong with it.
 proc chart::IsChart {path} {
     if {[string tolower [file extension $path]] in {"" .000 .zip .pmtiles .kap .mbtiles}} { return 1 }
     # A disk that says no is no folder.
     try { file isdirectory $path } on error {} { return 0 }
-}
-
-# A plugin took the file, or no plugin reads this kind, and then it can only be a
-# chart.
-proc chart::Offered {path how what} {
-    if {$how ne "ok"} { screen::note "[file tail $path] did not open: $what." 1; return }
-    if {$what} { screen::note "[file tail $path] is open." } else { List [list $path] }
 }
 
 proc chart::Given {files} {

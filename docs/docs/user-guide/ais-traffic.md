@@ -23,8 +23,8 @@ Two lines run out of the triangle, the same pair as on
 
 - **The heading line** is solid and short. It is where the ship's bow points.
   A ship that has not reported a heading flies no heading line.
-- **The course vector** is dashed and reaches as far as the ship will travel
-  in the time you set. A ship under about 0.4 knots flies no vector, so a
+- **The course line** is dashed and reaches as far as the ship will travel
+  in the time you set. A ship under about 0.4 knots flies no course line, so a
   ship at anchor is a bare triangle.
 
 **A red circle with a cross in it is somebody in need:** a person in the water, a life
@@ -66,7 +66,7 @@ than a triangle.
   aid and there is nothing in the water. Do not expect to sight anything there,
   by day or by night.
 
-An aid flies no heading line and no vector, and never has a CPA. Its card gives
+An aid flies no heading line and no course line, and never has a CPA. Its card gives
 the MMSI, the kind of mark, whether it is virtual, and whether it is on station.
 
 An aid that reports itself **off position** is amber on the
@@ -145,13 +145,13 @@ your device, and can be too quiet to hear. If the device has no sound, the banne
 Without a position of your own, no collision alarm can come. The ships still show. When
 the position stops for half a minute, an alarm sounds.
 
-## Setting how far the course vectors reach
+## Setting how far the course lines reach
 
 ![The page Ships](../img/settings-ships.webp)
 
 **Course lines**, on the page **Ships**, is how many minutes ahead each
 ship's dashed line is drawn. Six minutes is the start, and it takes 1 to 24. A
-longer vector shows which ships are converging on you. A shorter one keeps a
+longer line shows which ships are converging on you. A shorter one keeps a
 crowded harbor readable. It changes the ships' lines only, not your own
 boat's.
 

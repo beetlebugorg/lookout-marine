@@ -151,7 +151,7 @@ pub const Watch = struct {
 
 const t = std.testing;
 
-/// Runs a watch as the fanout does, ten times a second, for a boat that draws 1.7 m.
+/// Runs a watch as the broker does, ten times a second, for a boat that draws 1.7 m.
 const Run = struct {
     w: Watch = .{},
     boat: ?Boat = .{ .draft = 1.7, .clearance = 0.6 },
