@@ -2,8 +2,8 @@
 //!
 //! NMEA 0183 is the wire format of the instruments of a boat: one line for each value, with
 //! a checksum. A WiFi gateway repeats these lines over TCP. This plugin reads them and gives
-//! the values to the boat. The kit keeps the connections (`kit/links.zig`), and this file is
-//! only what each sentence means.
+//! the values to the boat. The module `lookout` keeps the connections (`lookout/links.zig`),
+//! and this file is only what each sentence means.
 //!
 //! EACH CONNECTION IS A SOURCE. The app takes the first one with a good value, in the order
 //! of the person.
@@ -20,18 +20,18 @@
 //! their age with its own clock, and a receiver with a wrong date would send only old ones.
 
 const std = @import("std");
-const kit = @import("kit");
+const lookout = @import("lookout");
 const nav = @import("nav");
 const parser = @import("parser.zig");
 const paths = @import("paths.zig");
 const datum = @import("datum.zig");
 const Frozen = @import("frozen.zig").Frozen;
-const boat = kit.boat;
+const boat = lookout.boat;
 
 /// The standard has 82 bytes at most. The feeder drops a longer line.
 const max_line = 128;
 
-const Links = kit.Links(struct {
+const Links = lookout.Links(struct {
     pub const list = "connections";
     pub const none = "It has no connection yet";
     pub const State = Stream;
@@ -93,7 +93,7 @@ fn monoMs() i64 {
 }
 
 fn read(link: *Links.Link, bytes: []const u8) void {
-    var values: kit.Values = .{ .source = link.id() };
+    var values: lookout.Values = .{ .source = link.id() };
     var lines = link.state.feeder.feed(bytes);
     while (lines.next()) |line| {
         // The feeder gives whole lines with a good checksum.
@@ -108,7 +108,7 @@ fn read(link: *Links.Link, bytes: []const u8) void {
     values.send();
 }
 
-fn take(link: *Links.Link, out: *kit.Values, talker: []const u8, sentence: parser.Sentence) void {
+fn take(link: *Links.Link, out: *lookout.Values, talker: []const u8, sentence: parser.Sentence) void {
     const updates = paths.fromSentence(sentence);
     if (updates.slice().len == 0) return;
     const s = &link.state;

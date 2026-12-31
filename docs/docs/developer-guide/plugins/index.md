@@ -62,4 +62,4 @@ The interface is `lookout:plugin@1.0.0`. It can still change until the first rel
 - **A change that breaks a plugin makes version 2.0.0.** Lookout refuses a plugin for another first number, or for a newer version than its own, before any of its code runs.
 - **To close a security hole, a function can give less or refuse in any version.** It keeps its name and its types, and the release notes say it. So check the result of each call.
 
-You write a plugin in any language that makes WebAssembly. The kit for Zig is in `ztk/plugins/kit`, and this guide uses it. For another language, read [Plugin reference](reference.md): each function is an import of the module `lookout`.
+You write a plugin in any language that makes WebAssembly. The module `lookout` for Zig is in `ztk/plugins/lookout`, and this guide uses it. For another language, read [Plugin reference](reference.md): each function is an import of the WebAssembly module `lookout`.

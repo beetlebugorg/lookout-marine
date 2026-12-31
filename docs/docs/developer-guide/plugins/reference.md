@@ -6,7 +6,7 @@ title: Plugin reference
 
 Each function that a plugin can call, from `ztk/app/guests/lookout.wit`. This page is made from that file, so change the file and not the page. The panel of a plugin also has the 91 functions of ztk, in `tk.wit`.
 
-The kits write a name in the way of their language. `layer-line` is `kit.boat.layerLine` in Zig.
+The modules write a name in the way of their language. `layer-line` is `lookout.boat.layerLine` in Zig.
 
 - **Units:** meters, meters per second, degrees from true north, kelvin, and seconds.
 - **A failure** gives 0, false, NaN, an empty text, or the first case of an enum. `last-error` then says why in one sentence.

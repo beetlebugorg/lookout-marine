@@ -9,8 +9,8 @@
 //! Copyright (c) 2026 Jeremy Collins
 
 const std = @import("std");
-const kit = @import("kit");
-const boat = kit.boat;
+const lookout = @import("lookout");
+const boat = lookout.boat;
 
 const wind = "environment.wind.directionTrue";
 const heading = "navigation.headingTrue";
@@ -22,7 +22,7 @@ const place = "navigation.position";
 const slow = 1852.0 / 3600.0;
 const mile = 1852.0;
 
-var lines: [2]kit.Line = .{ .{ .color = .port }, .{ .color = .starboard } };
+var lines: [2]lookout.Line = .{ .{ .color = .port }, .{ .color = .starboard } };
 var leg: Leg = .{};
 var room: [160]u8 = undefined;
 

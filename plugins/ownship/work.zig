@@ -18,11 +18,11 @@
 //! Copyright (c) 2026 Jeremy Collins
 
 const std = @import("std");
-const kit = @import("kit");
+const lookout = @import("lookout");
 const nav = @import("nav");
 const Bow = @import("bow.zig").Bow;
 const trk = @import("track.zig");
-const boat = kit.boat;
+const boat = lookout.boat;
 
 const place = "navigation.position";
 const heading = "navigation.headingTrue";
@@ -42,12 +42,12 @@ const still_mps = 0.05;
 const track_min_ms = 500;
 const track_min_m = 2.0;
 
-var hull: kit.Sign = .{ .sign = .boat, .color = .boat, .follow = true };
-var last: kit.Sign = .{ .sign = .boat, .color = .boat, .old = true };
-var bow_line: kit.Line = .{ .color = .boat, .width = 2, .follow = true };
-var course_line: kit.Line = .{ .color = .boat, .follow = true };
-var ring: kit.Sign = .{ .sign = .ring, .color = .boat };
-var track_line: kit.Line = .{ .color = .track };
+var hull: lookout.Sign = .{ .sign = .boat, .color = .boat, .follow = true };
+var last: lookout.Sign = .{ .sign = .boat, .color = .boat, .old = true };
+var bow_line: lookout.Line = .{ .color = .boat, .width = 2, .follow = true };
+var course_line: lookout.Line = .{ .color = .boat, .follow = true };
+var ring: lookout.Sign = .{ .sign = .ring, .color = .boat };
+var track_line: lookout.Line = .{ .color = .track };
 
 var bow: Bow = .{};
 var track: trk.Track = .{};
@@ -131,7 +131,7 @@ fn here() ?nav.Point {
     return if (at.valid()) at else null;
 }
 
-fn line(l: *kit.Line, from: nav.Point, to: nav.Point) void {
+fn line(l: *lookout.Line, from: nav.Point, to: nav.Point) void {
     l.show(&.{ from.lat, from.lon, to.lat, to.lon });
 }
 

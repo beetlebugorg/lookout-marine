@@ -1,6 +1,6 @@
-# Writes the Zig kit of a plugin from its two interfaces:
+# Writes the Zig module of a plugin from its two interfaces:
 #
-#   ztk --headless --allow file,channels kit.tcl TK.WIT     kit/tk.zig, kit/lookout.zig
+#   ztk --headless --allow file,channels lookout.tcl TK.WIT     lookout/tk.zig, lookout/boat.zig
 #
 # TK.WIT is src/library/wasm/tk.wit of ztk. A function of a WIT file gets its
 # comment, its types, and a name in the way of Zig. A handle is a type of its own,
@@ -11,13 +11,13 @@ proc camel {name} { set out ""; foreach w [split $name -] { append out [expr {$o
 proc title {name} { set n [camel $name]; return [string toupper [string index $n 0]][string range $n 1 end] }
 proc word {name} { set n [string map {- _} $name]; return [expr {$n in {error align var const fn type struct enum test and or} ? "@\"$n\"" : $n}] }
 
-proc kit {file out} {
+proc write {file out} {
     set f [open $file]; fconfigure $f -encoding utf-8; set text [read $f]; close $f
     regexp {interface\s+([\w-]+)\s*\{} $text -> module
     set text [string range $text [string first "interface $module \{" $text] end]
     set code [regsub -all -line {//.*$} $text ""]
     set kinds {s32 s32 u32 u32 f64 f64 bool bool string string list<string> words list<u8> bytes list<f64> f64s}
-    set head "//! The interface `$module` for Zig. Written by kit.tcl from [file tail $file]: do not edit.\n\n"
+    set head "//! The interface `$module` for Zig. Written by lookout.tcl from [file tail $file]: do not edit.\n\n"
     append head {const std = @import("std");} "\n\n"
     foreach {- name type} [regexp -all -inline {type\s+([\w-]+)\s*=\s*([\w<>-]+)\s*;} $code] {
         if {$name eq "callback"} { dict set kinds callback callback; continue }
@@ -113,5 +113,5 @@ fn packWords(words: []const []const u8) []u8 {
 }
 
 set here [file dirname [file normalize [info script]]]
-kit [lindex $argv 0] [file join $here kit tk.zig]
-kit [file join $here .. app guests lookout.wit] [file join $here kit lookout.zig]
+write [lindex $argv 0] [file join $here lookout tk.zig]
+write [file join $here .. app guests lookout.wit] [file join $here lookout boat.zig]

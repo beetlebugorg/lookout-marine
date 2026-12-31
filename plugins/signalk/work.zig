@@ -3,7 +3,7 @@
 //!
 //! A Signal K server on the boat collects each instrument that it can reach. It sends the
 //! values as small JSON texts that name a path and a value. This plugin knows the paths of
-//! the boat among them (`delta.zig`) and gives them on. The kit keeps the connections.
+//! the boat among them (`delta.zig`) and gives them on. The module `lookout` keeps the connections.
 //!
 //! EACH SERVER IS A SOURCE. The app takes the first one with a good value, in the order of
 //! the person.
@@ -20,13 +20,13 @@
 //! Without that, each new connection makes a dead instrument look alive (`delta.cachedAgeMs`).
 
 const std = @import("std");
-const kit = @import("kit");
+const lookout = @import("lookout");
 const nav = @import("nav");
 const delta = @import("delta.zig");
 const transport = @import("transport.zig");
-const boat = kit.boat;
+const boat = lookout.boat;
 
-const Links = kit.Links(struct {
+const Links = lookout.Links(struct {
     pub const list = "servers";
     pub const address: []const []const u8 = &.{ "host", "port", "websocket" };
     pub const counts = "deltas";
@@ -180,7 +180,7 @@ fn none(of: anytype, comptime says: []const u8) f64 {
 fn own(link: *Links.Link, updates: delta.Updates) void {
     const s = &link.state;
     if (updates.mmsi) |mmsi| s.own_mmsi = mmsi;
-    var out: kit.Values = .{ .source = link.id() };
+    var out: lookout.Values = .{ .source = link.id() };
     const nan = std.math.nan(f64);
     const now = monoMs();
     // The variation first: a compass can send it behind the heading in one text.

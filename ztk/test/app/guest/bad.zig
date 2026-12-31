@@ -4,9 +4,9 @@
 //! Copyright (c) 2026 Jeremy Collins
 
 const std = @import("std");
-const kit = @import("kit");
-const tk = kit.tk;
-const boat = kit.boat;
+const lookout = @import("lookout");
+const tk = lookout.tk;
+const boat = lookout.boat;
 
 var words: tk.Widget = .none;
 var room: [256]u8 = undefined;

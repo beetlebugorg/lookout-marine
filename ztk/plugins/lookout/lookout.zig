@@ -1,17 +1,17 @@
-//! The kit of a plugin of Lookout Marine in Zig: `tk` is its panel, and `boat`
+//! The module of a plugin of Lookout Marine in Zig: `tk` is its panel, and `boat`
 //! is the boat, the ships, the chart, and the network (../lookout.wit).
 //!
-//!   const kit = @import("kit");
+//!   const lookout = @import("lookout");
 //!   export fn app_init() void { ... }     // the panel opens
 
 pub const tk = @import("tk.zig");
-pub const boat = @import("lookout.zig");
+pub const boat = @import("boat.zig");
 /// The connections that a person keeps, such as the gateways of a boat
 pub const Links = @import("links.zig").Links;
 
 /// The values of one piece of data. They go to the boat together.
 ///
-///   var values: kit.Values = .{ .source = link.id() };
+///   var values: lookout.Values = .{ .source = link.id() };
 ///   values.add("environment.depth.belowTransducer", 4.2, 0);
 ///   values.send();
 pub const Values = struct {
@@ -55,7 +55,7 @@ pub fn number(key: []const u8) f64 {
 
 /// One line of the layer, which is there or not:
 ///
-///   var course: kit.Line = .{ .color = .boat, .width = 1.5 };
+///   var course: lookout.Line = .{ .color = .boat, .width = 1.5 };
 ///   course.show(&.{ 38.97, -76.47, 38.98, -76.46 });
 ///   course.hide();
 pub const Line = struct {
@@ -118,7 +118,7 @@ pub const Sign = struct {
     }
 };
 
-/// The words of a list that a function gave: `var w: kit.Words = .{ .rest = boat.settingItems(...) };`
+/// The words of a list that a function gave: `var w: lookout.Words = .{ .rest = boat.settingItems(...) };`
 pub const Words = struct {
     rest: []const u8,
 

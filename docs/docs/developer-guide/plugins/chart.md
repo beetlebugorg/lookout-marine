@@ -11,11 +11,11 @@ Your plugin has one layer on the chart. It lies above the chart and below each a
 An item is a line, an area, a sign, or a text. Its points are latitude and longitude, one after the other. It stays until you delete it.
 
 ```zig
-const kit = @import("kit");
-const boat = kit.boat;
+const lookout = @import("lookout");
+const boat = lookout.boat;
 
-var course: kit.Line = .{ .color = .port, .width = 1.5, .dash = true };
-var buoy: kit.Sign = .{ .sign = .mark, .color = .warning };
+var course: lookout.Line = .{ .color = .port, .width = 1.5, .dash = true };
+var buoy: lookout.Sign = .{ .sign = .mark, .color = .warning };
 
 export fn work_init() void {
     course.show(&.{ 38.97, -76.46, 38.99, -76.45 });
@@ -24,7 +24,7 @@ export fn work_init() void {
 }
 ```
 
-`kit.Line` and `kit.Sign` keep the item for you. `show` makes it or moves it, and `hide` takes it away. For an area or a text, call `boat.layerArea` and `boat.layerText`.
+`lookout.Line` and `lookout.Sign` keep the item for you. `show` makes it or moves it, and `hide` takes it away. For an area or a text, call `boat.layerArea` and `boat.layerText`.
 
 - **Lookout draws, and the plugin does not.** It moves your items with the chart in the same frame. Do nothing when the chart moves.
 - **A color is a name,** such as `.port` or `.danger`. So it is right by day and by night.
@@ -42,8 +42,8 @@ The plugin of the ships is in `plugins/ais/work.zig`.
 ## Raising an alarm
 
 ```zig
-const kit = @import("kit");
-const boat = kit.boat;
+const lookout = @import("lookout");
+const boat = lookout.boat;
 const battery = "electrical.batteries.house.voltage";
 var seen = false;
 var low = false;

@@ -11,20 +11,20 @@ A plugin waits. Something happens on the boat, Lookout calls your function, and 
 A function that can cause an event takes a callback as its last parameter:
 
 ```zig
-const kit = @import("kit");
+const lookout = @import("lookout");
 
 export fn work_init() void {
-    _ = kit.boat.watch(&.{ "environment.wind.speedTrue", "environment.wind.directionTrue" }, wind);
-    _ = kit.boat.timer(60, true, minute);
+    _ = lookout.boat.watch(&.{ "environment.wind.speedTrue", "environment.wind.directionTrue" }, wind);
+    _ = lookout.boat.timer(60, true, minute);
 }
 
 fn wind() void {
-    const speed = kit.boat.value("environment.wind.speedTrue");
-    if (speed > 15) kit.boat.log("It blows.");
+    const speed = lookout.boat.value("environment.wind.speedTrue");
+    if (speed > 15) lookout.boat.log("It blows.");
 }
 
 fn minute() void {
-    kit.boat.log("One minute more.");
+    lookout.boat.log("One minute more.");
 }
 ```
 
@@ -63,7 +63,7 @@ A value has a path. The paths are those of Signal K: `navigation.position`, `nav
 | `healthOf(path)` | `good`, `old`, or `none` |
 | `age(path)` | The seconds since it came |
 
-**Look at `healthOf` before you act on a value.** A GPS that lost its power leaves its last position behind, and that place looks like any other. `kit.place()` gives the position only when it is good.
+**Look at `healthOf` before you act on a value.** A GPS that lost its power leaves its last position behind, and that place looks like any other. `lookout.place()` gives the position only when it is good.
 
 A boat can have two sources for one value, such as two GPS. Lookout takes the first good one, in the order of the person, and goes to the next when it gets old.
 
@@ -72,10 +72,10 @@ A boat can have two sources for one value, such as two GPS. Lookout takes the fi
 There is no bus. Plugins talk with values, as the instruments do. Put your id before the path, and the value is yours:
 
 ```zig
-const kit = @import("kit");
+const lookout = @import("lookout");
 
 export fn work_init() void {
-    _ = kit.boat.publish("polar", &.{"org.example.polar.target"}, &.{3.6}, 0);
+    _ = lookout.boat.publish("polar", &.{"org.example.polar.target"}, &.{3.6}, 0);
 }
 ```
 
@@ -86,22 +86,22 @@ Another plugin watches `org.example.polar.target`. It gets the age and the healt
 `tell` sends bytes to the other part of the same plugin, and `told` hears them:
 
 ```zig
-const kit = @import("kit");
-var words: kit.tk.Widget = .none;
+const lookout = @import("lookout");
+var words: lookout.tk.Widget = .none;
 var room: [100]u8 = undefined;
 
 export fn work_init() void {
-    kit.boat.tell("The work part runs.");
+    lookout.boat.tell("The work part runs.");
 }
 
 export fn app_init() void {
-    words = kit.tk.label(kit.tk.root());
-    kit.tk.pack(words, .top, .none, false, 0, 10);
-    _ = kit.boat.told(heard);
+    words = lookout.tk.label(lookout.tk.root());
+    lookout.tk.pack(words, .top, .none, false, 0, 10);
+    _ = lookout.boat.told(heard);
 }
 
 fn heard() void {
-    kit.tk.setStr(words, .text, kit.boat.eventData(&room));
+    lookout.tk.setStr(words, .text, lookout.boat.eventData(&room));
 }
 ```
 
