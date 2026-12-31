@@ -9,6 +9,7 @@
 #   choose::all            all that a person can look at: dicts with `id`, `name`,
 #                          `about`, `group` (own, scan, online), and `on` for the one now
 #   choose::take ID        shows it
+#   choose::Press ID       the same from the row, and the terms first for an online chart
 #   choose::star ID ?BOOL? 1 when it is a favorite, or makes it one
 #   choose::Row            the same pictures at the top of the page "Charts"
 #   choose::page           the rows of the page with the stars
@@ -17,7 +18,7 @@
 # "Charts". Those can all be off, and the card and the bar say so. A `scan` is a picture on
 # this device, such as a scanned paper chart: it shows alone, until a person wants their
 # own chart on it. `online` is a map of somebody else. With nothing chosen, the
-# favorites are the own chart, all scans, and the online charts that a person added.
+# favorites are all charts.
 
 namespace eval choose {
     variable cell ""
@@ -98,17 +99,28 @@ proc choose::take {id} {
     Again
 }
 
+# A press on a picture of the row. An online chart that nobody chose yet opens its page with
+# the terms, and its service gets no request before the person says yes there.
+proc choose::Press {id} {
+    foreach c [all] {
+        if {[dict get $c id] ne $id || [dict get $c group] ne "online" || [dict get $c on]} continue
+        set url [dict get $c url]
+        if {[dict exists [dict get [online::State] links] $url]} break
+        goto::close
+        if {[page::at] ne "Charts"} { page::open Charts }
+        page::go Online $url
+        return
+    }
+    take $id
+}
+
 # ---- The favorites
 
+# With no choice of the person each chart is in the row.
 proc choose::Stars {} {
     set kept [::lookout::setup favorites]
     if {$kept ne ""} { return $kept }
-    set mine [dict get [online::State] links]
-    set out own
-    foreach c [all] {
-        if {[dict get $c group] eq "scan" || ([dict get $c group] eq "online" && [dict exists $mine [dict get $c url]])} { lappend out [dict get $c id] }
-    }
-    return $out
+    lmap c [all] { dict get $c id }
 }
 proc choose::star {id {on ""}} {
     set stars [Stars]
@@ -342,7 +354,7 @@ proc choose::show {} {
     foreach {part class} {title title all to row across} { ztk::class $w.$part add $class }
     ztk::class $w.all add chosen
     grid $w.title -row 0 -column 0 -sticky w -padx {20 8} -pady {8 4}
-    grid $w.all -row 0 -column 1 -sticky e -pady {8 4}
+    grid $w.all -row 0 -column 1 -sticky e -padx {0 12} -pady {8 4}
     grid $w.close -row 0 -column 2 -sticky e -padx {0 1} -pady {8 4}
     grid $w.row -row 1 -column 0 -columnspan 3 -sticky ew
     grid columnconfigure $w 0 -weight 1
@@ -374,7 +386,7 @@ proc choose::Tiles {w on} {
         set t $w.t[incr n]
         set image [Picture $c tile $on]
         if {![winfo exists $t]} {
-            button $t -compound top -command [list choose::take [dict get $c id]]
+            button $t -compound top -command [list choose::Press [dict get $c id]]
             ztk::class $t add look
             flex $t
         }

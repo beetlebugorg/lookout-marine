@@ -214,7 +214,7 @@ test choose.card-1 {a press on the cell opens the card on the bar with the favor
         lappend out [choose::shown]
     }
     set out
-} -result {{{{Your charts} 1} {{NOAA RNC 1} 0}} 1 1 0 {{{Your charts} 1} {{NOAA RNC 1} 0}} 1 1 0}
+} -result {{{{Your charts} 1} {{NOAA RNC 1} 0} {Seamap 0} {Seascape 0}} 1 1 0 {{{Your charts} 1} {{NOAA RNC 1} 0} {Seamap 0} {Seascape 0}} 1 1 0}
 
 test choose.card-2 {one press changes the chart: a scan shows alone, and the own chart comes on it with the switch} -body {
     bar 1280x800 layers [scans NOAA_RNC_1 0]
@@ -229,7 +229,7 @@ test choose.card-2 {one press changes the chart: a scan shows alone, and the own
     core::tell Raster
     drive::Settle
     lappend out [tiles] $::core::alone [winfo exists .goto.top]
-} -result {{{{Your charts} 0} {{NOAA RNC 1} 1}} 1 {NOAA RNC 1} 0 {{{Your charts} 1} {{NOAA RNC 1} 0}} 0 0}
+} -result {{{{Your charts} 0} {{NOAA RNC 1} 1} {Seamap 0} {Seascape 0}} 1 {NOAA RNC 1} 0 {{{Your charts} 1} {{NOAA RNC 1} 0} {Seamap 0} {Seascape 0}} 0 0}
 
 test choose.alone-1 {"Only the picture" shows a picture that is off, and does nothing with none in view} -body {
     bar 1280x800 layers [scans NOAA_RNC_1 0]
@@ -240,7 +240,7 @@ test choose.alone-1 {"Only the picture" shows a picture that is off, and does no
     lappend out $::core::alone
 } -result {1 1 0}
 
-test choose.star-1 {the star puts a chart into the row, and takes it out, and one stays} -body {
+test choose.star-1 {the star takes a chart out of the row, and one stays} -body {
     bar 1280x800 layers [scans NOAA_RNC_1 0]
     page::open Shown
     drive::Settle
@@ -250,7 +250,7 @@ test choose.star-1 {the star puts a chart into the row, and takes it out, and on
     lappend out [tiles]
     foreach c [choose::all] { choose::star [dict get $c id] 0 }
     lappend out [tiles] $::core::setup_favorites
-} -result {{{{Your charts} 1} {Seamap 0}} {{{Your charts} 1}} own}
+} -result {{{{Your charts} 1} {Seascape 0}} {{{Your charts} 1}} own}
 
 test choose.scan-1 {a scan never has the picture of another chart} -body {
     bar 1280x800 layers [scans NOAA_RNC_1 0] pictures [list "" [list ready "P6 2 1 255\nabcdef"]]
@@ -269,6 +269,27 @@ set ::noaa_off {{path /n name "NOAA ENC" on 0 read 1 charts 44 noaa 1 size 11000
 set ::two_off {{path /m name Marina on 0 read 1 charts 3 size 900000} {path /n name "NOAA ENC" on 0 read 1 charts 44 noaa 1 size 11000000}}
 proc own_words {} { split [.goto.row.t0 cget -text] \n }
 proc set_words {} { expr {[winfo exists .goto.set] ? [list [.goto.set.name cget -text] [.goto.set.sub cget -text]] : "none"} }
+
+set ::seamap https://tiles.openwaters.io/seamap/style.json
+test choose.first-1 {the first press on an online chart opens its page with the terms and asks nobody, and the next one shows it} -body {
+    set out {}
+    foreach from {card page} {
+        bar 1280x800
+        if {$from eq "card"} { choose::show } else { page::open Charts }
+        drive::Settle
+        drive::click Seamap -in [expr {$from eq "card" ? ".goto" : ".page"}]
+        drive::Settle
+        lappend out [page::at] [choose::shown] [core::calls {online add*}] [core::calls {online select*}] [drive::sees "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."]
+    }
+    drive::click "Show this chart"
+    drive::Settle
+    online::Select ""
+    choose::show
+    drive::Settle
+    drive::click Seamap -in .goto
+    drive::Settle
+    lappend out [dict get [choose::Now] name] [choose::shown]
+} -result {Online 0 {} {} 1 Online 0 {} {} 1 Seamap 1}
 
 test choose.sets-1 {with each set off the bar and the card say so, and a press on the own charts turns all of them on} -body {
     set out {}
@@ -305,9 +326,10 @@ test choose.sets-3 {a set that comes on while an online chart shows brings the o
     bar 1280x800 sets $::noaa_off
     choose::show
     drive::Settle
-    choose::star [dict get [lindex [lsearch -all -inline [choose::all] "*Seamap*"] 0] id] 1
+    online::Select $::seamap
     drive::Settle
-    drive::click Seamap -in .goto
+    choose::show
+    drive::Settle
     drive::Settle
     set out [list [dict get [choose::Now] name] [set_words] [dict get [charts::Find /n] on]]
     page::open Charts
@@ -355,11 +377,12 @@ test choose.head-1 {the title, the way to all charts, and the cross have the sam
         bar $size
         choose::show
         drive::Settle
+        lappend space [expr {[winfo rootx .goto.close] - [winfo rootx .goto.all] - [winfo width .goto.all] >= 12}]
         set middles [lmap w {title all close} { expr {[winfo rooty .goto.$w] + [winfo height .goto.$w] / 2.0} }]
         lappend out [expr {[tcl::mathfunc::max {*}$middles] - [tcl::mathfunc::min {*}$middles] <= 1}]
     }
-    set out
-} -result {1 1 1}
+    concat $out $space
+} -result {1 1 1 1 1 1}
 
 test choose.picture-1 {the card asks again for a picture of the own charts that was not ready} -body {
     bar 1280x800 pictures {{} pending}

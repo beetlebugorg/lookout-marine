@@ -43,6 +43,8 @@ picture or a sign. Press one, and it shows. The place of the chart stays the sam
 - **Your charts** is the chart that Lookout draws from the charts on this device. When they are
   all off, its picture is gray and has the word **Off**. Press it, and they are on again.
 - The switch below turns one set on or off. It is the same switch as on the page **Charts**.
+- **Seamap** and **Seascape** are online charts from others. The first press opens a page that
+  says what they are. Nothing loads before you press **Show this chart** there.
 - A picture shows alone. Turn on **Your charts on top** to see the ENC on it.
 - **All charts** opens the page **Charts**. There, press **Favorites** to put a chart on the
   card, or to take it out.

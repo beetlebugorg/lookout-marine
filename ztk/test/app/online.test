@@ -74,14 +74,13 @@ test online.example-2 {at night the drawn picture is dark, also when the night c
     set out
 } -result {bright 440 dark 440 dark 440 bright 440}
 
-test online.example-3 {a star on a chart that nobody chose asks no service either} -body {
+test online.example-3 {the row has the charts that nobody chose, and asks no service for them} -body {
     screen_on computer
-    foreach c [choose::all] { if {[dict get $c name] eq "Seamap"} { choose::star [dict get $c id] 1 } }
     choose::show
     drive::Settle
     set tiles [lsearch -all -inline [winfo children .goto.row] *.t*]
     list [lmap w $tiles { lindex [split [$w cget -text] \n] 0 }] [image width [[lindex $tiles end] cget -image]] [asks]
-} -result {{{Your charts} Seamap} 96 {}}
+} -result {{{Your charts} Seamap Seascape} 96 {}}
 
 test online.select-1 {a press shows a chart, and the other press shows the one of Lookout} -body {
     gallery phone
