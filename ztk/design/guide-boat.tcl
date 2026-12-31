@@ -47,7 +47,7 @@ set began [clock milliseconds]
 proc boat {} {
     global scene anchor began
     if {$scene in {sail alarm ships line}} { return {38.9670 -76.4568 5.0 335 335 6.9} }
-    if {$scene in {bay bay-alarm}} { return {37.8128 -122.4895 5.0 66 66 45.0} }
+    if {$scene in {bay bay-alarm}} { return {37.8128 -122.4895 5.0 66 66 63.0} }
     set t [expr {([clock milliseconds] - $began) / 1000.0}]
     # Once to and fro in 12 seconds, 34 m from the anchor. The wind is from the north.
     set swing [expr {55 * sin($t * 0.52)}]
