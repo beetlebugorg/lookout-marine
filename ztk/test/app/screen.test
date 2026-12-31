@@ -1161,12 +1161,14 @@ test pick.hold-5 {a right click of a mouse opens the menu and no card} -body {
 test menu.open-3 {the entries for a place, and for a marker} -body {
     screen_on computer objects [list $::buoy] marks [list $::mark] on {300 200}
     menu_at 640 300
-    set out [list [choices]]
+    # A Mac has the last two in its menu bar.
+    set last [expr {[testConstraint mac] ? {} : {{More for the chart} {Full screen}}}]
+    set out [list [lrange [choices] 0 4] [expr {[lrange [choices] 5 end] eq $last}]]
     choose "What is here?"
     lappend out [drive::sees "Lighted Buoy 5"]
     menu_at 300 200
     lappend out [lrange [choices] 1 2]
-} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts} {More for the chart} {Full screen}} 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
+} -cleanup { destroy .chart.menu } -result {{{What is here?} {Drop a marker} {Copy 38°58.212'N 076°27.978'W} {Go to a place…} {Show all charts}} 1 1 {{Rename “Mark 1”…} {Remove “Mark 1”}}}
 
 test menu.open-4 {a press beside the menu closes it, and does nothing else} -body {
     screen_on computer objects [list $::buoy]
@@ -1383,7 +1385,7 @@ test chart.scale-entry-2 {a wrong scale says so, and the five known ones are one
 
 test chart.fit-1 {a key and the menu show all charts} -body {
     screen_on computer
-    drive::key 0 4
+    drive::key 0 $ctrl
     chart::menu 200 300
     update
     .chart.menu invoke "Show all charts"
@@ -1393,7 +1395,7 @@ test chart.fit-1 {a key and the menu show all charts} -body {
 
 test chart.north-up-1 {the key turns the chart to north and ends course up} -body {
     screen_on computer courseup on
-    drive::key Up 4
+    drive::key Up $ctrl
     concat [core::calls {chart courseup ?*}] [core::calls {chart northup}]
 } -result {{chart courseup 0} {chart northup}}
 
