@@ -109,6 +109,8 @@ fn start(init: std.process.Init) !void {
     try ui.init(gpa, .{
         .io = init.io,
         .environ_map = init.environ_map,
+        // The name of the file in ztk/linux/, so a desktop finds the icon of the window.
+        .app_id = "org.beetlebug.LookoutMarine",
         .platform = if (ios) (try ztk.uikit.UIKit.init(gpa)).platform() else null,
     });
     defer ui.deinit();

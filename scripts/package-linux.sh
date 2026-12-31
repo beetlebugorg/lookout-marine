@@ -68,6 +68,7 @@ mkdir -p "$tree/usr/share/icons"
 cp -R assets/icons/hicolor "$tree/usr/share/icons/hicolor"
 { cat LICENSE; printf '\n\n'; cat THIRD-PARTY-NOTICES.md; } > "$tree/usr/share/doc/lookout-marine/copyright"
 chmod -R u=rwX,go=rX "$tree"
+find "$app/app" -type f -exec chmod 644 {} +
 
 tar=$top/LookoutMarine-$version-linux-$arch.tar.gz
 tar -czf "$tar" --owner=0 --group=0 -C "$tree" usr
@@ -95,5 +96,6 @@ Description: S-57 and S-101 chart plotter
  has plugins for own ship, AIS, NMEA 0183, Signal K, and laylines.
 END
 deb=$top/lookout-marine_${version}_$deb_arch.deb
-dpkg-deb --build --root-owner-group "$stage" "$deb" > /dev/null
+# Ubuntu takes zstd by itself, and the checks of Debian refuse that.
+dpkg-deb -Zxz --build --root-owner-group "$stage" "$deb" > /dev/null
 echo "$deb"
