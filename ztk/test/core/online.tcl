@@ -194,6 +194,8 @@ if {$start eq "first"} {
     puts "   $painted $high"
     lookout::online remove $server/signs.json
 
+    # The small pictures of the page "Favorites" ask the services too, also the one that rests.
+    page::close
     online::Select $server/broken.json
     check "tiles that do not come: the app says so" {[until {[string match "Parts of this chart are missing*" [.credit cget -text]]}]}
     online::Select $server/style.json
@@ -207,18 +209,16 @@ if {$start eq "first"} {
     set other [string map {127.0.0.1 localhost} $server]
     online::Select $server/rest.json
     check "a service that wants a rest: the app says so" {[until {[string match "*its service is busy*" [.credit cget -text]]}]}
-    forget
-    dict set kept::resting [net::Host $server] 1
-    kept::Back [net::Host $server]
-    check "the rest is over: its own chart asks it again, and it wants another rest" {[until {[lsearch [asked] /rest/*] >= 0}] && [until {[kept::Rests $server/x]}]}
+    # The chart asks for a part that failed again by itself, after 1, 2, 4 seconds and so on. So
+    # the log of the service does not say who asked, and the test looks at the app.
+    set reads {}
+    trace add execution ::lookout::online enter {apply {{call op} { if {[lindex $call 1] eq "refresh"} { lappend ::reads [lindex $call 2] } }}}
+    proc over {} { set ::reads {}; dict set kept::resting [net::Host $::server] 1; kept::Back [net::Host $::server]; return $::reads }
+    check "the rest is over: the app reads its own chart again" {[over] eq "$server/rest.json"}
+    check "and it wants another rest" {[until {[kept::Rests $server/x]}]}
     online::Select $other/gap.json
     check "the chart of another service: the app says no word of the rest" {[until {[S active] eq "$other/gap.json" && [string match "*no answer from its service*" [.credit cget -text]]}] && [kept::Rests $server/x]}
-    # Its tiles of before can still be on their way.
-    check "all its tiles are here" {[until {$net::wants eq "" && $kept::wants eq ""}]}
-    forget
-    dict set kept::resting [net::Host $server] 1
-    kept::Back [net::Host $server]
-    check "the rest is over: the other service is not asked again" {![until {[asked] ne ""} 2000]}
+    check "the rest is over: the app does not read the chart of the other service again" {[over] eq ""}
     online::Select $server/style.json
     until {[S active] eq "$server/style.json"}
     foreach link [list $server/gap.json $server/rest.json $other/gap.json] { lookout::online remove $link }
@@ -226,7 +226,15 @@ if {$start eq "first"} {
 
     # A map has room for some sources only, and a chart that goes gives its place back.
     set seen {}
-    for {set i 0} {$i < 12} {incr i} { online::Select $server/n$i.json; lappend seen [until {[S active] eq "$server/n$i.json"} 30000]; lookout::online remove $server/n$i.json }
+    for {set i 0} {$i < 12} {incr i} {
+        set link $server/n$i.json
+        set added [S added]
+        online::Select $link
+        # A link that failed has its words at once, so the test does not wait for it.
+        until {[S active] eq $link || [S added] > $added && ![S busy] && [S problem] ne ""} 30000
+        lappend seen [expr {[S active] eq $link}]
+        lookout::online remove $link
+    }
     online::Select $server/many.json
     check "a chart with more sources than a map holds has its own words" {[until {[S problem] ne ""}] && [S problem] eq "That chart has too many sources of data." && [S active] eq ""}
     lookout::online remove $server/many.json
