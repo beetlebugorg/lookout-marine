@@ -809,7 +809,7 @@ proc screen::Bar {width h} {
     }
     # The numbers of plugins get the room that those of the boat leave, and more of it each,
     # as the name of the plugin stands there too.
-    set others [hud::others [expr {$one ? int($rest / (148 * $grown)) - [llength [hud::Counted $ids]] : 0}]]
+    set others [hud::others [expr {$one ? int($rest / (145 * $grown)) - [llength [hud::Counted $ids]] : 0}]]
     # A drag of the chart with an open report lays out the screen at each step.
     set is [list $width $one $low $slim $ids $grown $wide $fix $upper $others $left $right [hud::words] $tight]
     if {$is eq $form} return
