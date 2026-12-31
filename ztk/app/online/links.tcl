@@ -170,6 +170,9 @@ proc online::Got {key ok answer} {
     if {![dict exists $pictures $key]} return
     lassign $answer state data
     if {$ok ne "ok"} { set state none }
+    # The next picture that is not ready begins with a short wait again.
+    variable waits
+    if {$state in {ready none}} { dict unset waits $key }
     set image [lindex [dict get $pictures $key] 0]
     if {$state eq "ready"} {
         if {$image eq ""} { set image [image create photo -density 2] }
@@ -185,7 +188,6 @@ proc online::Got {key ok answer} {
     if {$state eq "none"} { after idle online::Pictured }
     # The core tells when a part of an online chart is there, but not for the own chart.
     # Each wait is twice as long as the one before, up to five seconds.
-    variable waits
     if {$state eq "pending" && $key eq [list "" [lindex $key 1]]} {
         set ms [dict getdef $waits $key 300]
         dict set waits $key [expr {min(5000, $ms * 2)}]
