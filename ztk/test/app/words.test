@@ -79,7 +79,7 @@ test app.words-13 {a tile of the chart card always has its name, and with the la
     }
 } -cleanup { textsize 1.0 } -result {{1 1 {Your charts}} {0 1 {Your charts}} {1 1 {Your charts}}}
 
-# A Mac window of 480 points has 448 for the chart, and the buttons of a report stand beside it.
+# In a window as low as a phone on its side the buttons of a report stand beside it.
 test app.words-14 {the name of an object is whole in a low window, also with the largest text} -body {
     lmap scale {1.0 2.0 2.35 3.12} {
         textsize $scale

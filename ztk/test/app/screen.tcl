@@ -350,6 +350,9 @@ proc screen_on {device args} {
     # The most tests are about the controls, so they show and stay. `at_rest`
     # gives the window that a person sees.
     screen::open
+    # With no window ztk draws the menu bar of a Mac inside it, 32 points high or more. A person
+    # has it at the top of the screen. A test of the bar itself makes it anew.
+    if {[tk windowingsystem] eq "aqua"} { . configure -menu {} }
     drive::device $device
 }
 
