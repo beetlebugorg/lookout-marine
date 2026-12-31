@@ -110,6 +110,7 @@ proc screen::open {} {
     # the cross. A click of a mouse does not. It has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     tip::open
+    pointer::open
     set ::hud::names aim::look
     bind .chart <<ChartMenu>> {+screen::Hold %x %y %d}
 

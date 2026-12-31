@@ -38,6 +38,9 @@ Frame.card, Button.round, Frame.round {
 Frame.card.docked { box-shadow: none; border-color: var(--line); border-radius: 6px 6px 0 0; }
 /* The scale on the chart (app/hud/scale.tcl). It never goes away. */
 .onchart { background: transparent; }
+/* The cursor over the chart is drawn (app/hud/pointer.tcl). */
+.crossed { cursor: none; }
+.dragged { cursor: grabbing; }
 
 /* The scale of a small window at rest */
 Frame.small.line { border-radius: 4px; }

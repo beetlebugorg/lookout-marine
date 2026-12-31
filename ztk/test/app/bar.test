@@ -988,3 +988,63 @@ test bar.scaled-5 {after a person changed the bar the scale is a button with its
     drive::Settle
     list [dict get [ztk::accessible .bar.scale] -name] [.bar.scale cget -takefocus]
 } -result {{Scale of the chart, 1:25,000, Harbor} 1}
+
+# ---- The cursor of a mouse on the chart
+
+# {MIDDLE REACH} of the lines: the free points at the middle, and how far the four go
+proc cross_now {x y} {
+    if {![winfo ismapped .chart.plinew]} { return none }
+    lmap {side at from} [list w $x [expr {[winfo x .chart.plinew] + [winfo width .chart.plinew] - 1}] e $x [winfo x .chart.plinee] n $y [expr {[winfo y .chart.plinen] + [winfo height .chart.plinen] - 1}] s $y [winfo y .chart.plines]] {
+        list [expr {abs($from - $at)}] [expr {$side in {w e} ? [winfo width .chart.pline$side] : [winfo height .chart.pline$side]}]
+    }
+}
+
+test pointer.cross-1 {a mouse on the chart has a small cross with an open middle and no arrow, and a panel keeps the arrow} -body {
+    bar 1280x800
+    pointer::Hide
+    set out [list [cross_now 0 0]]
+    event generate .chart <Motion> -x 500 -y 300
+    drive::Settle
+    lappend out [lsort -unique [cross_now 500 300]] [ztk::style get .chart cursor] [ztk::style get .bar.turn cursor]
+    event generate .chart <Leave> -detail NotifyAncestor
+    drive::Settle
+    lappend out [cross_now 0 0]
+} -result {none {{5 12}} none default none}
+
+test pointer.cross-2 {the long lines are off at the start, go to each edge of the chart, and lie below the bar and the panels} -body {
+    bar 1280x800
+    set out [pointer::long]
+    pointer::long 1
+    event generate .chart <Motion> -x 500 -y 300
+    drive::Settle
+    lappend out [cross_now 500 300] $::core::setup_lines [string match .bar* [winfo containing [expr {[winfo rootx .] + 500}] [expr {[winfo rooty .bar] + 20}]]]
+    wm geometry . 1000x700
+    drive::Settle
+    lappend out [expr {[winfo x .chart.plinee] + [winfo width .chart.plinee]}]
+} -cleanup { pointer::long 0 } -result {0 {{5 495} {5 775} {5 295} {5 495}} 1 1 1000}
+
+test pointer.hand-1 {a drag has a closed hand and no cross, and with the end of it the cross is back at the mouse} -body {
+    bar 1280x800
+    event generate .chart <Motion> -x 500 -y 300
+    event generate .chart <ButtonPress-1> -x 500 -y 300
+    set out [ztk::style get .chart cursor]
+    event generate .chart <B1-Motion> -x 540 -y 330
+    drive::Settle
+    lappend out [ztk::style get .chart cursor] [cross_now 0 0]
+    event generate .chart <ButtonRelease-1> -x 540 -y 330
+    drive::Settle
+    lappend out [ztk::style get .chart cursor] [lsort -unique [cross_now 540 330]]
+} -result {none grabbing none none {{5 12}}}
+
+test pointer.touch-1 {a finger brings no cross of the mouse, and takes away one that is there} -body {
+    bar 1280x800
+    event generate .chart <Motion> -x 500 -y 300
+    drive::Settle
+    event generate .chart <<TouchBegan>> -x 400 -y 300 -data 1
+    drive::Settle
+    set out [list [cross_now 0 0]]
+    event generate .chart <<TouchMoved>> -x 460 -y 340 -data 1
+    event generate .chart <<TouchEnded>> -x 460 -y 340 -data 1
+    drive::Settle
+    lappend out [cross_now 0 0]
+} -result {none none}

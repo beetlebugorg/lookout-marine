@@ -2,7 +2,8 @@
 //! or a no. `done` says whether a person went through the first start. The steps are
 //! in `app/setup/`. The flow of the core (`lookout_setup_*`) asks again at each
 //! start with no chart, and this app asks one time. `full` says whether the window
-//! fills the screen, so a plotter on a boat comes back as it was. `bar` is a text: the
+//! fills the screen, so a plotter on a boat comes back as it was. `lines` says whether
+//! the cursor of a mouse has lines to the edges of the chart. `bar` is a text: the
 //! numbers that a person chose for the bar at the foot, or empty for those of the app.
 //! `guests` is one text: what the person allows each plugin with a panel
 //! (`app/guest.tcl`). `old ID` gives the settings that a plugin had with version 1 of the
@@ -15,13 +16,14 @@ const c_api = @import("../c.zig");
 const command = @import("../command.zig");
 const Chart = @import("../chart.zig").Chart;
 
-pub const run = command.area("setup", .{ .done = done, .full = full, .bar = bar, .favorites = favorites, .damaged = damaged, .guests = guests, .old = old });
+pub const run = command.area("setup", .{ .done = done, .full = full, .lines = lines, .bar = bar, .favorites = favorites, .damaged = damaged, .guests = guests, .old = old });
 
 const Flag = struct { name: [:0]const u8, on: bool = false };
 
 /// Only the main thread.
 var went_through: Flag = .{ .name = "done" };
 var fills: Flag = .{ .name = "full" };
+var reaches: Flag = .{ .name = "lines" };
 /// The names in the bar, with a comma between them.
 var chosen: Text("bar", 160) = .{};
 /// The charts with a star. An online chart has its link here.
@@ -44,7 +46,7 @@ pub fn recall(ch: *Chart) void {
     chosen.recall(ch, s);
     starred.recall(ch, s);
     allowed.recall(ch, s);
-    for ([_]*Flag{ &went_through, &fills }) |f| f.on = ch.api.store_flag(s, c_api.store_setup, f.name, 0) != 0;
+    for ([_]*Flag{ &went_through, &fills, &reaches }) |f| f.on = ch.api.store_flag(s, c_api.store_setup, f.name, 0) != 0;
     forget(ch);
     var n: usize = 0;
     const ids = ch.api.store_keys(s, c_api.store_plugins, &n) orelse return;
@@ -116,6 +118,10 @@ fn done(c: command.Call) ztcl.Error!ztcl.Value {
 
 fn full(c: command.Call) ztcl.Error!ztcl.Value {
     return flag(c, &fills);
+}
+
+fn lines(c: command.Call) ztcl.Error!ztcl.Value {
+    return flag(c, &reaches);
 }
 
 /// The value, and with one more word a new one, which the next start has too.

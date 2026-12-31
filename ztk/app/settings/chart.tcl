@@ -42,6 +42,8 @@ proc settings::Display {} {
     On "Simple symbols" "Easy to see from far away" simple-symbols
     On "Long light sectors" "Drawn to the range of the light" sectors
     page::on "Symbols along boundaries" "" [expr {[get boundaries] eq "symbolized"}] settings::Boundaries
+    page::head Mouse
+    page::on "Long lines at the cursor" "From the cross to the edges of the chart" [pointer::long] pointer::long
     page::head "This view"
     page::buttons {{"Scale…" {commands::run scale}} {"Add a picture…" {commands::run pictures}}}
     if {[commands::can forget]} { page::buttons {{"Remove all pictures…" {commands::run forget}}} }
