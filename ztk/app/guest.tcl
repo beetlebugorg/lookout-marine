@@ -541,7 +541,7 @@ set guest::worker {
         variable item_next 1000000000
         namespace eval do {}
     }
-    proc Window {what args} { thread::send $::window [list guest::Call $::id work $what {*}$args] }
+    proc Window {what args} { thread::send $::window [list guest::Asked $::id [thread::id] $what {*}$args] }
     proc lookout {what args} {
         if {[dict exists $guest::refused $what]} {
             if {![dict exists $guest::held !$what]} { dict set guest::held !$what 1; Tell guest::Denied $::id $what }
@@ -557,7 +557,7 @@ set guest::worker {
     }
     proc guest::do::ships {id} { lassign [::Window ships-named] fields ::guest::names; return $fields }
     proc guest::do::ship-name {id mmsi} { dict getdef $::guest::names [expr {$mmsi == $mmsi ? int($mmsi) : 0}] "" }
-    proc Tell {args} { thread::send -async $::window $args }
+    proc Tell {what id args} { thread::send -async $::window [list guest::Told $id [thread::id] $what {*}$args] }
     proc guest::Changes {id item} { variable changed; set changed($item) 1 }
     proc guest::Shade {shade} { variable card; return $card }
     # Gives the window what is new on the chart (`guest::Drawn`): what one event draws comes
@@ -692,6 +692,14 @@ proc guest::Call {id part name args} {
     if {$right ne "none"} { foreach about [About $name $args] { record::did $id did $right $about } }
     return $result
 }
+
+# What a thread asks and says. Its last words can come after its end, when the plugin
+# already runs again in another thread, and they are not the words of that one.
+proc guest::Asked {id thread name args} {
+    if {[dict getdef $::guest::works $id ""] ne $thread} { return -code error "this part of the plugin ended" }
+    return [Call $id work $name {*}$args]
+}
+proc guest::Told {id thread what args} { if {[dict getdef $::guest::works $id ""] eq $thread} { $what $id {*}$args } }
 
 proc guest::Denied {id name} { variable rights; record::did $id refused [dict get $rights $name] $name }
 

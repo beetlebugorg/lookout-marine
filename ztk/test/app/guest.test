@@ -239,6 +239,20 @@ test guest-10 {the part in the thread works with no panel, and it calls the bar 
     drive::reset
 } -result {{Wind {9.7 kn} good} {Wind {5.8 kn} good} 1}
 
+test guest-57 {the last words of a thread that ended reach nothing} -setup {
+    plugged phone wind {read-boat panel}
+    page::close
+} -body {
+    set old [dict get $::guest::works org.example.wind]
+    guest::Rest org.example.wind
+    set all [list [catch { guest::Asked org.example.wind $old timer 1 1 7 } why] $why [dict getdef $::guest::watches org.example.wind {}]]
+    guest::Work org.example.wind
+    guest::Told org.example.wind $old guest::Fault "it took too much time"
+    lappend all [dict exists $::guest::stopped org.example.wind]
+    guest::Told org.example.wind [dict get $::guest::works org.example.wind] guest::Fault "it took too much time"
+    lappend all [dict exists $::guest::stopped org.example.wind]
+} -cleanup { drive::reset } -result {1 {this part of the plugin ended} {} 0 1}
+
 test guest-11 {the two parts talk, and the page of the plugins says what the plugin waits for} -setup {
     plugged tablet bad {read-boat panel}
 } -body {
