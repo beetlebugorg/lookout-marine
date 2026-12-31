@@ -101,9 +101,12 @@ pub fn refresh() void {
     if (late) show(w, frame.?);
     if (leap) |l| begin(w, l);
     if (frame) |f| if (!late) {
+        show(w, f);
+        // Only a picture that is on the screen counts as the new view. Until then a point of
+        // the screen belongs to the old one.
+        if (d.lost) return;
         if (d.motion != null and f.trip != d.trip) d.came = true;
         d.trip = f.trip;
-        show(w, f);
     };
 }
 
