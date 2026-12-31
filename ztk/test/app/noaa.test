@@ -574,11 +574,14 @@ proc pressable {} {
     }
     return $n
 }
+# A window with SIZE for the chart and the page. On a Mac the strip with the title is above them.
+proc room {size} { lassign [split $size x] w h; wm geometry . ${w}x[expr {$h + [winfo rooty .chart] - [winfo rooty .]}] }
+
 test noaa.small-1 {on a small window the page has all above the bar, and a person can press waters without a pull} -body {
     set out {}
     foreach {device size} {phone 390x844 phone 320x568 computer 800x480 computer 844x390 computer 1280x800} {
         waters $device
-        wm geometry . $size
+        room $size
         drive::Settle
         update
         lappend out $size [page::Large] [winfo exists .page.beside] [expr {[winfo rooty .page] + [winfo height .page] > [winfo rooty .bar]}] [pressable]
@@ -643,7 +646,7 @@ test noaa.near-1 {the water at the place of the chart is the first row, and with
 
 test noaa.small-3 {the three rules and back: the map beside the rows has its size again} -body {
     waters computer
-    wm geometry . 800x480
+    room 800x480
     drive::Settle
     set was [list [winfo width .page.beside.states] [winfo height .page.beside.states]]
     page::go Terms
