@@ -433,8 +433,13 @@ export fn lookout_render_rgba(h: ?*lookout, dst: ?[*]u8, dst_len: usize) c_int {
     const d = dst orelse return -1;
     const l = locked(h);
     defer l.apiUnlock();
-    const ok = l.renderRgba(d[0..dst_len]) catch return -1;
-    return if (ok) 1 else 0;
+    return @backingInt(l.renderRgba(d[0..dst_len]) catch return -1);
+}
+/// The host still shows the last picture. See lookout.h.
+export fn lookout_set_keeps_picture(h: ?*lookout, on: c_int) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.keeps_picture = on != 0;
 }
 
 /// A texture for the renderer of the host. See lookout.h.
@@ -453,8 +458,7 @@ export fn lookout_render_texture(h: ?*lookout, t: ?*lk.SharedTexture) c_int {
     const x = t orelse return -1;
     const l = locked(h);
     defer l.apiUnlock();
-    const ok = l.renderTexture(x) catch return -1;
-    return if (ok) 1 else 0;
+    return @backingInt(l.renderTexture(x) catch return -1);
 }
 export fn lookout_texture_get_handle(h: ?*lookout, t: ?*lk.SharedTexture, out: ?*lk.SharedHandle) c_int {
     const x = t orelse return 0;

@@ -1247,6 +1247,14 @@ pub const Lookout = struct {
     above: std.ArrayList(ov.Vertex) = .empty,
     above_letters: std.ArrayList(ctscene.Quad) = .empty,
     above_gen: u64 = 0,
+    /// The hash of `above` and `above_letters` in the generation `above_gen`.
+    ground_hash: u64 = 0,
+    /// The host still shows the last picture, and no render has to repeat it.
+    keeps_picture: bool = false,
+    /// What the last picture was drawn from. Null when it did not come to its end.
+    picture: ?Drawing = null,
+    /// The uniforms of the overlay on the GPU
+    above_uniforms: cthost.Uniforms = std.mem.zeroes(cthost.Uniforms),
     /// The generation of the overlay that the GPU has when nothing is below it.
     plain_gen: ?u64 = null,
 
@@ -2501,15 +2509,24 @@ pub const Lookout = struct {
                 over.triangles = @ptrCast(self.above.items);
                 over.letters = self.above_letters.items;
                 u.mvp = self.cam.mvpOrigin(self.cam.center);
+                // Each frame builds it, and most of them the same.
+                var w: std.hash.Wyhash = .init(0);
+                w.update(std.mem.sliceAsBytes(self.above.items));
+                w.update(std.mem.sliceAsBytes(self.above_letters.items));
+                w.update(std.mem.sliceAsBytes(frame.letter_paint));
+                const hash = w.final();
+                if (self.plain_gen != null or hash != self.ground_hash or self.above_gen == 0) self.above_gen += 1;
                 self.plain_gen = null;
-                self.above_gen += 1;
+                self.ground_hash = hash;
             } else |_| {}
         } else if (self.plain_gen != frame.generation) {
             self.plain_gen = frame.generation;
             self.above_gen += 1;
         }
         over.generation = self.above_gen;
+        self.above_uniforms = u;
         self.ct.setOverlay(over, u) catch |e| {
+            self.picture = null;
             std.debug.print("overlay upload failed: {s}\n", .{@errorName(e)});
         };
     }
@@ -4735,29 +4752,52 @@ pub const Lookout = struct {
     }
 
     pub fn render(self: *Lookout) !bool {
-        return self.renderInto(.window);
+        return try self.renderInto(.window) == .drawn;
     }
+
+    /// What a render did.
+    pub const Drew = enum(c_int) {
+        nothing = 0,
+        drawn = 1,
+        /// The picture would be the last one again, and the host still shows that
+        /// (`keeps_picture`). Nothing was written.
+        same = 2,
+    };
+
+    /// All that a picture comes from. Two equal ones give the same pixels.
+    const Drawing = struct {
+        sent: u64,
+        uniforms: cthost.Uniforms,
+        above: u64,
+        above_uniforms: cthost.Uniforms,
+
+        fn eql(a: Drawing, b: Drawing) bool {
+            return a.sent == b.sent and a.above == b.above and
+                std.mem.eql(u8, std.mem.asBytes(&a.uniforms), std.mem.asBytes(&b.uniforms)) and
+                std.mem.eql(u8, std.mem.asBytes(&a.above_uniforms), std.mem.asBytes(&b.above_uniforms));
+        }
+    };
 
     /// `render` for a host that shows the chart as a picture in a scene of its
     /// own: the frame goes to `dst` as RGBA rows from the top, not to a surface.
     /// It never waits for a build, as `snapshotRgba` does, so it can run once
-    /// for each frame of the display. With `false` nothing was written.
-    pub fn renderRgba(self: *Lookout, dst: []u8) !bool {
+    /// for each frame of the display.
+    pub fn renderRgba(self: *Lookout, dst: []u8) !Drew {
         if (dst.len < @as(usize, self.ct.width()) * self.ct.height() * 4) return error.BufferTooSmall;
         return self.renderInto(.{ .pixels = dst });
     }
 
     /// `renderRgba` without the copy: the frame goes into a texture that the
     /// renderer of the host samples. It returns when the GPU has drawn it.
-    pub fn renderTexture(self: *Lookout, t: *SharedTexture) !bool {
+    pub fn renderTexture(self: *Lookout, t: *SharedTexture) !Drew {
         if (!self.ct.fitsShared(t)) return error.OtherSize;
         return self.renderInto(.{ .texture = t });
     }
 
     const Target = union(enum) { window, pixels: []u8, texture: *SharedTexture };
 
-    fn renderInto(self: *Lookout, target: Target) !bool {
-        if (self.loadingPulse()) return false;
+    fn renderInto(self: *Lookout, target: Target) !Drew {
+        if (self.loadingPulse()) return .nothing;
         // $LOOKOUT_PHASE_PROF splits the frame into its four phases. The
         // offscreen harnesses measure a settled camera and report 5.68 ms; the
         // app under a moving camera measures 18 ms median, and this says which
@@ -4793,8 +4833,9 @@ pub const Lookout = struct {
         // prepared half is all the map work; the present touches only the
         // surface, under the host's gpu lock.
         var ok = false;
+        var same = false;
         if (self.ct.renderPrepare()) |uniforms| {
-            if (self.holds()) return false;
+            if (self.holds()) return .nothing;
             self.uploadOverlay();
             // Captured while the lock is held: what this frame actually shows.
             // A gesture landing mid-present moves the camera, and marking THAT
@@ -4802,13 +4843,22 @@ pub const Lookout = struct {
             const shows = self.ct.m.drawnView();
             const was_dirty = self.view_dirty;
             self.view_dirty = false;
-            self.apiUnlock();
-            ok = switch (target) {
-                .window => self.ct.renderPresent(uniforms),
-                .pixels => |d| self.ct.renderPixels(uniforms, d),
-                .texture => |t| self.ct.renderShared(uniforms, t),
-            };
-            self.apiLock();
+            const drawing: Drawing = .{ .sent = self.ct.sent, .uniforms = uniforms, .above = self.above_gen, .above_uniforms = self.above_uniforms };
+            same = target != .window and self.keeps_picture and if (self.picture) |p| p.eql(drawing) else false;
+            if (same) {
+                ok = true;
+                self.ct.prof_present_us = 0;
+            } else {
+                self.picture = null;
+                self.apiUnlock();
+                ok = switch (target) {
+                    .window => self.ct.renderPresent(uniforms),
+                    .pixels => |d| self.ct.renderPixels(uniforms, d),
+                    .texture => |t| self.ct.renderShared(uniforms, t),
+                };
+                self.apiLock();
+                if (ok) self.picture = drawing;
+            }
             if (ok) {
                 self.ct.m.markDrawnAs(shows);
                 if (shows.scene_generation != self.style_scene and self.shown_scheme != self.style_scheme) {
@@ -4845,7 +4895,7 @@ pub const Lookout = struct {
             .ct_serve_us = self.ct.prof_serve_us,
             .ct_atlas_us = self.ct.prof_atlas_us,
         });
-        return ok;
+        return if (same) .same else if (ok) .drawn else .nothing;
     }
 
     /// Hand the chart camera's ground footprint to the plugin broker, which
@@ -6858,7 +6908,7 @@ test "a chart that fails while it is drawn has its reason, and the others draw o
     for (0..4000) |_| {
         l.apiLock();
         _ = l.frameStep();
-        _ = l.renderRgba(out) catch false;
+        _ = l.renderRgba(out) catch .nothing;
         const done = l.charts.items.len == 1 and !l.recomposing;
         l.apiUnlock();
         if (done) break;
@@ -6882,7 +6932,7 @@ test "a chart that fails while it is drawn has its reason, and the others draw o
     for (0..4000) |_| {
         l.apiLock();
         _ = l.frameStep();
-        _ = l.renderRgba(out) catch false;
+        _ = l.renderRgba(out) catch .nothing;
         const done = l.charts.items[0] != old and !l.recomposing;
         l.apiUnlock();
         if (done) break;
@@ -6891,6 +6941,69 @@ test "a chart that fails while it is drawn has its reason, and the others draw o
     try std.testing.expect(l.chartRefused(1) == null);
     try std.testing.expectEqual(@as(usize, 1), l.charts.items.len);
     try std.testing.expectEqual(@as(usize, 0), l.dropped.items.len);
+}
+
+test "a render that would repeat the picture draws nothing, and a drawn one would be equal" {
+    const l = Lookout.openCharts(std.heap.c_allocator, &.{"test/cells/US5OR2XF.000"}, .{ .width = 128, .height = 128 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    const Shot = [128 * 128 * 4]u8;
+    // What the host shows, and what a render gives in place of each `same`.
+    var shown: Shot = @splat(0);
+    var again: Shot = undefined;
+    var same: usize = 0;
+    var drawn: usize = 0;
+    for (0..7) |step| {
+        l.apiLock();
+        switch (step) {
+            0 => l.setView(.{ .lon = -123.8625, .lat = 45.6375, .zoom = 12 }),
+            1 => l.panLogical(20, 7),
+            2 => {
+                var m = l.mariner;
+                m.scheme = 2;
+                l.setMariner(m);
+            },
+            3 => l.setView(.{ .lon = -123.8625, .lat = 45.6375, .zoom = 13, .rotation_deg = 30 }),
+            // No chart here: the gray ground lies above the picture.
+            4 => l.setView(.{ .lon = -123.9, .lat = 45.6375, .zoom = 12 }),
+            5 => _ = l.markerAdd(-123.9, 45.6375),
+            else => l.frameKick(),
+        }
+        l.apiUnlock();
+        const before = drawn;
+        var idle: usize = 0;
+        for (0..4000) |_| {
+            l.apiLock();
+            _ = l.frameStep();
+            l.keeps_picture = true;
+            const was = l.picture;
+            const drew = l.renderRgba(&shown) catch .nothing;
+            if (drew == .same) {
+                same += 1;
+                // The same state, but drawn.
+                const u = l.ct.m.uniforms();
+                try std.testing.expect(l.ct.renderPixels(u, &again));
+                try std.testing.expect(std.mem.eql(u8, &shown, &again));
+                try std.testing.expect(was != null);
+            } else if (drew == .drawn) drawn += 1;
+            idle = if (drew != .nothing and l.ct.idle()) idle + 1 else 0;
+            l.apiUnlock();
+            if (idle == 5) break;
+            sleepMs(2);
+        } else return error.NeverStill;
+        // A kick changes nothing, and the other steps change the picture.
+        if (step < 6) try std.testing.expect(drawn > before);
+        if (step == 6) try std.testing.expectEqual(before, drawn);
+    }
+    try std.testing.expect(same > 10);
+    // A host that lost its picture gets it.
+    l.apiLock();
+    defer l.apiUnlock();
+    l.keeps_picture = false;
+    try std.testing.expectEqual(Lookout.Drew.drawn, try l.renderRgba(&again));
+    try std.testing.expect(std.mem.eql(u8, &shown, &again));
 }
 
 test "charts that open behind the picture join it, and a close does not wait for a frame" {
@@ -7078,7 +7191,7 @@ fn expectAddedChart(refused: bool) !void {
             for (0..4000) |_| {
                 l.apiLock();
                 _ = l.frameStep();
-                const drawn = l.renderRgba(out) catch false;
+                const drawn = (l.renderRgba(out) catch .nothing) == .drawn;
                 idle = if (drawn and l.ct.idle()) idle + 1 else 0;
                 l.apiUnlock();
                 if (idle == 5) return;
@@ -7144,7 +7257,7 @@ fn expectAddedChart(refused: bool) !void {
         for (0..200) |_| {
             l.apiLock();
             _ = l.frameStep();
-            const drawn = l.renderRgba(now) catch false;
+            const drawn = (l.renderRgba(now) catch .nothing) == .drawn;
             l.apiUnlock();
             sleepMs(5);
             if (drawn) worst = @max(worst, Look.unlike(first, now));

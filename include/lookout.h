@@ -471,6 +471,11 @@ int lookout_render(lookout *h);                /* one window frame (1=drawn, 0=h
  * x 4 bytes, in PIXELS. Returns 1 when it wrote a frame, 0 when there was none,
  * -1 on an error. Unlike lookout_snapshot_rgba it never waits for a build. */
 int lookout_render_rgba(lookout *h, uint8_t *dst, size_t dst_len);
+/* With 1, the host still shows the last picture that lookout_render_rgba or
+ * lookout_render_texture gave it. When the next one would be the same, these two then
+ * draw nothing, write nothing, and return 2. Set it to 0 when that picture is gone, for
+ * example after a resize. It starts with 0. */
+void lookout_set_keeps_picture(lookout *h, int on);
 
 /* A texture that lookout draws a frame into and that the renderer of the host
  * samples with no copy, on the same GPU. It works for a handle with no window
@@ -485,7 +490,8 @@ lookout_texture *lookout_texture_create(lookout *h);
 /* Call it before lookout_close. A handle of the texture stays valid. */
 void lookout_texture_destroy(lookout *h, lookout_texture *t);
 /* As lookout_render, into the texture. It returns when the GPU has drawn the
- * frame. -1 also when the chart has another size than the texture. */
+ * frame. -1 also when the chart has another size than the texture. 2 as in
+ * lookout_set_keeps_picture. */
 int lookout_render_texture(lookout *h, lookout_texture *t);
 
 typedef struct {

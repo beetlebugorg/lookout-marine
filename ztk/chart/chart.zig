@@ -251,7 +251,7 @@ pub fn tick(w: *Widget) ?i64 {
             return frame_us;
         },
         // The draw of the window gives a texture back.
-        .busy, .no_frame => return frame_us,
+        .busy, .no_frame, .same => return frame_us,
         .failed => {
             // The core cannot draw into a texture: copy from now on.
             r.destroy(h);

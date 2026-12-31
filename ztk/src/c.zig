@@ -811,6 +811,7 @@ pub const noaa: NoaaApi = .{
 
 pub extern fn lookout_open_charts(paths: ?[*]const [*:0]const u8, n: usize, width: u32, height: u32, want_window: c_int, want_msaa: c_int) ?*Handle;
 pub extern fn lookout_render_rgba(h: *Handle, dst: [*]u8, dst_len: usize) c_int;
+pub extern fn lookout_set_keeps_picture(h: *Handle, on: c_int) void;
 extern fn lookout_close(h: *Handle) void;
 extern fn lookout_resize(h: *Handle, width: u32, height: u32) c_int;
 extern fn lookout_set_pixel_density(h: *Handle, density: f32) void;
