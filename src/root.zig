@@ -5133,14 +5133,23 @@ pub const Lookout = struct {
         hidden: c_int = 0,
         /// The step of the tiles on the screen (Host.tileStep). It decides which chart shows.
         step: c_int = 0,
+        /// The level of the tile that the screen shows here, or -1 for the one of the zoom.
+        level: c_int = -1,
 
         /// A host gives the spot back, so any number can be in it.
         fn tileStep(self: Spot) u8 {
             return @intCast(std.math.clamp(self.step, 0, 15));
         }
+        fn tileLevel(self: Spot) u8 {
+            return if (self.level >= 0 and self.level <= 26) @intCast(self.level) else cc.TILE57_LEVEL_OF_STEP;
+        }
     };
 
     pub fn spotAt(self: *Lookout, lon: f64, lat: f64) Spot {
+        const at = camera.lonLatToWorld(lon, lat);
+        // Between two levels the screen can still have the tile of the one before, and each
+        // level has the objects of its own scales.
+        const tile = self.ct.tileAt(at.x, at.y);
         return .{
             .lon = lon,
             .lat = lat,
@@ -5148,7 +5157,8 @@ pub const Lookout = struct {
             .up_deg = -std.math.radiansToDegrees(self.cam.rotation),
             .feet = @intFromBool(self.mariner.depth_unit == cc.TILE57_DEPTH_FEET),
             .hidden = @intFromBool(self.alt_style != null),
-            .step = self.shownStep(),
+            .step = if (tile) |t| t.variant else self.shownStep(),
+            .level = if (tile) |t| t.z else -1,
         };
     }
 
@@ -5189,7 +5199,7 @@ pub const Lookout = struct {
         const drawn = self.getDrawn();
         const m: ?*const Mariner = if (drawn) |*d| d else null;
         if (self.compose) |c| {
-            return cc.tile57_compose_query_at_step(c, spot.tileStep(), spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
+            return cc.tile57_compose_query_at_tiles(c, spot.tileStep(), spot.tileLevel(), spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;
         }
         if (self.charts.items.len == 0) return true;
         return cc.tile57_chart_query(self.charts.items[0], spot.lon, spot.lat, spot.zoom, m, cb, &err) == cc.TILE57_OK;

@@ -26,7 +26,7 @@ test choose.cell-1 {the cell says the chart in the middle, the scan, or the onli
         lappend out [.bar.chart.value cget -text] [winfo ismapped .picture]
     }
     set out
-} -result {US5MD1MC 0 {No chart here} 0 {NOAA RNC 1} 0 {Harbor map} 0}
+} -result {US5MD1MC 0 {No charts yet} 0 {NOAA RNC 1} 0 {Harbor map} 0}
 
 test choose.cell-2 {on a phone the numbers have the room, and a person can put the chart into the bar} -body {
     bar 390x844
@@ -214,7 +214,7 @@ test choose.card-1 {a press on the cell opens the card on the bar with the favor
         lappend out [choose::shown]
     }
     set out
-} -result {{{Normal 1} {{NOAA RNC 1} 0}} 1 1 0 {{Normal 1} {{NOAA RNC 1} 0}} 1 1 0}
+} -result {{{{Your charts} 1} {{NOAA RNC 1} 0} {Seamap 0} {Seascape 0}} 1 1 0 {{{Your charts} 1} {{NOAA RNC 1} 0} {Seamap 0} {Seascape 0}} 1 1 0}
 
 test choose.card-2 {one press changes the chart: a scan shows alone, and the own chart comes on it with the switch} -body {
     bar 1280x800 layers [scans NOAA_RNC_1 0]
@@ -225,11 +225,11 @@ test choose.card-2 {one press changes the chart: a scan shows alone, and the own
     set out [list [tiles] $::core::alone [.bar.chart.value cget -text]]
     drive::click "Your charts on top" -role "check box"
     lappend out $::core::alone
-    drive::click Normal -in .goto
+    drive::click "Your charts" -in .goto
     core::tell Raster
     drive::Settle
     lappend out [tiles] $::core::alone [winfo exists .goto.top]
-} -result {{{Normal 0} {{NOAA RNC 1} 1}} 1 {NOAA RNC 1} 0 {{Normal 1} {{NOAA RNC 1} 0}} 0 0}
+} -result {{{{Your charts} 0} {{NOAA RNC 1} 1} {Seamap 0} {Seascape 0}} 1 {NOAA RNC 1} 0 {{{Your charts} 1} {{NOAA RNC 1} 0} {Seamap 0} {Seascape 0}} 0 0}
 
 test choose.alone-1 {"Only the picture" shows a picture that is off, and does nothing with none in view} -body {
     bar 1280x800 layers [scans NOAA_RNC_1 0]
@@ -240,7 +240,7 @@ test choose.alone-1 {"Only the picture" shows a picture that is off, and does no
     lappend out $::core::alone
 } -result {1 1 0}
 
-test choose.star-1 {the star puts a chart into the row, and takes it out, and one stays} -body {
+test choose.star-1 {the star takes a chart out of the row, and one stays} -body {
     bar 1280x800 layers [scans NOAA_RNC_1 0]
     page::open Shown
     drive::Settle
@@ -250,7 +250,7 @@ test choose.star-1 {the star puts a chart into the row, and takes it out, and on
     lappend out [tiles]
     foreach c [choose::all] { choose::star [dict get $c id] 0 }
     lappend out [tiles] $::core::setup_favorites
-} -result {{{Normal 1} {Seamap 0}} {{Normal 1}} own}
+} -result {{{{Your charts} 1} {Seascape 0}} {{{Your charts} 1}} own}
 
 test choose.scan-1 {a scan never has the picture of another chart} -body {
     bar 1280x800 layers [scans NOAA_RNC_1 0] pictures [list "" [list ready "P6 2 1 255\nabcdef"]]
@@ -263,3 +263,154 @@ test choose.scan-1 {a scan never has the picture of another chart} -body {
     drive::Settle
     lappend out [expr {[.goto.row.t0 cget -image] eq $was}] [.goto.row.t1 cget -image]
 } -result {0 icon-tilecharts 1 icon-tilecharts}
+
+# The own charts and the sets of the page "Charts" are one thing with two places.
+set ::noaa_off {{path /n name "NOAA ENC" on 0 read 1 charts 44 noaa 1 size 11000000}}
+set ::two_off {{path /m name Marina on 0 read 1 charts 3 size 900000} {path /n name "NOAA ENC" on 0 read 1 charts 44 noaa 1 size 11000000}}
+proc own_words {} { split [.goto.row.t0 cget -text] \n }
+proc set_words {} { expr {[winfo exists .goto.set] ? [list [.goto.set.name cget -text] [.goto.set.sub cget -text]] : "none"} }
+
+set ::seamap https://tiles.openwaters.io/seamap/style.json
+test choose.first-1 {the first press on an online chart opens its page with the terms and asks nobody, and the next one shows it} -body {
+    set out {}
+    foreach from {card page} {
+        bar 1280x800
+        if {$from eq "card"} { choose::show } else { page::open Charts }
+        drive::Settle
+        drive::click Seamap -in [expr {$from eq "card" ? ".goto" : ".page"}]
+        drive::Settle
+        lappend out [page::at] [choose::shown] [core::calls {online add*}] [core::calls {online select*}] [drive::sees "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."]
+    }
+    drive::click "Show this chart"
+    drive::Settle
+    online::Select ""
+    choose::show
+    drive::Settle
+    drive::click Seamap -in .goto
+    drive::Settle
+    lappend out [dict get [choose::Now] name] [choose::shown]
+} -result {Online 0 {} {} 1 Online 0 {} {} 1 Seamap 1}
+
+test choose.sets-1 {with each set off the bar and the card say so, and a press on the own charts turns all of them on} -body {
+    set out {}
+    foreach sets [list $::noaa_off $::two_off] {
+        bar 1280x800 objects {} sets $sets
+        change::Mark chart 1
+        drive::Settle
+        lappend out [.bar.chart.value cget -text]
+        choose::show
+        drive::Settle
+        lappend out [own_words] [set_words]
+        drive::click "Your charts" -in .goto
+        drive::Settle
+        lappend out [lmap s [::lookout::library list] { dict get $s on }] [own_words] [set_words]
+    }
+    set out
+} -result {{Charts are off} {{Your charts} Off} {NOAA {Off. 44 charts are on this device}} 1 {{Your charts} NOAA} {NOAA {44 charts, 11 MB}} {Charts are off} {{Your charts} Off} {NOAA {Off. 44 charts are on this device}} {1 1} {{Your charts} {2 sets}} {NOAA {44 charts, 11 MB}}}
+
+test choose.sets-2 {the switch of the card and the one of the page are the same} -body {
+    bar 1280x800 sets $::noaa_off
+    choose::show
+    drive::Settle
+    set out {}
+    foreach n {1 2} { drive::click NOAA -role "check box"; drive::Settle; lappend out [dict get [charts::Find /n] on] [lindex [own_words] 1] }
+    drive::click "All charts"
+    drive::Settle
+    lappend out [page::at] [drive::sees "Off. 44 charts are on this device"]
+    drive::click NOAA -role "check box"
+    drive::Settle
+    lappend out [dict get [charts::Find /n] on] [drive::sees "44 charts, 11 MB"]
+} -result {1 NOAA 0 Off Charts 1 1 1}
+
+test choose.sets-3 {a set that comes on while an online chart shows brings the own charts back, from the card and from the page} -body {
+    bar 1280x800 sets $::noaa_off
+    online::Select $::seamap
+    drive::Settle
+    choose::show
+    drive::Settle
+    set out [list [dict get [choose::Now] name] [set_words] [dict get [charts::Find /n] on]]
+    drive::click NOAA -role "check box"
+    drive::Settle
+    lappend out [dict get [choose::Now] id]
+    online::Select $::seamap
+    drive::click NOAA -role "check box"
+    page::open Charts
+    drive::Settle
+    drive::click NOAA -role "check box"
+    drive::Settle
+    lappend out [dict get [choose::Now] id]
+} -result {Seamap {NOAA {Off. 44 charts are on this device}} 0 own own}
+
+test choose.sets-4 {with no chart the card leads to the free ones, and nothing loads by a press} -body {
+    bar 1280x800 objects {}
+    change::Mark chart 1
+    choose::show
+    drive::Settle
+    set out [list [.bar.chart.value cget -text] [own_words] [set_words]]
+    drive::click "Your charts" -in .goto
+    drive::Settle
+    lappend out [page::at] [concat [core::calls {noaa apply*}] [core::calls {noaa update*}]]
+} -result {{No charts yet} {{Your charts} {None yet}} {{Charts from NOAA} {Free, U.S. waters only}} Waters {}}
+
+test choose.sets-5 {charts that are on and not here are neither off nor missing} -body {
+    bar 1280x800 objects {} sets {{path /m name Marina charts 3}}
+    change::Mark chart 1
+    drive::Settle
+    .bar.chart.value cget -text
+} -result {No chart here}
+
+test choose.sets-6 {the card stands on the bar and in the window, and the words of the set keep off the switch} -body {
+    set out {}
+    foreach size {320x568 390x844 852x393 800x480 1280x800} {
+        bar $size sets $::two_off
+        choose::show
+        drive::Settle
+        set w .goto
+        if {[winfo rooty $w] < [winfo rooty .] || [winfo rooty $w] + [winfo height $w] > [winfo rooty .bar] + 1} { lappend out $size height }
+        foreach l {name sub} { if {[winfo ismapped $w.set.$l] && [winfo rootx $w.set.$l] + [winfo width $w.set.$l] > [winfo rootx $w.set.c]} { lappend out $size $l } }
+        foreach t [winfo children $w.row] { if {[winfo reqwidth $t] > [winfo width $t] + 1} { lappend out $size [winfo name $t] } }
+    }
+    set out
+} -result {}
+
+test choose.head-1 {the title, the way to all charts, and the cross have the same middle} -body {
+    set out {}
+    foreach size {320x568 390x844 1280x800} {
+        bar $size
+        choose::show
+        drive::Settle
+        lappend space [expr {[winfo rootx .goto.close] - [winfo rootx .goto.all] - [winfo width .goto.all] >= 12}]
+        set middles [lmap w {title all close} { expr {[winfo rooty .goto.$w] + [winfo height .goto.$w] / 2.0} }]
+        lappend out [expr {[tcl::mathfunc::max {*}$middles] - [tcl::mathfunc::min {*}$middles] <= 1}]
+    }
+    concat $out $space
+} -result {1 1 1 1 1 1}
+
+test choose.picture-1 {the card asks again for a picture of the own charts that was not ready} -body {
+    bar 1280x800 pictures {{} pending}
+    choose::show
+    drive::Settle
+    set out [.goto.row.t0 cget -image]
+    set ::core::pictures [list "" [list ready "P6 2 1 255\nabcdef"]]
+    drive::Wait 800
+    drive::Settle
+    lappend out [expr {[.goto.row.t0 cget -image] eq [lindex [dict get $::online::pictures {{} tile}] 0]}]
+} -result {icon-tilecharts 1}
+
+test choose.picture-3 {the card asks less often for a picture that stays away, and not at all when it is closed} -body {
+    bar 1280x800 pictures {{} pending}
+    set ::core::calls {}
+    choose::show
+    foreach - {1 2 3 4 5 6} { drive::Wait 500 }
+    set asked [llength [lsearch -all -glob $::core::calls {online picture {}*}]]
+    set long [dict get $::online::waits {{} tile}]
+    # A picture that came makes the wait short again.
+    set ::core::pictures [list "" [list ready "P6 2 1 255\nabcdef"]]
+    foreach - {1 2 3 4 5 6 7 8 9 10} { drive::Wait 500 }
+    set after [dict exists $::online::waits {{} tile}]
+    goto::close
+    drive::Settle
+    set ::core::calls {}
+    foreach - {1 2 3 4 5 6 7 8 9 10} { drive::Wait 500 }
+    list [expr {$asked in {3 4 5}}] [expr {$long > 300}] $after [llength [lsearch -all -glob $::core::calls {online picture *}]]
+} -result {1 1 0 0}

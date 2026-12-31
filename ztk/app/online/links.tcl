@@ -1,10 +1,8 @@
-# The charts by link: the page "Shown now" with a picture of each chart, the page
+# The charts by link: the page "Favorites" with a picture of each chart, the page
 # of one online chart, and the page to add one. One chart shows at a time: the chart of
 # Lookout, or one of these. The core keeps the list (`lookout::online`).
 #
 #   online::start       gives the core the network, one time at the start
-#   online::Row         the row of the page "Charts" that goes to "Shown now"
-#   online::open        the page "Shown now"
 #   online::Note        one line for a settings page that does nothing now
 #   online::credit W    the label with the credit of the map service
 #   online::shown       1 while an online chart shows
@@ -37,7 +35,7 @@ namespace eval online {
     variable label ""
 }
 
-page::define Shown online::Gallery {string cat "All charts"}
+page::define Shown online::Gallery online::Favorites
 page::define Online online::One online::Name
 page::define "Add online" online::Add {string cat "Add an online chart"}
 
@@ -150,6 +148,8 @@ proc online::Dim {} {
     variable drawn
     variable pictures
     dict for {key p} $pictures { if {[dict exists $drawn [lindex $key 0]]} { Drawn {*}$key [lindex $p 0] } }
+    # The gray picture of the own charts
+    if {[choose::shown] || [page::at] eq "Charts"} choose::Again
 }
 
 proc online::Ask {key} {
@@ -170,6 +170,9 @@ proc online::Got {key ok answer} {
     if {![dict exists $pictures $key]} return
     lassign $answer state data
     if {$ok ne "ok"} { set state none }
+    # The next picture that is not ready begins with a short wait again.
+    variable waits
+    if {$state in {ready none}} { dict unset waits $key }
     set image [lindex [dict get $pictures $key] 0]
     if {$state eq "ready"} {
         if {$image eq ""} { set image [image create photo -density 2] }
@@ -183,6 +186,18 @@ proc online::Got {key ok answer} {
     if {$state eq "none" && [lindex $key 1] in {list tile} && [lindex $key 0] ne ""} { Swap $key [expr {[lindex $key 1] eq "tile" ? "drawntile" : "drawn"}]; return }
     dict set pictures $key [list $image $state]
     if {$state eq "none"} { after idle online::Pictured }
+    # The core tells when a part of an online chart is there, but not for the own chart.
+    # Each wait is twice as long as the one before, up to five seconds.
+    if {$state eq "pending" && $key eq [list "" [lindex $key 1]]} {
+        set ms [dict getdef $waits $key 300]
+        dict set waits $key [expr {min(5000, $ms * 2)}]
+        after $ms [list online::Later $key]
+    }
+}
+namespace eval online { variable waits {} }
+proc online::Later {key} {
+    variable pictures
+    if {[lindex [dict getdef $pictures $key ""] 1] eq "pending"} { Ask $key }
 }
 # The page and the card of the bar show the pictures (hud/choose.tcl).
 proc online::Pictured {} { page::refresh; if {[choose::shown]} choose::Fill }
@@ -212,9 +227,10 @@ proc online::Rest {} {
     dict for {- p} $pictures { if {[lindex $p 0] ne ""} { image delete [lindex $p 0] } }
     set pictures {}
     variable kinds {}
+    variable waits {}
 }
 
-# ---- The page "Shown now"
+# ---- The page with the stars
 
 # URL to the name: the known ones first
 proc online::All {} {
@@ -232,16 +248,8 @@ proc online::About {url} {
     expr {[dict exists $known $url] ? "Online chart" : "Online, from [Host $url]"}
 }
 
-proc online::open {} {
-    if {[page::at] eq ""} { page::open Charts }
-    page::go Shown
-}
-
-proc online::Row {} {
-    set now [choose::Now]
-    page::to "Shown now: [dict get $now name]" [dict get $now about] "" online::open
-}
-
+# The first steps of the app use the page to choose a chart.
+proc online::Favorites {} { expr {[setup::on] ? "Choose a chart" : "Favorites"} }
 proc online::Gallery {} {
     choose::page
     Problem [State]

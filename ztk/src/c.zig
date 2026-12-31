@@ -33,6 +33,7 @@ pub const Spot = extern struct {
     feet: c_int = 0,
     hidden: c_int = 0,
     step: c_int = 0,
+    level: c_int = -1,
 };
 
 /// `lookout_picks`

@@ -141,6 +141,8 @@ state "the scale" "Close the scale" goto::scale
 proc facts {args} { set ::facts::cell ""; set ::choose::here US5MD1MC; choose::show; drive::Settle; {*}$args; drive::Settle }
 set ::known {name US5MD1MC edition 12 update 3 from list at 1766000000 hash ab title {Approaches to Annapolis Harbor and the Severn River} scale 12000 issued 20251114 loaded 1766000000 newer behind}
 state "the choice of the chart" "Close the choice of the chart" facts charts /n/US5MD1MC.pmtiles origin $::known layers {{name NOAA_RNC_1.kap here 1 shown 0 active 0}} sets {{path /m name Maps pictures 1}}
+state "the choice of the chart with the sets off" "All charts" choose::show objects {} sets {{path /n name "NOAA ENC" on 0 read 1 charts 44 noaa 1 size 11000000}}
+state "the choice of the chart with no chart" "Charts from NOAA" choose::show objects {}
 state "the facts of a chart" "Close the facts of the chart" { facts facts::show } charts /n/US5MD1MC.pmtiles origin $::known scale 5000
 state "the facts of a person's own chart" "Close the facts of the chart" { facts facts::show } charts /n/US5MD1MC.pmtiles origin [dict replace $::known from person issued {} loaded 0 newer {} title {}]
 state "the name of a marker" "Close the name" { goto::name 1 Reef }
@@ -167,7 +169,7 @@ state "the panel of a plugin with a fault" "Start it again" { guest::offer {id a
 state "a plugin of a file" Install { plugin::Offer /d/Tides.lkplug; drive::Settle } file $::tides
 
 state "the charts with none" "Add a file" { at Charts }
-state "the charts" "NOAA ENC: more" { at Charts } sets $::sets
+state "the charts" "NOAA: more" { at Charts } sets $::sets
 state "the charts at work" Stop { at Charts } sets $::sets progress $::work
 state "a file that did not open" "Try again" { charts::Failed /d/bad.000 "it is cut off"; at Charts }
 state "a file that is not on the list" "one.pmtiles: add to the list" { set ::chart::loose /d/one.pmtiles; at Charts }

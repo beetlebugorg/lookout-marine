@@ -9,13 +9,16 @@
 #   choose::all            all that a person can look at: dicts with `id`, `name`,
 #                          `about`, `group` (own, scan, online), and `on` for the one now
 #   choose::take ID        shows it
+#   choose::Press ID       the same from the row, and the terms first for an online chart
 #   choose::star ID ?BOOL? 1 when it is a favorite, or makes it one
-#   choose::page           the rows of the page "All charts"
+#   choose::Row            the same pictures at the top of the page "Charts"
+#   choose::page           the rows of the page with the stars
 #
-# There are three kinds. `own` is the chart that Lookout draws. A `scan` is a picture on
+# There are three kinds. `own` is the chart that Lookout draws, out of the sets of the page
+# "Charts". Those can all be off, and the card and the bar say so. A `scan` is a picture on
 # this device, such as a scanned paper chart: it shows alone, until a person wants their
 # own chart on it. `online` is a map of somebody else. With nothing chosen, the
-# favorites are the own chart, all scans, and the online charts that a person added.
+# favorites are all charts.
 
 namespace eval choose {
     variable cell ""
@@ -23,11 +26,15 @@ namespace eval choose {
     variable here ""
     variable asks ""
     variable turn 0
+    # W to the ids of its tiles
     variable stars {}
     # What `maps` said the last time
     variable had 0
     # 1 while it is in the line above the numbers
     variable foot 0
+    # The set in the card, and if it is on
+    variable set ""
+    variable seton 0
 }
 
 proc choose::all {} {
@@ -47,38 +54,73 @@ proc choose::all {} {
         if {[dict exists $::online::known $url]} { regexp {^(Open Waters) (.+)$} $name -> about name }
         lappend out [dict create id "online $url" name $name about $about group online on [expr {$url eq $online}] url $url]
     }
-    linsert $out 0 [dict create id own name Normal about "Your charts" group own on [expr {$online eq "" && $scan eq ""}]]
+    linsert $out 0 [dict create id own name "Your charts" about [lindex [Mine] 1] group own on [expr {$online eq "" && $scan eq ""}]]
 }
 proc choose::Now {} { foreach c [all] { if {[dict get $c on]} { return $c } } }
 
+# The sets with charts of the person's own. One with pictures only is a scan.
+proc choose::Sets {} { lmap s [::lookout::library list] { if {[dict get $s pictures] && ![dict get $s charts]} continue; set s } }
+# {STATE WORDS} of the own charts: on, off when each set is off, or none
+proc choose::Mine {} {
+    set sets [Sets]
+    set names [concat [lmap s $sets { if {![dict get $s on]} continue; charts::Name [dict get $s path] }] [lmap f [charts::Loose] { file tail $f }]]
+    switch [llength $names] {
+        0 { return [expr {$sets eq "" ? {none "None yet"} : {off Off}}] }
+        1 { return [list on [hud::Short [lindex $names 0] 14]] }
+    }
+    list on "[llength $names] sets"
+}
+# The own chart shows, and no scan or online chart
+proc choose::Own {} {
+    if {[online::shown]} { online::Select "" }
+    ::lookout::raster select -1
+    ::lookout::raster hidechart 0
+}
+
 proc choose::take {id} {
+    # A press on the own charts always does something: it turns on the sets that are all off,
+    # and with none it leads to the free ones. Nothing loads before a person says so there.
+    if {$id eq "own"} {
+        set state [lindex [Mine] 0]
+        if {$state eq "none" && [dict get [Now] id] eq "own"} { goto::close; noaa::open; return }
+        if {[dict get [Now] id] ne "own"} Own
+        if {$state eq "off"} { foreach s [Sets] { charts::Switch [dict get $s path] 1 } }
+        Again
+        return
+    }
     foreach c [all] {
         # A scan below the own chart comes to the top with a press.
         if {[dict get $c id] ne $id || ([dict get $c on] && [dict get $c group] ne "scan")} continue
         if {[dict get $c group] eq "online"} { online::Select [dict get $c url]; break }
         if {[online::shown]} { online::Select "" }
-        if {[dict get $c group] eq "scan"} {
-            ::lookout::raster select [dict get $c index]
-            ::lookout::raster hidechart 1
-        } else {
-            ::lookout::raster select -1
-            ::lookout::raster hidechart 0
-        }
+        ::lookout::raster select [dict get $c index]
+        ::lookout::raster hidechart 1
     }
     Again
 }
 
+# A press on a picture of the row. An online chart that nobody chose yet opens its page with
+# the terms, and its service gets no request before the person says yes there.
+proc choose::Press {id} {
+    foreach c [all] {
+        if {[dict get $c id] ne $id || [dict get $c group] ne "online" || [dict get $c on]} continue
+        set url [dict get $c url]
+        if {[dict exists [dict get [online::State] links] $url]} break
+        goto::close
+        if {[page::at] ne "Charts"} { page::open Charts }
+        page::go Online $url
+        return
+    }
+    take $id
+}
+
 # ---- The favorites
 
+# With no choice of the person each chart is in the row.
 proc choose::Stars {} {
     set kept [::lookout::setup favorites]
     if {$kept ne ""} { return $kept }
-    set mine [dict get [online::State] links]
-    set out own
-    foreach c [all] {
-        if {[dict get $c group] eq "scan" || ([dict get $c group] eq "online" && [dict exists $mine [dict get $c url]])} { lappend out [dict get $c id] }
-    }
-    return $out
+    lmap c [all] { dict get $c id }
 }
 proc choose::star {id {on ""}} {
     set stars [Stars]
@@ -117,7 +159,7 @@ proc choose::cell {w} {
     app::on $w <<LookoutRaster>> choose::Again
     app::on $w <<LookoutOnline>> choose::Again
     app::on $w <<LookoutLibrary>> {facts::Changed 1}
-    app::on $w <<LookoutLibrary>> choose::Again
+    app::on $w <<LookoutLibrary>> {choose::Again; choose::Moved}
     app::on $w <<LookoutNoaa>> {facts::Changed 0}
     variable had [maps]
     Moved
@@ -224,7 +266,9 @@ proc choose::Said {} {
     variable here
     set now [Now]
     if {[dict get $now group] ne "own"} { return [dict get $now name] }
-    expr {$here eq "" ? "No chart here" : $here}
+    set state [lindex [Mine] 0]
+    if {$state eq "off"} { return "Your charts are off" }
+    expr {$here ne "" ? $here : $state eq "none" ? "No charts yet" : "No chart here"}
 }
 
 # The cell has another place or width, and the open card stands over it.
@@ -238,7 +282,7 @@ proc choose::Placed {} {
 proc choose::Fit {} {
     variable cell
     set w $cell.value
-    set name [hud::Short [Said] 18]
+    set name [hud::Short [Said] 19]
     variable foot
     # In the line of a phone the cell has a sign, and with the button it needs none.
     set over [expr {[winfo manager $cell.over] ne ""}]
@@ -252,6 +296,8 @@ proc choose::Fit {} {
     if {$room > 20 && [font measure [letters $size bold] $name] > $room - 8} {
         set small [expr {!$foot}]
         set font [letters [expr {$foot ? 14 : 15}] bold]
+        # A cut would take away the one word that says it.
+        if {$name eq "Your charts are off" && [font measure $font $name] > $room - 8} { set name "Charts are off" }
         set whole $name
         while {[string length $name] > 2 && [font measure $font $name] > $room - 8} { set whole [string range $whole 0 end-1]; set name "[string trimright $whole]…" }
         # Two letters say nothing, and in the line the sign is enough.
@@ -285,7 +331,7 @@ proc choose::Again {} {
         Role
     }
     if {[shown]} Fill
-    if {[page::at] eq "Shown"} page::refresh
+    if {[page::at] in {Shown Charts}} page::refresh
 }
 
 # ---- The card
@@ -298,11 +344,12 @@ proc choose::show {} {
     goto::close
     motion::end .goto
     set ::goto::kind chart
+    set ::choose::low {}
     set w .goto
     frame $w
     foreach class {card docked} { ztk::class $w add $class }
-    label $w.title -text "Show the chart as" -justify left
-    button $w.all -text All -command choose::Open
+    label $w.title -text Charts -justify left
+    button $w.all -text "All charts" -command choose::Open
     ztk::accessible $w.all -name "All charts"
     button $w.close -image icon-close -width 44 -height 44 -command goto::close
     ztk::accessible $w.close -name "Close the choice of the chart"
@@ -310,7 +357,7 @@ proc choose::show {} {
     foreach {part class} {title title all to row across} { ztk::class $w.$part add $class }
     ztk::class $w.all add chosen
     grid $w.title -row 0 -column 0 -sticky w -padx {20 8} -pady {8 4}
-    grid $w.all -row 0 -column 1 -sticky e -pady {8 4}
+    grid $w.all -row 0 -column 1 -sticky e -padx {0 12} -pady {8 4}
     grid $w.close -row 0 -column 2 -sticky e -padx {0 1} -pady {8 4}
     grid $w.row -row 3 -column 0 -columnspan 3 -sticky ew
     grid columnconfigure $w 0 -weight 1
@@ -323,32 +370,61 @@ proc choose::show {} {
 }
 # With very large text on a small screen the tiles keep their words and lose their pictures.
 # Where that is not enough (2), the line of the chart has only its number: the rest is behind it.
+# `low` has the picture of each tile that lost it.
+namespace eval choose { variable low {} }
 proc choose::Low {step} {
-    foreach t [winfo children .goto.row] { $t configure -compound [expr {$step ? "none" : "top"}] }
+    if {[winfo exists .goto.set.sub]} { if {$step < 2} { grid .goto.set.sub } else { grid remove .goto.set.sub } }
+    variable low
+    foreach t [winfo children .goto.row] {
+        if {$step && ![dict exists $low $t]} { dict set low $t [$t cget -image]; $t configure -image "" }
+        if {!$step && [dict exists $low $t]} { $t configure -image [dict get $low $t]; dict unset low $t }
+    }
     if {[winfo exists .goto.chart]} { .goto.chart configure -text [facts::Words [expr {$step < 2}]] }
 }
-proc choose::Open {} { goto::close; page::open Shown }
+proc choose::Open {} { goto::close; page::open Charts }
 
-proc choose::Fill {} {
+# A picture of each favorite in the frame W, for the card and for the page. ON is the panel
+# that it is in.
+proc choose::Tiles {w on} {
     variable stars
-    set w .goto
     set all [lmap c [all] { if {![star [dict get $c id]] && ![dict get $c on]} continue; set c }]
     set ids [lmap c $all { dict get $c id }]
-    if {$ids ne $stars || ![winfo exists $w.row.t0]} { destroy {*}[winfo children $w.row]; set stars $ids }
+    if {$ids ne [dict getdef $stars $w ""] || ![winfo exists $w.t0]} { destroy {*}[winfo children $w]; dict set stars $w $ids }
     set n -1
     foreach c $all {
-        set t $w.row.t[incr n]
-        set image [Picture $c tile .goto]
+        set t $w.t[incr n]
+        set image [Picture $c tile $on]
         if {![winfo exists $t]} {
-            button $t -compound top -command [list choose::take [dict get $c id]]
+            button $t -compound top -command [list choose::Press [dict get $c id]]
             ztk::class $t add look
             flex $t
         }
         if {$image in {"" icon-charts}} { set image icon-tilecharts }
-        $t configure -image $image -text "[hud::Short [dict get $c name] 14]\n[dict get $c about]"
+        if {[dict exists $::choose::low $t]} { dict set ::choose::low $t $image } else { $t configure -image $image }
+        $t configure -text "[hud::Short [dict get $c name] 14]\n[dict get $c about]"
         ztk::class $t [expr {[dict get $c on] ? "add" : "remove"}] chosen
         ztk::accessible $t -name [dict get $c name] -description [expr {[dict get $c on] ? "Chosen" : [dict get $c about]}]
     }
+    # A tile that is gone leaves no picture for a later one with its name.
+    foreach t [dict keys $::choose::low] { if {![winfo exists $t]} { dict unset ::choose::low $t } }
+}
+
+# The page has the same pictures as the card.
+proc choose::Row {} {
+    page::head "On the screen"
+    lassign [page::own tiles] w new
+    if {$new} {
+        frame $w.row
+        ztk::class $w.row add across
+        grid $w.row -sticky ew
+        grid columnconfigure $w 0 -weight 1
+    }
+    Tiles $w.row .page
+}
+
+proc choose::Fill {} {
+    set w .goto
+    Tiles $w.row $w
     # The last tile leads to a new one.
     if {![winfo exists $w.row.add]} {
         button $w.row.add -image icon-tileplus -text "Add a\nchart" -compound top -command {goto::close; page::open "Add online"}
@@ -358,6 +434,7 @@ proc choose::Fill {} {
     }
     # The own chart leads to the facts of the one in the middle.
     facts::about [expr {[dict get [Now] group] eq "own" ? $::choose::here : ""}]
+    Set
     # A person who looks at a scan can lay their own chart on it. The switch stands above the
     # pictures too.
     set scan [expr {[dict get [Now] group] eq "scan"}]
@@ -375,12 +452,73 @@ proc choose::Fill {} {
     variable ontop [expr {![::lookout::raster hidechart]}]
 }
 
+# The first set of the own charts with its switch, and that of NOAA before each other one. The
+# others are on the page. With no charts the line leads to those of NOAA. It stays while another
+# chart shows, so the pictures above it keep their place.
+proc choose::Set {} {
+    set w .goto.set
+    set sets [Sets]
+    set one ""
+    foreach s $sets { if {$one eq "" || [dict get $s noaa]} { set one $s } }
+    set path [dict getdef $one path ""]
+    if {$one eq "" && [lindex [Mine] 0] eq "on"} { destroy $w; return }
+    if {![winfo exists $w] || $::choose::set ne $path} {
+        variable set $path
+        destroy $w
+        frame $w
+        ztk::class $w add oneset
+        label $w.name -anchor w -justify left
+        ztk::class $w.name add row
+        label $w.sub -anchor w -justify left
+        ztk::class $w.sub add sub
+        if {$one eq ""} {
+            button $w.c -image icon-next -width 48 -height 48 -command {goto::close; noaa::open}
+            ztk::class $w.c add to
+        } else {
+            checkbutton $w.c -variable ::choose::seton -command {charts::Switch $::choose::set $::choose::seton}
+            ztk::class $w.c add switch
+        }
+        frame $w.rule -height 1
+        ztk::class $w.rule add rule
+        place $w.rule -relwidth 1 -height 1
+        grid $w.name -row 0 -column 0 -sticky sw -padx {20 8}
+        grid $w.sub -row 1 -column 0 -sticky nw -padx {20 8}
+        # A large switch needs some room below the line above it.
+        grid $w.c -row 0 -column 1 -rowspan 2 -sticky e -padx [list 0 [expr {$one eq "" ? 8 : 20}]] -pady [list [expr {[letters::huge] ? 6 : 0}] 0]
+        grid rowconfigure $w {0 1} -weight 1
+        grid columnconfigure $w 0 -weight 1
+        grid $w -row 4 -column 0 -columnspan 3 -sticky ew -pady {0 8}
+        # The words are a part of the control.
+        foreach l [list $w $w.name $w.sub] { bindtags $l [linsert [bindtags $l] 1 ChartSet]; $l configure -cursor hand2 }
+    }
+    set name [expr {$one eq "" ? "Charts from NOAA" : [charts::Name $path]}]
+    $w.name configure -text $name
+    $w.sub configure -text [expr {$one eq "" ? "Free, U.S. waters only" : [charts::Says $one]}]
+    ztk::accessible $w.c -name $name -description [$w.sub cget -text]
+    variable seton [dict getdef $one on 0]
+}
+bind ChartSet <ButtonRelease-1> { if {%x >= 0 && %y >= 0 && %x < [winfo width %W] && %y < [winfo height %W]} { .goto.set.c invoke } }
+
+# The gray picture of the own charts while none shows. Its day and its night are two images.
+proc choose::Gray {kind} {
+    set name choose-gray-$kind-$::screen::night
+    if {$name ni [image names]} {
+        set all [image create photo -format png -file [file join $::online::home "charts-off[expr {$::screen::night ? "-night" : ""}].png"]]
+        lassign [expr {$kind eq "tile" ? {192 144 0 0} : {144 108 24 18}}] w h x y
+        image create photo $name -density 2
+        $name copy $all -from $x $y [expr {$x + $w}] [expr {$y + $h}]
+        image delete $all
+    }
+    return $name
+}
+
 # The core draws the own chart only as it shows now, so beside a scan it keeps the picture
 # that it had, as long as the card or the page is open. A scan has its sign: a picture
 # taken in the moment of the change could be that of the other chart.
 proc choose::Picture {c kind on} {
     if {[dict get $c group] eq "online"} { return [online::Picture [dict get $c url] $kind $on] }
     if {[dict get $c group] eq "scan"} { return "" }
+    if {[lindex [Mine] 0] ne "on" && $::choose::here eq ""} { return [Gray $kind] }
     if {[dict get $c on]} { return [online::Picture "" $kind $on] }
     set key [list "" $kind]
     if {![dict exists $::online::pictures $key]} { return "" }
@@ -390,7 +528,7 @@ proc choose::Picture {c kind on} {
     return $image
 }
 
-# ---- The page "All charts"
+# ---- The page with the stars
 
 proc choose::page {} {
     set group ""
@@ -401,11 +539,11 @@ proc choose::page {} {
         }
         set url [expr {$group eq "online" ? [dict get $c url] : ""}]
         set id [dict get $c id]
-        set about [dict get {own "Your charts" scan "With no color for your safe depth" online ""} $group]
+        set about [dict get [list own [dict get $c about] scan "With no color for your safe depth" online ""] $group]
         set image [Picture $c list .page]
         page::choice [dict get $c name] [expr {$group ne "online" ? $about : [dict exists $::online::known $url] ? "[dict get $c about], online" : [online::About $url]}] [dict get $c on] [list choose::take $id] \
             [expr {$image eq "" ? "icon-charts" : $image}] [expr {$group eq "online" ? [list page::go Online $url] : ""}] \
             [list [star $id] [list choose::star $id]]
     }
-    page::say "The star puts a chart into the row above the bar."
+    page::say "The star puts a chart into the row of \"Charts\"."
 }
