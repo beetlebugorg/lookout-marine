@@ -8,11 +8,12 @@ go 37.8165 -122.4800 60000
 go 37.8165 -122.4800 21500
 take chart
 size tall
-go 37.8240 -122.4800 21500
+# Further south the land has a straight edge, where two charts of NOAA meet.
+go 37.8330 -122.4860 21500
 take chart-tall
 # The same water on a tablet and on a phone, for the page of the app on the website
 # of beetlebug. `chart` is the computer there.
-foreach size {tablet phone} { size $size; go 37.8165 -122.4840 21500; take device-$size }
+foreach {size lat lon} {tablet 37.8270 -122.4850 phone 37.8165 -122.4840} { size $size; go $lat $lon 21500; take device-$size }
 size desktop
 go 37.8165 -122.4800 21500
 screen::scheme night
