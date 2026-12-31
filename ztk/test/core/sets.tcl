@@ -69,6 +69,8 @@ check "a chart of the set is in the middle" {[until {$::choose::here ne ""}]}
 charts::Switch $dir/mixed 0
 check "off: the middle has no chart, and the bar says why" {[until {$::choose::here eq ""}] && [choose::Said] eq "Your charts are off"}
 choose::show
+# The card rises out of the bar, and a person presses when it is up.
+check "the card is up" {[until {[winfo ismapped .goto.row.t0] && [winfo rooty .goto.row.t0] + [winfo height .goto.row.t0] <= [winfo rooty .bar] && ![motion::busy]} 3000]}
 drive::click "Your charts" -in .goto
 #: test library.off-1 {a press on "Your charts" turns the set on, and its chart is on the screen}
 check "the press turns the set on, and the chart is on the screen" {[until {$::choose::here ne ""}] && [dict get [set_of mixed] on]}
