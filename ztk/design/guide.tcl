@@ -10,6 +10,9 @@ lassign $argv folder scene cells
 # These two start with a folder of cells that are not ready yet.
 set argv [expr {$scene in {coming prepare} ? [list $cells] : {}}]
 source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
+# A computer with no sound says so in each alarm. The one of a reader has sound. An
+# alarm can come at once, so this stands before the first wait.
+proc siren::works {} { return 1 }
 set sizes {desktop {1000 700} phone {390 844} share {1000 500} tall {1000 1440} tablet {820 1180}}
 
 proc wait {condition {ms 30000}} {
@@ -80,15 +83,13 @@ if {$scene eq "prepare"} {
     puts "ok      [llength [lookout::library charts]] charts are ready"
     exit
 }
-# A computer with no sound says so in each alarm. The one of a reader has sound.
-proc siren::works {} { return 1 }
 if {$scene eq "coming"} { catch {start::over} }
 if {$scene ni {first coming}} {
     catch {start::over}
     need {[lookout::library charts] ne ""} "HOME has no charts. The scene prepare makes them"
     need {[lookout::chart state] eq "open"} "the chart did not open"
     need {[dict get [lookout::boat position] state] eq "live"} "the boat has no position"
-    if {$scene ni {alarm ring}} quiet
+    if {$scene ni {alarm bay-alarm ring}} quiet
 }
 source [file join [file dirname [file normalize [info script]]] guide-$scene.tcl]
 exit

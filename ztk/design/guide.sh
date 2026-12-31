@@ -9,9 +9,10 @@
 #
 #   CELLS=ENC_ROOT sh design/guide.sh HOME FOLDER prepare
 #
-# The scene `coming` needs CELLS too. With no SCENE it takes all pictures.
+# The scene `coming` needs CELLS too. With no SCENE it takes all pictures of Maryland.
+# `bay` and `bay-alarm` are the Golden Gate: name them, with a HOME of California.
 set -eu
-[ $# -ge 2 ] || { sed -n '4,13p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '4,14p' "$0" >&2; exit 2; }
 mkdir -p "$1" "$2"; from=$(cd "$1" && pwd); out=$(cd "$2" && pwd); shift 2
 if [ -n "${CELLS-}" ]; then CELLS=$(cd "$CELLS" && pwd); fi
 cd "$(dirname "$0")/.."; app=$PWD/zig-out/bin/lookout; design=$PWD/design
