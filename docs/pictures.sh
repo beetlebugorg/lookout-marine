@@ -10,10 +10,15 @@
 #   sh docs/pictures.sh fetch          puts the set of the list into docs/docs/img.
 #                                      The website and a build at home run it
 #                                      before flight-manual
-#   sh docs/pictures.sh cells DIR      puts the charts of the list into DIR, for
+#   sh docs/pictures.sh cells DIR ?STATE?
+#                                      puts the charts of the list into DIR, for
 #                                      ztk/design/guide.sh (CELLS=DIR/ENC_ROOT)
-#   sh docs/pictures.sh noaa DIR       fetches the charts of Maryland from NOAA
-#                                      into DIR/cells-DATE.zip, for a new fixed set
+#   sh docs/pictures.sh noaa DIR ?STATE?
+#                                      fetches the charts of a state from NOAA
+#                                      into DIR/cells-STATE-DATE.zip, for a new
+#                                      fixed set. STATE is maryland (the guide)
+#                                      or california (San Francisco); maryland
+#                                      when it is left out
 #   sh docs/pictures.sh pack IN OUT ID makes OUT/pictures-ID.tar and OUT/pictures.tsv
 #                                      out of the pictures in IN. A PNG becomes
 #                                      NAME.webp for the site and NAME.jpg for the
@@ -21,7 +26,8 @@
 #                                      goes in as it is. An SVG with a PNG inside
 #                                      gets a JPEG inside: the book reads no WebP,
 #                                      and so one file serves both. CELLS=FILE
-#                                      names the charts in the new list
+#                                      names the charts in the new list, in place
+#                                      of the ones of the same state
 #
 # A file whose sha256 differs from the list stops the script, and it changes
 # no file in docs/docs/img then. A fetched set stays in the cache, at
@@ -31,7 +37,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 list=${PICTURES_LIST:-$here/pictures.tsv}
 img=${PICTURES_IMG:-$here/docs/img}
 base=${PICTURES_BASE:-https://github.com/beetlebugorg/lookout-marine/releases/download/pictures}
-noaa=https://charts.noaa.gov/ENCs/MD_ENCs.zip
 most=204800
 say() { echo "pictures: $*"; }
 die() { echo "pictures: $*" >&2; exit 1; }
@@ -40,6 +45,15 @@ sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a
 # The name and the sha256 of the line KIND of the list
 entry() { awk -F'\t' -v k="$1" '$1 == k {print $2 "\t" $3; n++} END {exit n != 1}' "$list" || die "$list needs one line $1"; }
 size() { wc -c < "$1" | tr -d ' '; }
+# The line of the list for the charts of a state: "cells" for Maryland, as
+# before there were more, and "cells-STATE" for each other one.
+kind() {
+  case $1 in
+    maryland) echo cells;;
+    california) echo cells-california;;
+    *) die "no charts for the state $1: maryland or california";;
+  esac
+}
 
 # FILE of the release, checked against SHA, into the cache. Gives its path.
 get() {
@@ -86,8 +100,9 @@ fetch() {
 }
 
 cells() {
-  [ $# = 1 ] || die "name the folder: sh docs/pictures.sh cells DIR"
-  e=$(entry cells) || exit 1
+  [ $# = 1 ] || [ $# = 2 ] || die "name the folder: sh docs/pictures.sh cells DIR ?STATE?"
+  k=$(kind "${2:-maryland}") || exit 1
+  e=$(entry "$k") || exit 1
   set -- "$1" $(printf '%s' "$e" | tr '\t' ' ')
   zip=$(get "$2" "$3")
   mkdir -p "$1"
@@ -97,12 +112,15 @@ cells() {
 }
 
 noaa_() {
-  [ $# = 1 ] || die "name the folder: sh docs/pictures.sh noaa DIR"
+  [ $# = 1 ] || [ $# = 2 ] || die "name the folder: sh docs/pictures.sh noaa DIR ?STATE?"
+  state=${2:-maryland}
+  k=$(kind "$state") || exit 1
+  case $state in maryland) noaa=https://charts.noaa.gov/ENCs/MD_ENCs.zip;; california) noaa=https://charts.noaa.gov/ENCs/CA_ENCs.zip;; esac
   mkdir -p "$1"
-  out=$1/cells-maryland-$(date -u +%Y-%m-%d).zip
+  out=$1/cells-$state-$(date -u +%Y-%m-%d).zip
   curl -fsSL --proto =https --proto-redir =https --retry 3 -o "$out" "$noaa" || die "NOAA does not give $noaa"
   unzip -l "$out" | grep -q 'ENC_ROOT/' || die "$noaa has no ENC_ROOT"
-  printf 'cells\t%s\t%s\n' "$(basename "$out")" "$(sum "$out")"
+  printf '%s\t%s\t%s\n' "$k" "$(basename "$out")" "$(sum "$out")"
 }
 
 # The smallest change that keeps a picture at most 200 KB: the size of the
@@ -165,6 +183,13 @@ pack() {
   # The book uses the JPEG of each WebP (docs/README.md).
   for f in "$t/set"/*.webp; do [ ! -f "$f" ] || [ -f "${f%.webp}.jpg" ] || die "$(basename "$f") has no JPEG beside it"; done
   for f in "$t/set"/*; do [ "$(size "$f")" -le "$most" ] || die "$(basename "$f") has $(size "$f") bytes, more than 200 KB"; done
+  # The state of the charts of CELLS, from the name that noaa gives them.
+  new=
+  if [ -n "${CELLS:-}" ]; then
+    state=$(basename "$CELLS" | sed -n 's/^cells-\([a-z]*\)-.*\.zip$/\1/p')
+    [ -n "$state" ] || die "CELLS=$CELLS: the name is no cells-STATE-DATE.zip"
+    new=$(kind "$state") || exit 1
+  fi
   name=pictures-$id.tar
   # The same pictures give the same file.
   (cd "$t/set" && ls | LC_ALL=C sort | tar --mtime=@0 --owner=0 --group=0 --numeric-owner --format=ustar -cf "$out/$name" -T -)
@@ -172,9 +197,12 @@ pack() {
     printf '# The pictures of the guide: sh docs/pictures.sh fetch puts them into\n'
     printf '# docs/docs/img. The job "Pictures" made this list.\n'
     printf 'set\t%s\t%s\n' "$name" "$(sum "$out/$name")"
-    # The charts: the new ones of CELLS, else the ones of the list of before.
-    if [ -n "${CELLS:-}" ]; then printf 'cells\t%s\t%s\n' "$(basename "$CELLS")" "$(sum "$CELLS")"
-    elif [ -f "$list" ]; then awk -F'\t' '$1 == "cells"' "$list"; fi
+    # The charts of each state: those of the list of before, and the new
+    # ones of CELLS in place of the ones of its state.
+    {
+      [ -z "$new" ] || printf '%s\t%s\t%s\n' "$new" "$(basename "$CELLS")" "$(sum "$CELLS")"
+      [ ! -f "$list" ] || awk -F'\t' -v new="$new" '$1 ~ /^cells(-|$)/ && $1 != new' "$list"
+    } | LC_ALL=C sort
     (cd "$t/set" && ls | LC_ALL=C sort) | while read -r f; do printf 'file\t%s\t%s\n' "$f" "$(sum "$t/set/$f")"; done
   } > "$t/pictures.tsv"
   # The list of before can be this same file.

@@ -111,4 +111,21 @@ pics cells "$t/charts"
 is "cells puts the charts of the list into the folder" "$(cat "$t/charts/ENC_ROOT/US5MD1MC/US5MD1MC.000")" cell
 pics pack "$t/in" "$t/release" test3
 is "a new set keeps the charts of the list of before" "$(grep -c '^cells	cells-maryland-2026-12-29.zip	' "$t/release/pictures.tsv")" 1
+
+# The charts of a second state, for the film in San Francisco.
+mkdir -p "$t/ca/ENC_ROOT/US5CA13M"; echo bay > "$t/ca/ENC_ROOT/US5CA13M/US5CA13M.000"
+(cd "$t/ca" && zip -qr "$t/release/cells-california-2026-12-31.zip" ENC_ROOT)
+CELLS=$t/release/cells-california-2026-12-31.zip pics pack "$t/in" "$t/release" test4
+is "the charts of California join those of Maryland in the list" "$(grep '^cells' "$t/release/pictures.tsv" | cut -f1,2 | tr '\t\n' ': ')" "cells:cells-maryland-2026-12-29.zip cells-california:cells-california-2026-12-31.zip "
+pics cells "$t/charts-ca" california
+is "cells puts the charts of a state into the folder" "$(cat "$t/charts-ca/ENC_ROOT/US5CA13M/US5CA13M.000")" bay
+pics cells "$t/charts-md"
+is "and those of Maryland with no state" "$(ls "$t/charts-md/ENC_ROOT")" US5MD1MC
+cp "$t/release/cells-maryland-2026-12-29.zip" "$t/release/cells-maryland-2027-01-05.zip"
+CELLS=$t/release/cells-maryland-2027-01-05.zip pics pack "$t/in" "$t/release" test5
+is "new charts of Maryland replace the old ones, and those of California stay" "$(grep '^cells' "$t/release/pictures.tsv" | cut -f2 | tr '\n' ' ')" "cells-maryland-2027-01-05.zip cells-california-2026-12-31.zip "
+is "cells refuses a state with no charts" "$(pics cells "$t/charts-tx" texas && echo put || grep -c 'no charts for the state texas' "$t/out")" 1
+cp "$t/release/cells-maryland-2026-12-29.zip" "$t/release/charts.zip"
+is "pack refuses charts with a name of no state" "$(CELLS=$t/release/charts.zip pics pack "$t/in" "$t/o6" test6 && echo made || grep -c 'is no cells-STATE-DATE.zip' "$t/out")" 1
+is "and makes no set then" "$(ls "$t/o6" 2> /dev/null | wc -l | tr -d ' ')" 0
 exit $bad
