@@ -182,6 +182,9 @@ test online.gallery-3 {each control has a name and room for a finger} -body {
     drive::click "Harbor map: more"
     lappend out [drive::unnamed] [small]
     drive::click Back
+    # On a Mac the rows are higher, and this one begins below the window.
+    flex scroll .page.view 0 2000
+    drive::Settle
     drive::click "Add an online chart" -role button
     lappend out [drive::unnamed] [small]
 } -result {{} {} {} {} {} {}}
