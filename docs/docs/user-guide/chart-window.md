@@ -29,7 +29,7 @@ always there. Everything else on the chart is small and stays at the edges.
    and also take them out.
 9. **Go to.** The magnifying glass with a pin in it. Type a position, and the chart shows that place.
 10. **Boat.** Shows your boat, and keeps it on the screen.
-11. **North.** The needle points north. Press it, and north is up again.
+11. **North.** The needle points north. Press it to choose what is at the top of the chart.
 12. **Settings.** Your charts, your instruments, the colors for the night, and all else that
     you can change.
 
@@ -108,6 +108,22 @@ While your boat has no position, that stands in the bar, also when you took the 
 out. Lookout remembers your choice. **Automatic** gives it back to the app: it shows what your
 boat sends and what has room.
 
+## Changing the chart from the bar
+
+The bar can also show the number of the chart in the middle of the window, such as
+US5OAKFF. It appears by itself when you add an online chart or a picture of a chart, and
+the bar has the room. You can also
+[put **Chart** into the bar](#choosing-what-stands-in-the-bar). The zoom buttons can then go,
+to make room.
+
+Press it, and a card opens:
+
+- The row at the top has the number of the chart. Press it for the
+  [facts of this chart](many-charts.md#looking-up-the-facts-of-a-chart).
+- The pictures are your favorite charts. Press one, and it shows. Your place stays the same.
+- The switches turn each set of your own charts on and off.
+- **All charts** opens the page **Charts**.
+
 ## Judging distance and scale
 
 A thin line on the chart, just above the bar, shows a round distance. When you zoom, it gets
@@ -144,7 +160,7 @@ sign of the cross. In each window a warning has a line of its own at the top of 
 7. **Go to.** The magnifying glass with a pin in it. Type a position, and the chart shows that place.
 8. **Position.** Of the cross or of your boat. The sign before it shows which.
 9. **Boat.** Shows your boat, and keeps it on the screen.
-10. **North.** The needle points north. Press it, and north is up again.
+10. **North.** The needle points north. Press it to choose what is at the top of the chart.
 11. **Settings.** Charts, Boat data, the colors, and more.
 
 Each page fills a small screen down to the bar. The cross at the top closes it.

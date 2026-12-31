@@ -143,7 +143,8 @@ chart that you have there, and that can be a coastal one.
 
 ## Looking up the facts of a chart
 
-Press the chart in the bar, and then the row with the number of the chart. You see its scale,
+[Press the chart in the bar](chart-window.md#changing-the-chart-from-the-bar), and then the
+row with the number of the chart. You see its scale,
 its edition and how old it is, since when it is on this device, and if there is a newer one.
 
 The last lines tell what Lookout knows of the file:
@@ -162,7 +163,7 @@ light or a wreck. Lookout fetches both in the same way.
 1. Open **Charts**, and press **Get more charts**.
 2. Choose **Each day** or **Each start** under **Check for updates**. It is on
    **Each day** when you install Lookout.
-3. When the status line, at the foot of the bar, shows **NOAA has new editions**, press it.
+3. When the status line, at the top of the bar, shows **NOAA has new editions**, press it.
 4. The page shows, for example, **3 updates from NOAA**. Press the blue button under it,
    such as **Download 3 updates, 2 MB**.
 
