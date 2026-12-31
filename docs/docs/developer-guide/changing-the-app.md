@@ -27,7 +27,7 @@ see it. You need the program one time: [build Lookout](building.md) first.
    ```
 
 3. Change the words, save the file, and start the app again. Press the button
-   with the pin at the top: your words are there.
+   with the pin in the bar: your words are there.
 
 The app keeps its settings in your home folder. To leave them alone while you try
 things, give it an empty folder:

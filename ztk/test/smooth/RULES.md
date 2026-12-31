@@ -32,7 +32,8 @@ A way gets slower to its end. No way ends with a bounce.
 ## How to keep them in code
 
 - **A part that the layout places** (the boat button, the scale, the alarm) uses `motion::put W FORM ?place options?`. A new FORM glides, and the same FORM follows at once. So a resize of the window follows the finger, and a change of the layout glides.
-- **A card, a page, or a sheet** uses `motion::in` and `motion::out`.
+- **What a press on the boat bar opens** uses `motion::rise` and `motion::out`, and nothing else. The guide is `docs/docs/developer-guide/sheets.md`.
+- **Another card or report** uses `motion::in` and `motion::out`.
 - **An edge that grows** uses `motion::grow`.
 - **No file but `motion.tcl` has a timer for a motion.** A new kind of motion gets a proc there.
 
