@@ -91,15 +91,16 @@ lets you choose it.
 
 ![The page Charts](../img/settings-charts.webp)
 
-- **Shown now.** The chart that you see. Press the row for all charts: the one of your own
-  files, each picture, and the online charts. A star puts a chart on the card of the bar.
-  The parts of an online chart that you have seen stay on this device, and show without the
-  internet too.
+- **On the screen.** Your favorites, as on the card that opens from the bar. Press one, and it
+  shows.
 - **Your charts.** Each set has a switch. Off takes it from the chart and deletes
   nothing. Press the row to see what is in the set, or to remove it.
 - **Charts from NOAA.** Free charts for the waters of the United States.
 - **Add a file** and **Add a folder.** See
   [opening your charts](getting-started.md#opening-your-charts).
+- **Online, from others.** Add an online chart from a link. The parts that you have seen stay on
+  this device, and show without the internet too.
+- **Favorites.** The star of a chart puts it into the row at the top and on the card.
 
 ## Connecting your instruments
 

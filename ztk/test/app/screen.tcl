@@ -245,6 +245,11 @@ proc core::screen {} {
         if {$verb eq "list"} { return [lmap s $::core::sets { dict merge {path /d name d on 1 read 1 charts 0 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 0 bands {}} $s }] }
         if {$verb eq "boxes"} { return [lmap c $::core::charts { dict getdef $::core::boxes $c "" }] }
         if {$verb in {charts progress}} { return [set ::core::$verb] }
+        if {$verb eq "switch"} {
+            lassign $args path on
+            set ::core::sets [lmap s $::core::sets { if {[dict getdef $s path /d] eq $path} { dict set s on $on }; set s }]
+            event generate . <<LookoutLibrary>> -when tail
+        }
     }
     # The state is the default with the changes in ::core::online. A new chart is
     # there at once, and a link with "wrong" in it has a problem. ::core::pictures

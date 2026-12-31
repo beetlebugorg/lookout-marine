@@ -478,6 +478,7 @@ proc screen::Place {} {
             if {[facts::shown]} { facts::wrap $room } else {
                 $panel.title configure -wraplength [expr {max(60, $room - 84 - [winfo reqwidth $panel.all])}]
                 if {[winfo exists $panel.chart]} { $panel.chart configure -wraplength [expr {$room - 64}] }
+                if {[winfo exists $panel.set]} { foreach l {name sub} { $panel.set.$l configure -wraplength [expr {$room - 104}] } }
                 choose::Low 0
                 update idletasks
                 foreach step {1 2} {
