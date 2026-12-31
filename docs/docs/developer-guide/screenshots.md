@@ -12,8 +12,9 @@ it before you send the change.
 
 ## Taking the pictures of the guide
 
-`sh ztk/design/guide.sh HOME FOLDER` takes all of them on Linux, with a boat and ships that
-are made up. The top of the file has the details. Each picture is the whole window, in one
+`sh ztk/design/guide.sh HOME FOLDER` takes them on Linux, with a boat and ships that are
+made up. They show the Golden Gate, and the night at anchor shows Annapolis. The top of
+the file has the details. Each picture is the whole window, in one
 of two sizes: `desktop` for every page, and `phone` for small screens. Do not cut a picture,
 and do not mix the two sizes in one section.
 

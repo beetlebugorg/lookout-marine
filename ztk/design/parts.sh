@@ -7,7 +7,7 @@
 #
 #   sh design/parts.sh HOME FOLDER
 #
-# HOME is a home folder with charts that are ready, as `guide.sh HOME FOLDER prepare`
+# HOME is a home folder with the charts of California that are ready, as `guide.sh HOME FOLDER prepare`
 # makes it. It stays as it is: the app gets a copy. FOLDER gets window-parts.svg and
 # phone-parts.svg, each with a PNG inside; docs/pictures.sh pack makes it a JPEG.
 # It stops with 1 when a part is gone from the app, or when the list below the
@@ -18,9 +18,9 @@ mkdir -p "$1" "$2"; from=$(cd "$1" && pwd); out=$(cd "$2" && pwd)
 cd "$(dirname "$0")/.."; app=$PWD/zig-out/bin/lookout
 page=$PWD/../docs/docs/user-guide/chart-window.md
 here=$PWD/test/core; . test/core/server.sh
-# The boat moves, so that its numbers show, and sends for 100 seconds. No ship comes
-# near: its alarm stands in the picture then.
-serve "$app" serve-boat.tcl 100 1 none
+# The boat has a speed, so that its numbers show. No ship comes near: its alarm
+# stands in the picture then.
+serve "$app" ../../design/guide-boat.tcl parts
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
 cp -a "$from/." "$HOME"
 export LOOKOUT_NMEA="127.0.0.1:$port" LOOKOUT_MULTI=1 ZTK_SCALE="${ZTK_SCALE-2}"

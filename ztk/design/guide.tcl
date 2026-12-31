@@ -98,7 +98,7 @@ if {$scene ni {first loading}} {
     need {[lookout::library charts] ne ""} "HOME has no charts. The scene prepare makes them"
     need {[lookout::chart state] eq "open"} "the chart did not open"
     need {[dict get [lookout::boat position] state] eq "live"} "the boat has no position"
-    if {$scene ni {alarm bay-alarm ring}} quiet
+    if {$scene ni {bay-alarm ring}} quiet
 }
 source [file join [file dirname [file normalize [info script]]] guide-$scene.tcl]
 exit
