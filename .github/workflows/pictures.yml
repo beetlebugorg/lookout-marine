@@ -101,9 +101,9 @@ jobs:
           zig build plugins
           zig build lib -Doptimize=fast
           cd ztk && zig build -Doptimize=safe
-      # The charts of Maryland in charts/, for each scene but those of the bay, and
-      # those of California in charts-california/, for `bay` and `bay-alarm` (San
-      # Francisco). The new ones of NOAA replace those of one state in the list.
+      # The charts of Maryland in charts/, for the night at anchor, and those of
+      # California in charts-california/, for all other scenes (San Francisco). The
+      # new ones of NOAA replace those of one state in the list.
       - name: The charts
         env:
           CHARTS: ${{ inputs.charts || 'list' }}
@@ -118,7 +118,7 @@ jobs:
           if [ "$CHARTS" = noaa ]; then new maryland "$RUNNER_TEMP/charts"
           else sh docs/pictures.sh cells "$RUNNER_TEMP/charts"; fi
           if [ "$CHARTS" = noaa-california ]; then new california "$RUNNER_TEMP/charts-california"
-          elif grep -q '^cells-california	' docs/pictures.tsv; then sh docs/pictures.sh cells "$RUNNER_TEMP/charts-california" california; fi
+          else sh docs/pictures.sh cells "$RUNNER_TEMP/charts-california" california; fi
       - name: Take the pictures
         working-directory: ztk
         env:
@@ -126,17 +126,13 @@ jobs:
         run: |
           start=$(date +%s)
           CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png" prepare
-          CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png"
+          CELLS="$RUNNER_TEMP/charts/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png" swing drag ring
           # San Francisco, in a home of its own with the charts of California.
-          if [ -d "$RUNNER_TEMP/charts-california/ENC_ROOT" ]; then
-            CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png" prepare
-            CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png" bay bay-alarm
-          else
-            echo "The list names no charts of California, so the scenes \`bay\` and \`bay-alarm\` did not run." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png" prepare
+          CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png"
           # The two drawings of the parts. A part that is gone, or a list in the guide
           # with other names, makes the run red.
-          sh design/parts.sh "$RUNNER_TEMP/home" "$RUNNER_TEMP/png"
+          sh design/parts.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png"
           echo "The pictures took $(( $(date +%s) - start )) s." >> "$GITHUB_STEP_SUMMARY"
       - name: Make the set
         run: sh docs/pictures.sh pack "$RUNNER_TEMP/png" "$RUNNER_TEMP/out" "$(echo "$GITHUB_SHA" | cut -c1-12)"

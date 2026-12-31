@@ -120,7 +120,7 @@ needs no connection for these charts.
 Press **Download**, read the agreement of NOAA, and press **I agree**. Lookout
 then makes its own chart from each file. The wide charts come first.
 
-![The Chesapeake Bay, with orange boxes over the charts that are not ready yet](../img/charts-loading.webp)
+![The coast at San Francisco, with orange boxes over the charts that are not ready yet](../img/charts-loading.webp)
 
 - **After some seconds, you see the whole coast.** The harbors come into it, one after
   the other.

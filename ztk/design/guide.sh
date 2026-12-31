@@ -5,18 +5,19 @@
 #
 # HOME is a home folder for the app, with charts that are ready. It stays as it is: the
 # app gets a copy. FOLDER gets NAME.png. CELLS is a folder of cells, such as ENC_ROOT of
-# the NOAA file for Maryland. This fills an empty HOME from it, one time:
+# the NOAA file for California. This fills an empty HOME from it, one time:
 #
 #   CELLS=ENC_ROOT sh design/guide.sh HOME FOLDER prepare
 #
-# The scene `loading` needs CELLS too. With no SCENE it makes all pictures of Maryland.
-# `bay` and `bay-alarm` are the Golden Gate: name them, with a HOME of California.
+# The scene `loading` needs CELLS too. With no SCENE it makes all pictures of the
+# Golden Gate. `swing`, `drag`, and `ring` are the night at anchor off Annapolis: name
+# them, with a HOME of Maryland.
 set -eu
 [ $# -ge 2 ] || { sed -n '4,14p' "$0" >&2; exit 2; }
 mkdir -p "$1" "$2"; from=$(cd "$1" && pwd); out=$(cd "$2" && pwd); shift 2
 if [ -n "${CELLS-}" ]; then CELLS=$(cd "$CELLS" && pwd); fi
 cd "$(dirname "$0")/.."; app=$PWD/zig-out/bin/lookout; design=$PWD/design
-[ $# -gt 0 ] || set -- first loading sail alarm swing drag ring
+[ $# -gt 0 ] || set -- first loading sail bay bay-alarm
 export ZTK_SCALE="${ZTK_SCALE-1.8}"
 for scene; do (
     if [ "$scene" = prepare ]; then

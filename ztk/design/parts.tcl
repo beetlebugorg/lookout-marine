@@ -169,9 +169,9 @@ foreach {name picture} $pictures {
     if {![wait {[dict get [lookout::boat position] state] eq "live"}]} { stop "the boat has no position" }
     wait 0 1500
     foreach a [::lookout::alert list] { ::lookout::alert ack [dict get $a id] }
-    # The harbor of Annapolis, where the boat begins (test/core/serve-boat.tcl). At this scale
-    # the picture shows the town and the water, and few depths.
-    ::lookout::chart go -76.4767 38.9763 -scale 20000 -rotation 0
+    # The Golden Gate, with the boat of design/guide-boat.tcl, as in the other pictures of
+    # the guide. From 1:21,000 to 1:22,000 the app has no word about the scale.
+    ::lookout::chart go -122.4800 37.8165 -scale 21500 -rotation 0
     wait {![lookout::chart building]}
     wait 0 500
     if {$finger} {

@@ -1,6 +1,4 @@
 # The Golden Gate, with the charts of California: the pictures of the first pages.
-# Each other scene needs the charts of Maryland, so guide.sh runs this one and
-# `bay-alarm` only when they are named.
 # At 1:21,500 the most detailed charts of the bay are there, and the app has no
 # warning: from 1:22,000 on it says "Zoom in", and closer than 1:21,000 "past the
 # survey". The first step comes from far out, so no older warning is left.
