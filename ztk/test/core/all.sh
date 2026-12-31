@@ -14,7 +14,7 @@
 # Not in it: `noaa-speed`, which needs a folder with files of NOAA, the ones with `screen` in
 # their name and `demo`, which make pictures for a person, and `chart`, `reference`, and
 # `person`, which have a step or a command of their own. Nor `store`, which needs its own
-# build. It needs python3 and the
+# build. Nor `demo-numbers`, which plays a demo in real time. It needs python3 and the
 # `timeout` of GNU, so on a Mac: brew install coreutils.
 here=$(cd "$(dirname "$0")" && pwd)
 program=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")

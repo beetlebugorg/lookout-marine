@@ -50,4 +50,10 @@ With `finger` or `mouse` before it, a step is only for this form.
 
 Each way must pass `test/core/way.tcl`: no land, at least 3 meters of water, 50 meters from each danger, and each buoy on its right side.
 
+`test/core/demo-numbers.tcl` compares what the boat sends with the chart. It plays a demo once, and then each depth has to fit the depth area and the printed depths near the boat. The heading, the course, and the speed have to fit the places. Run it for each new way, with the charts (`.000`) of its water:
+
+```sh
+xvfb-run -a zig-out/bin/lookout test/core/demo-numbers.tcl demo/film.demo US5MD1MC.000
+```
+
 `test/core/demo.tcl` is the test of the player. It needs a display: with none, the time is not real, and each press becomes a long one.
