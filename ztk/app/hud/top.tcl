@@ -55,12 +55,9 @@ proc hud::away {} {
     place forget $top
 }
 
-namespace eval turn {
-    # 1 when the core can turn the chart with the bow
-    variable bows 0
-}
+namespace eval turn {}
 
-# north, course, heading, or "" for a chart that a person turned by hand
+# north, course, or "" for a chart that a person turned by hand
 proc turn::now {} {
     switch [::lookout::chart courseup] {
         off { expr {[hud::Turned] ? "" : "north"} }
@@ -71,7 +68,6 @@ proc turn::now {} {
 proc turn::shown {} { motion::here .turn }
 
 proc turn::open {} {
-    variable bows
     if {[shown]} { close; return }
     hold::close
     screen::Alone .turn
@@ -81,13 +77,13 @@ proc turn::open {} {
     frame .turn
     foreach class {card small docked} { ztk::class .turn add $class }
     # A way that is not there now says why.
-    foreach {id name can why} [list north "North up" 1 "" course "Course up" $live "No position of the boat" heading "Heading up" $bows "No heading from the boat"] {
+    foreach {id name can why} [list north "North up" 1 "" course "Course up" $live "No position of the boat"] {
         set b .turn.$id
         button $b -text $name[expr {$can ? "" : "\n$why"}] -anchor w -justify left -image icon-[expr {$id eq "north" ? "up" : $id}] -compound left -state [expr {$can ? "normal" : "disabled"}] -command [list turn::To $id]
         ztk::class $b add way
         if {$id eq $now} { ztk::class $b add on }
         ztk::accessible $b -name "$name[expr {$can ? "" : ", [string tolower $why 0]"}][expr {$id eq $now ? {, chosen} : {}}]"
-        pack $b -fill x -padx 4 -pady [expr {$id eq "north" ? {4 0} : $id eq "heading" ? {0 4} : 0}]
+        pack $b -fill x -padx 4 -pady [expr {$id eq "north" ? {4 0} : {0 4}}]
     }
     ztk::accessible .turn -role dialog -name "What is at the top"
     screen::layout
@@ -98,7 +94,6 @@ proc turn::To {way} {
     switch $way {
         north hud::north
         course { ::lookout::chart courseup 1 }
-        heading { ::lookout::chart courseup heading }
     }
     hud::Needle
 }

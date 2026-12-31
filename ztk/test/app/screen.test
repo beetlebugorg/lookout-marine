@@ -484,6 +484,14 @@ test chart.compass-3 {with no position the chart cannot turn with the course, an
     set out
 } -result {disabled {Course up, no position of the boat} normal {Course up} disabled {Course up, no position of the boat}}
 
+test chart.compass-4 {the card has only ways that the chart can turn, also when the boat sends its heading} -body {
+    screen_on phone
+    set ::core::fix {state live lon -76.4596 lat 38.9671 heading 42.0}
+    core::tell Boat
+    .compass invoke
+    lmap w [winfo children .turn] { list [drive::Name $w] [$w cget -state] }
+} -cleanup { turn::close; drive::Settle } -result {{{North up, chosen} normal} {{Course up} normal}}
+
 test chart.compass-2 {the needle points to the north of the chart} -body {
     screen_on phone view {-76 38 14 90}
     core::tell View

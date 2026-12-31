@@ -79,11 +79,10 @@ night	seen
 day	seen
 zoom-in	seen
 north	seen
-north	way	.turn	y	-159	256	0.57	0.79	0.91	0.97	526
-north	way	.turn	h	159	256	0.57	0.79	0.91	0.97	160
-north	way	.turn.north	h	11	4	0.64	0.64	0.64	0.64	48
-north	way	.turn.course	h	44	44	0.32	0.45	0.68	0.82	48
-north	way	.turn.heading	h	53	179	0.43	0.68	0.87	0.94	54
+north	way	.turn	y	-105	289	0.34	0.65	0.79	0.96	580
+north	way	.turn	h	105	289	0.34	0.65	0.79	0.96	106
+north	way	.turn.north	h	42	39	0.33	0.60	0.60	0.81	48
+north	way	.turn.course	h	45	199	0.44	0.51	0.84	0.96	48
 alarm-ok	seen
 zoom-out	seen
 place-format	seen
@@ -403,5 +402,4 @@ report-close	way	.report.copy	y	-30	69	0.10	0.27	0.40	0.63	88
 alarm-ok	sometimes	.turn	h
 alarm-ok	sometimes	.turn	y
 alarm-ok	sometimes	.turn.course	h
-alarm-ok	sometimes	.turn.heading	h
 alarm-ok	sometimes	.turn.north	h
