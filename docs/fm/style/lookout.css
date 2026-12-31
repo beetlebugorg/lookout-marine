@@ -1093,21 +1093,23 @@ html:root { --bb-search-w: clamp(150px, 100vw - 820px, 320px); }
   .bb-top .bb-logo { font-size: 16px; }
 }
 
-/* The words beside a wide picture of the app. All of it fits into a window of
+/* The words beside a wide picture of the app, and both have one height: the words begin
+   at the top of the box, and the buttons end at its foot. All of it fits into a window of
    1200 by 576 points, with the bar of the boat. The picture loses only some water at
    its top there. On a narrow screen the words come first, and the picture is whole. */
-.lm-landing .lm-hero { display: grid; grid-template-columns: minmax(290px, 7fr) minmax(0, 16fr); align-items: center; gap: 28px; height: auto; min-height: 0; padding: 20px max(24px, calc((100% - 1320px) / 2)); }
-.lm-landing .lm-hero__panel { position: relative; left: auto; top: auto; width: auto; padding: 24px; }
+.lm-landing .lm-hero { display: grid; grid-template-columns: minmax(290px, 7fr) minmax(0, 16fr); align-items: stretch; gap: 28px; height: auto; min-height: 0; padding: 20px max(24px, calc((100% - 1320px) / 2)); }
+.lm-landing .lm-hero__panel { position: relative; left: auto; top: auto; width: auto; padding: 32px 28px 26px; display: flex; flex-direction: column; container-type: inline-size; }
 .lm-landing .lm-hero__sounding { display: none; }
-.lm-landing .lm-hero__title { margin-bottom: var(--space-7); font-size: 32px; }
-.lm-landing .lm-hero__lede { font-size: var(--text-15, 15px); }
-.lm-landing .lm-hero__actions { flex-wrap: nowrap; }
+.lm-landing .lm-hero__title { margin-bottom: 20px; font-size: clamp(32px, 14.6cqi, 50px); }
+.lm-landing .lm-hero__lede { margin-bottom: 24px; font-size: clamp(16px, 6.6cqi, 22px); line-height: 1.5; }
+.lm-landing .lm-hero__actions { flex-wrap: nowrap; margin-top: auto; }
 .lm-landing .lm-hero__actions .lm-btn { flex: 1 1 auto; justify-content: center; padding: 0 12px; white-space: nowrap; text-decoration: none; }
 .lm-landing .lm-hero__fine { margin: var(--space-8) 0 0; font-size: var(--text-13); line-height: 1.4; color: var(--text-secondary); }
 .lm-hero__fine b { color: var(--status-overscale); }
 .lm-film { position: relative; z-index: 1; margin: 0; }
-.lm-film img { display: block; width: 100%; height: auto; max-height: calc(100vh - 139px); min-height: 340px; aspect-ratio: 10 / 7; object-fit: cover; object-position: 50% 100%; background: var(--chart-depdw); border: var(--hairline) solid var(--border-panel); border-radius: var(--radius-12); box-shadow: var(--shadow-panel); }
-@media (max-width: 860px) {
+.lm-film img { display: block; width: 100%; height: auto; max-height: min(calc(100vh - 139px), 560px); min-height: 356px; aspect-ratio: 10 / 7; object-fit: cover; object-position: 50% 100%; background: var(--chart-depdw); border: var(--hairline) solid var(--border-panel); border-radius: var(--radius-12); box-shadow: var(--shadow-panel); }
+.prose .lm-landing .lm-film img { border-radius: var(--radius-12); }
+@media (max-width: 900px) {
   .lm-landing .lm-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
   .lm-film img { max-height: none; min-height: 0; }
 }
