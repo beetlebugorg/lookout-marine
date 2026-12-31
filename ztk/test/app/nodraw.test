@@ -2,8 +2,9 @@
 
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
 
-# The page has the command only where a person types one, so not on a Mac.
-set typed [expr {![testConstraint mac]}]
+# The page has a command only on Linux.
+set typed [expr {[tk windowingsystem] ni {aqua uikit win32 android}}]
+testConstraint typed $typed
 proc whole {} { expr {![winfo exists .nodraw.line] || [.nodraw.line xview] eq "0.0 1.0"} }
 
 proc box {w} {
@@ -19,6 +20,14 @@ proc blind {form args} {
     drive::Settle
 }
 
+# The words of the page as SYSTEM has them, from the top
+proc page_of {system} {
+    destroy .nodraw
+    nodraw::show $system
+    update
+    lmap w [pack slaves .nodraw.in] { if {[winfo class $w] eq "Label"} { $w cget -text } else continue }
+}
+
 test nodraw.show-1 {a computer that cannot draw: the page covers the window, and each word of it is whole} -body {
     set out {}
     foreach {form size} {computer 1280x800 computer 800x480 phone 390x844 phone 360x640 phone 320x568} {
@@ -28,20 +37,41 @@ test nodraw.show-1 {a computer that cannot draw: the page covers the window, and
         blind $form
         wm geometry . $size
         update
-        lassign [box .nodraw.in] x y x1 y1
-        lappend out [expr {[winfo width .nodraw] == [winfo width .] && [winfo height .nodraw] == [winfo height .]}] \
-            [expr {$x >= 0 && $y >= 0 && $x1 <= [winfo width .] && $y1 <= [winfo height .]}] \
-            [lindex [winfo children .] end] [winfo exists .note] [whole]
+        foreach system {x11 aqua win32 uikit} {
+            page_of $system
+            lassign [box .nodraw.in] x y x1 y1
+            lappend out [expr {[winfo width .nodraw] == [winfo width .] && [winfo height .nodraw] == [winfo height .]}] \
+                [expr {$x >= 0 && $y >= 0 && $x1 <= [winfo width .] && $y1 <= [winfo height .]}] \
+                [lindex [winfo children .] end] [winfo exists .note] [whole]
+        }
     }
     lsort -unique $out
 } -result {.nodraw 0 1}
 
-test nodraw.words-1 {it names what is missing, that there is no position and no alarm, and what comes after} -body {
+test nodraw.words-1 {each system: there is no position and no alarm, and what a person can do there} -body {
     blind computer
-    list [drive::sees "It needs a Vulkan graphics driver. Without one, Lookout shows no position and gives no alarm."] [drive::sees "After that, start Lookout again."] [.nodraw.quit cget -command] [expr {[winfo exists .nodraw.how] == $::typed}] [expr {[winfo exists .nodraw.line] == $::typed}]
-} -result {1 1 exit 1 1}
+    set out [lmap system {x11 aqua win32 uikit android} { page_of $system }]
+    join [concat {*}$out [.nodraw.quit cget -command]] \n
+} -result {Lookout cannot draw the chart on this device
+It needs a Vulkan graphics driver. Without one, Lookout shows no position and gives no alarm.
+On Debian and Ubuntu:
+After that, start Lookout again.
+Lookout cannot draw the chart on this device
+Lookout shows no position and gives no alarm.
+Restart the Mac, then start Lookout again. If you see this page again, install the updates for macOS.
+Lookout cannot draw the chart on this device
+Lookout shows no position and gives no alarm.
+Install the updates for Windows and the newest driver for your graphics card, then start Lookout again.
+If you see this page again, the graphics card may be too old for Lookout.
+Lookout cannot draw the chart on this device
+Lookout shows no position and gives no alarm.
+Restart the device, then start Lookout again. If you see this page again, install the updates for the device.
+Lookout cannot draw the chart on this device
+Lookout shows no position and gives no alarm.
+Restart the device, then start Lookout again. If you see this page again, install the updates for the device.
+exit}
 
-test nodraw.command-1 {a person can select the command, and cannot change it} -constraints !mac -body {
+test nodraw.command-1 {a person can select the command, and cannot change it} -constraints typed -body {
     blind computer
     .nodraw.line insert end x
     .nodraw.line selection range 0 end
