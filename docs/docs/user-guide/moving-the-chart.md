@@ -11,18 +11,18 @@ sidebar_position: 3
 Hold Shift and drag with a mouse, or twist two fingers on a touch screen. The
 chart turns about the center of the view.
 
-The needle of the button **North** points north the whole time. Press it on a
-turned chart, and north is up again. Ctrl+↑ does the same.
+The needle of the button **North** points north the whole time. On a turned chart, the
+button says **Turned**. Press it, and then **North up**. Ctrl+↑ does it in one step.
 
-Press **North** when north is up already, and the chart turns with your boat.
-See [turning the chart course up](your-boat.md#turning-the-chart-course-up).
+The chart can also turn with your boat. See
+[turning the chart course up](your-boat.md#turning-the-chart-course-up).
 
 On a touch screen, the chart starts to turn after a twist of about 18 degrees.
 
 ## Going to a scale
 
 Tap the line of the scale above the bar. With a mouse, press the right button on the chart and
-choose **Scale…**. On a Mac it is also in the menu **Chart** at the top of the screen.
+choose **More for the chart**, then **Scale…**. On a Mac it is in the menu **Chart** at the top of the screen.
 
 ![The window for the scale of the chart](../img/scale.webp)
 
@@ -32,7 +32,7 @@ choose **Scale…**. On a Mac it is also in the menu **Chart** at the top of the
 
 ## Going to a position
 
-Press the position in the bar, or **Go to** beside it, or Ctrl+F. Type the
+Press the position in the bar, or **Go to**, or Ctrl+F. Type the
 latitude first:
 
 - `38 58.3 N 76 27.7 W`

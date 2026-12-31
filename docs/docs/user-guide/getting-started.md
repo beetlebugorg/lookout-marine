@@ -124,7 +124,7 @@ get your waters before you leave.
 
 NOAA has new editions each week, and you are the one who must have the newest.
 **Check for updates** can do that at each start, or each day. The status line,
-at the foot of the bar, then shows **NOAA has new editions**. See
+at the top of the bar, then shows **NOAA has new editions**. See
 [many charts and their updates](many-charts.md).
 
 ### Getting charts of other countries

@@ -42,6 +42,9 @@ a line.
 **Symbols and text.** A size from 100 % to 200 %. Raise it for a screen that
 you read from two steps away.
 
+**This view.** **Scale…** takes you [to another scale](moving-the-chart.md#going-to-a-scale), and
+**Add a picture…** adds a [picture of a chart](raster-charts.md).
+
 **Laylines.** The two angles of your boat to the wind. See
 [the laylines](your-boat.md#reading-the-port-and-starboard-laylines).
 
@@ -92,7 +95,8 @@ lets you choose it.
 
 ![The page Charts](../img/settings-charts.webp)
 
-- **On the screen.** Your favorites, as on the card that opens from the bar. Press one, and it
+- **On the screen.** Your favorites, as on the
+  [card of the chart in the bar](chart-window.md#changing-the-chart-from-the-bar). Press one, and it
   shows.
 - **Your charts.** Each set has a switch. Off takes it from the chart and deletes
   nothing. Press the row to see what is in the set, or to remove it.

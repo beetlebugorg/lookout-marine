@@ -71,8 +71,12 @@ Drag the chart, and it stops following. Zoom, and it goes on.
 
 ## Turning the chart course up
 
-Press **North** while north is up. The chart turns so that your course points
-up, and goes on turning with your boat. Press **North** again for north up.
+1. Press **North** in the bar. A card opens.
+2. Press **Course up**. Your course over the ground then points up, and the chart goes on
+   turning with your boat. The button says **Course** now.
+
+To go back, press the button again, and then **North up**. Without a position of your boat,
+**Course up** cannot be pressed.
 
 ## Hearing an alarm for shallow water
 
