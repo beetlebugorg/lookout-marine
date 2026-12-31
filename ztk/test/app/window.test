@@ -2,8 +2,6 @@
 
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
 
-# A key with Ctrl, or with Command on a Mac
-set ctrl [expr {[tk windowingsystem] eq "aqua" ? 8 : 4}]
 set shift 1
 # The moves of the chart
 proc moves {} { concat {*}[lmap v {zoom* fit northup} { core::calls "chart $v" }] }
@@ -188,7 +186,7 @@ proc entries {m} {
     return $out
 }
 
-test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -constraints !mac -body {
+test chart.goto-5 {the first touch of a finger opens the keyboard of ztk for a field, and the panel stays above it} -body {
     screen_on computer
     wm geometry . 360x640
     set ::app::finger 0
@@ -237,6 +235,19 @@ test window.full-screen-4 {the menu of the chart goes to full screen, and says t
     set out
 } -cleanup { destroy .chart.menu } -result {1 0}
 
+test window.full-screen-5 {the menu "View" of a Mac does the same} -body {
+    screen_on computer
+    menu::open aqua
+    set out {}
+    foreach text {"Full screen" "Leave full screen"} {
+        menu::Again .menubar.view full
+        .menubar.view invoke $text
+        drive::Settle
+        lappend out [window::isfull]
+    }
+    set out
+} -cleanup { . configure -menu ""; destroy .menubar } -result {1 0}
+
 proc rows {} { lmap w [grid slaves .page.view.rows] { $w.name cget -text } }
 
 test window.full-screen-3 {a new size that comes in the middle of a layout moves the bar too} -body {
@@ -284,7 +295,7 @@ test window.grid-1 {on each page, words begin at one margin, and controls end at
     set out
 } -result {}
 
-test window.grid-2 {no name on a page is broken in the middle of a word, also on the smallest phone} -constraints !mac -body {
+test window.grid-2 {no name on a page is broken in the middle of a word, also on the smallest phone} -body {
     set out {}
     foreach size {320x568 360x640} {
         screen_on phone
@@ -459,7 +470,7 @@ test hud.raster-pill-1 {the label names the picture that covers the view, and sa
     set out
 } -result {0 0 1 Esri 1 {Esri · chart hidden} 1 {Bing · off} 0 {}}
 
-test hud.raster-pill-2 {its menu has each picture of this view, and the next one is the one that a person chose} -constraints !mac -body {
+test hud.raster-pill-2 {its menu has each picture of this view, and the next one is the one that a person chose} -body {
     screen_on computer layers [layers Far 0 1 Bing 1 0 Esri 1 1]
     core::tell Raster
     hud::PictureMenu
@@ -588,12 +599,12 @@ test window.rotate-1 {after a turn of the device no part is off the screen, and 
     }
 } -result {{{0 0 0} 1 1 1 1} {{1 0 0} 1 1 1 1} {{0 1 0} 1 1 1 1} {{0 0 1} 1 1 1 1}}
 
-test window.menu-2 {the menu of the chart, and what is off with no chart} -constraints !mac -body {
+test window.menu-2 {the menu of the chart, and what is off with no chart} -body {
     # A test before this one had a finger, and that has no keys.
     set ::app::finger 0
     screen_on computer state none
     menu::Chart [menu::new .more]
-    join [entries .more] \n
+    string map {Command+ Ctrl+} [join [entries .more] \n]
 } -cleanup { destroy .more } -result {{Zoom in} Ctrl++ off
 {Zoom out} Ctrl+- off
 {Show all charts} Ctrl+0 off
@@ -609,7 +620,7 @@ Colors
 -
 {Add a picture…} Ctrl+Shift+I}
 
-test window.menu-3 {each entry runs its command, and the marks say what is on} -constraints !mac -body {
+test window.menu-3 {each entry runs its command, and the marks say what is on} -body {
     screen_on computer
     set m .more
     menu::Chart [menu::new $m]
@@ -626,6 +637,8 @@ test window.menu-3 {each entry runs its command, and the marks say what is on} -
 } -cleanup { destroy .more } -result {{{chart zoom 1}} {0 on dusk} {dusk 0 1 0} About}
 
 test window.menu-5 {a Mac has the menu bar too, and a phone has only the button} -body {
+    # A test before this one had a finger, and that has no keys.
+    set ::app::finger 0
     screen_on computer
     menu::open aqua
     set out [list [. cget -menu] [entries .menubar.apple] [entries .menubar.file]]

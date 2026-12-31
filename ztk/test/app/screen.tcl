@@ -331,6 +331,11 @@ proc core::screen {} {
     }
 }
 
+# A Mac has its menu bar in place of some entries and keys, so a few tests are only for the others.
+::tcltest::testConstraint mac [expr {[tk windowingsystem] eq "aqua"}]
+# A key with Ctrl, or with Command on a Mac
+set ctrl [expr {[tk windowingsystem] eq "aqua" ? 8 : 4}]
+
 proc screen_on {device args} {
     drive::reset
     array unset ::app::listeners

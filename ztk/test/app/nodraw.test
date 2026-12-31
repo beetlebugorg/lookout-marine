@@ -2,6 +2,10 @@
 
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
 
+# The page has the command only where a person types one, so not on a Mac.
+set typed [expr {![testConstraint mac]}]
+proc whole {} { expr {![winfo exists .nodraw.line] || [.nodraw.line xview] eq "0.0 1.0"} }
+
 proc box {w} {
     set x [expr {[winfo rootx $w] - [winfo rootx .]}]
     set y [expr {[winfo rooty $w] - [winfo rooty .]}]
@@ -27,22 +31,22 @@ test nodraw.show-1 {a computer that cannot draw: the page covers the window, and
         lassign [box .nodraw.in] x y x1 y1
         lappend out [expr {[winfo width .nodraw] == [winfo width .] && [winfo height .nodraw] == [winfo height .]}] \
             [expr {$x >= 0 && $y >= 0 && $x1 <= [winfo width .] && $y1 <= [winfo height .]}] \
-            [lindex [winfo children .] end] [winfo exists .note] [expr {[.nodraw.line xview] eq "0.0 1.0"}]
+            [lindex [winfo children .] end] [winfo exists .note] [whole]
     }
     lsort -unique $out
 } -result {.nodraw 0 1}
 
 test nodraw.words-1 {it names what is missing, that there is no position and no alarm, and what comes after} -body {
     blind computer
-    list [drive::sees "It needs a Vulkan graphics driver. Without one, Lookout shows no position and gives no alarm."] [drive::sees "After that, start Lookout again."] [.nodraw.quit cget -command] [.nodraw.how cget -text] [.nodraw.line get]
-} -result {1 1 exit {On Debian and Ubuntu:} {sudo apt install mesa-vulkan-drivers}}
+    list [drive::sees "It needs a Vulkan graphics driver. Without one, Lookout shows no position and gives no alarm."] [drive::sees "After that, start Lookout again."] [.nodraw.quit cget -command] [expr {[winfo exists .nodraw.how] == $::typed}] [expr {[winfo exists .nodraw.line] == $::typed}]
+} -result {1 1 exit 1 1}
 
-test nodraw.command-1 {a person can select the command, and cannot change it} -body {
+test nodraw.command-1 {a person can select the command, and cannot change it} -constraints !mac -body {
     blind computer
     .nodraw.line insert end x
     .nodraw.line selection range 0 end
-    list [selection get] [expr {[.nodraw.line xview] eq "0.0 1.0"}]
-} -result {{sudo apt install mesa-vulkan-drivers} 1}
+    list [.nodraw.how cget -text] [selection get] [whole]
+} -result {{On Debian and Ubuntu:} {sudo apt install mesa-vulkan-drivers} 1}
 
 test nodraw.bar-1 {nothing comes over it later} -body {
     blind computer
@@ -55,6 +59,8 @@ test nodraw.keys-1 {the keys reach nothing below the page, and Tab stays on it} 
     blind computer
     set out {}
     foreach id [dict keys $::commands::all] { commands::run $id; update; if {[focus] ne ".nodraw.quit"} { lappend out $id } }
-    foreach key {Tab Tab Shift-Tab Shift-Tab} { event generate [focus] <$key>; update; lappend out [focus] }
+    # With no command, "Quit" is all that a key can reach.
+    set way [expr {$::typed ? {.nodraw.line .nodraw.quit .nodraw.line .nodraw.quit} : [lrepeat 4 .nodraw.quit]}]
+    foreach key {Tab Tab Shift-Tab Shift-Tab} to $way { event generate [focus] <$key>; update; lappend out [expr {[focus] eq $to}] }
     lappend out [lindex [winfo children .] end]
-} -result {.nodraw.line .nodraw.quit .nodraw.line .nodraw.quit .nodraw}
+} -result {1 1 1 1 .nodraw}
