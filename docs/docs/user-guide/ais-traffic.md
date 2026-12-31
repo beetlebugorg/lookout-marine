@@ -14,18 +14,17 @@ A ship without AIS, or with its AIS off, is not on the chart.
 
 ## Reading the symbols of the ships
 
-A ship is a magenta triangle, pointing where it is heading. A ship that
-reports no heading is pointed along its course over ground instead, and one
-that reports neither is left pointing north.
+A ship is a magenta triangle that points where its bow points. When the ship sends no
+heading, the triangle points along its course. When it sends neither, it points north.
 
 Two lines run out of the triangle, the same pair as on
 [your own boat](your-boat.md#reading-the-boat-the-heading-line-and-the-course-line).
 
-- **The heading line** is solid and short. It is where the ship's bow points.
-  A ship that has not reported a heading flies no heading line.
-- **The course vector** is dashed and reaches as far as the ship will travel
-  in the time you set. A ship under about 0.4 knots flies no vector, so a
-  ship at anchor is a bare triangle.
+- **The heading line** is solid and short. It shows where the bow points. A ship that
+  sends no heading has none.
+- **Course line.** This one is dashed. It reaches as far as the ship goes in the
+  [time that you set](#setting-how-far-the-course-lines-reach). A ship under about
+  0.4 knots has none, so a ship at anchor is only a triangle.
 
 **A red circle with a cross in it is somebody in need:** a person in the water, a life
 raft, or an emergency beacon. It is larger than a ship, it stands at the top of the
@@ -57,22 +56,18 @@ place. A ship that is under way and sends no course has an unknown pass, and nev
 
 ## Reading the aids to navigation
 
-An aid to navigation broadcasts its own position, and draws as a diamond rather
-than a triangle.
+A buoy or a beacon can send its position too. It is a diamond on the chart, and not a
+triangle.
 
-- **A filled diamond** is a real mark: a buoy or a beacon with a transmitter on
-  it.
-- **A broken diamond** is a virtual mark. A shore station is broadcasting the
-  aid and there is nothing in the water. Do not expect to sight anything there,
-  by day or by night.
+- **A filled diamond** is a real mark with a transmitter on it.
+- **A broken diamond** is a virtual mark. A station on land sends it, and nothing is in
+  the water. You cannot see it there, by day or by night.
 
-An aid flies no heading line and no vector, and never has a CPA. Its card gives
-the MMSI, the kind of mark, whether it is virtual, and whether it is on station.
+A mark has no lines and no closest approach. Its card has the number (MMSI), the kind of
+the mark, whether it is virtual, and whether it is at its place.
 
-An aid that reports itself **off position** is amber on the
-chart. The mark has moved off the
-position the chart gives it. Do not take a fix from it until you can see where
-it now is.
+A mark that is **off position** is amber. It is not where the chart has it. Do not use it
+to find your place before you see where it is.
 
 ## Listing the ships around you
 
@@ -145,24 +140,21 @@ your device, and can be too quiet to hear. If the device has no sound, the banne
 Without a position of your own, no collision alarm can come. The ships still show. When
 the position stops for half a minute, an alarm sounds.
 
-## Setting how far the course vectors reach
+## Setting how far the course lines reach
 
 ![The page Ships](../img/settings-ships.webp)
 
-**Course lines**, on the page **Ships**, is how many minutes ahead each
-ship's dashed line is drawn. Six minutes is the start, and it takes 1 to 24. A
-longer vector shows which ships are converging on you. A shorter one keeps a
-crowded harbor readable. It changes the ships' lines only, not your own
-boat's.
+Press **Settings** in the bar, then **Ships**. **Course lines** sets how many minutes ahead
+the dashed line of each ship reaches. It starts at 6 minutes, and goes from 1 to 24. A long
+line shows which ships can cross your way. A short one keeps a full harbor clear. The line of
+your own boat has its own number, **Course line**, on the same page.
 
 ## Hiding the ships that are not moving
 
-**Hide ships slower than**, on the same page, leaves out any ship
-slower than the speed you give. It starts at zero, which shows everything,
-moored ships included, and takes up to 5 knots.
+**Hide ships slower than**, on the same page, takes slow ships off the chart. It starts at
+0 knots, which shows every ship, and goes up to 5.
 
-A limit of half a knot leaves out moored and anchored ships and keeps the ones
-under way. It never hides an aid to navigation, a ship that has not sent its speed, a life
+Half a knot hides the ships that lie still, and keeps those under way. It never hides an aid to navigation, a ship that has not sent its speed, a life
 raft, a person in the water, or an emergency beacon.
 
 :::warning A hidden ship is still there

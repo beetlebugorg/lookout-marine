@@ -96,7 +96,7 @@ Lookout does not work this out for you. An example for the place on this page:
 
 Five times is common for chain in quiet weather. Rope or strong wind needs more.
 
-The bar at the bottom left shows how long 50 or 100 meters are on the screen. Is there
+The line above the bar, at the left, shows how long 50 or 100 meters are on the screen. Is there
 anything shallow within your circle? Is another boat in it, or the channel?
 
 ## Marking where the anchor fell
@@ -173,7 +173,7 @@ replace it.
 
 ![The same place at night](../img/anchor-night.webp)
 
-- Press **Settings** in the bar, then **Night**. The chart, the bar, and the pages go dark.
+- Press **Settings** in the bar, then **Display**, then **Night**. The chart, the bar, and the pages go dark.
 - Tell your device not to sleep. Lookout does not do that for you.
 - Connect the charger.
 - Look now and then whether the numbers are alive. **No position** in the bar means that
@@ -184,6 +184,6 @@ replace it.
 1. Set the closest approach on the page **Alarms** back.
 2. Remove the marker: rest a finger on it and press **Remove**. Or keep it for the next
    time, and give it a name.
-3. Press **Back to boat**, and the chart follows you again.
+3. Press **Boat** in the bar, and the chart follows you again.
 
 Good morning.

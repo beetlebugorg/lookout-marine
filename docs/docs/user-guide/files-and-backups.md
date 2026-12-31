@@ -141,10 +141,10 @@ minutes until then. When you close Lookout before that, they are lost.
 ## Opening a chart from the command line
 
 Name one or more files after the program. A chart opens in the window that is open
-already, or in a new one. On Linux, in the folder of Lookout:
+already, or in a new one. On Linux and a Raspberry Pi, with the package installed:
 
 ```sh
-./lookout ~/charts/ALL_ENCs.zip
+lookout-marine ~/charts/ALL_ENCs.zip
 ```
 
 A plugin file, `.lkplug`, works in the same way. Lookout asks you before it installs it.
