@@ -1,12 +1,5 @@
-//! The host side of the plugin API: the twenty-nine native functions a plugin
-//! imports from module `lookout`, the grants that gate them, and the one I/O
-//! thread that owns sockets, timers and the subscriber fanout.
-//!
-//! WHAT THIS FILE IS. `wasm.zig` moves bytes across the boundary; this layer
-//! decides what those bytes mean. Every import in PROTOTYPE.md's frozen table
-//! is implemented exactly once, checked against the calling plugin's manifest
-//! capabilities, and turned into a call on the vessel store, the AIS store, the
-//! overlay store or a socket.
+//! What the core does for the plugins that the app runs: their rights, their alerts, and
+//! the one I/O thread that owns their sockets.
 //!
 //! WHERE THE PARTS ARE. This file holds the `Broker` itself: the state every
 //! plugin shares, the I/O thread, and the calls the natives make on it.
@@ -14,67 +7,50 @@
 //!
 //!   caps.zig           event kinds, log levels and the capability vocabulary
 //!   budgets.zig        the per-plugin record and what it may take
-//!   tables.zig         a plugin's tabular surface
 //!   queue.zig          the per-plugin event FIFO
 //!   fix.zig            when the position of the boat is lost
 //!   shallow.zig        when there is too little water below the boat
-//!   sockets.zig        what the I/O thread keeps per socket and timer
+//!   sockets.zig        what the I/O thread keeps per socket
 //!   http.zig           an HTTP fetch in flight
 //!   ws.zig             a WebSocket in flight
-//!   storage.zig        per-plugin key-value storage and granted files
+//!   storage.zig        per-plugin key-value storage
 //!   registry_json.zig  the JSON the host writes and reads
-//!   natives.zig        the import table a plugin calls
+//!   natives.zig        the calls a plugin makes, each checked against its rights
 //!   testing.zig        the fixtures those parts share in their tests
 //!
-//! GRANTS. A call the manifest did not ask for returns -1 (void imports return
-//! nothing) and is logged. It does NOT trap: a plugin that asks for something
-//! it was not given is misconfigured, not malicious, and killing it would hide
-//! the misconfiguration behind a stack trace. The natives are registered for
-//! every plugin, so the check is per call, not per instantiation.
+//! GRANTS. A call that the plugin has no right to returns -1 and is logged.
 //!
 //! THREADS.
-//!   * the caller's thread, during load/start — natives may run here before
-//!     any dispatch thread exists;
-//!   * ONE DISPATCH THREAD PER PLUGIN (host.zig owns them), inside a wasm
-//!     call — every native runs on the thread of the plugin that called it.
-//!     Each plugin has its OWN FIFO here, so a plugin stuck in a loop stalls
-//!     only itself;
-//!   * this file's I/O thread — poll on the plugin sockets, timer deadlines,
-//!     the 100 ms fanout tick and the watchdog scan. It only ever ENQUEUES
-//!     events, never enters wasm and never joins a dispatch thread, so no
-//!     plugin can hold it up;
-//!   * a short-lived resolver thread per tcp_connect, which runs getaddrinfo
+//!   * the thread of the app that calls a native, with the lock of the core held. Each
+//!     plugin has its OWN FIFO here, so one that does not read loses only its own events;
+//!   * this file's I/O thread: poll on the plugin sockets, and a tick of 100 ms. It only
+//!     ever ENQUEUES events, so no plugin can hold it up;
+//!   * a short-lived resolver thread per TCP connection, which runs getaddrinfo
 //!     and hands the socket back. It touches nothing else.
 //!
 //! LOCK ORDER, outermost first:
-//!   1. `mu` — the per-plugin queues, the connection list, the timer list and
-//!      the plugin records. Code holding it may take the locks below it;
-//!      nothing below it ever takes `mu`.
+//!   1. `mu`: the per-plugin queues, the connection list and the plugin records. Code
+//!      holding it may take the locks below it; nothing below it ever takes `mu`.
 //!   2. the vessel store's and the AIS store's own locks.
 //! Two sinks sit outside that ladder. The LOG sink is a leaf: it may be called
 //! with `mu` held (an overflow drop is reported from inside the queue) and must
 //! never take a broker lock. The OVERLAY sink is called with NO broker lock
-//! held, because the overlay store is also the renderer's. No call into
-//! a plugin is made under `mu`; the watchdog's terminate takes no lock.
+//! held, because the overlay store is also the renderer's.
 //!
-//! THE FANOUT TICK is the reason the I/O thread exists at all. It calls
-//! `Store.refresh` FIRST: a fix ageing out of its window and handing over to
-//! the next source produces no write, so without the refresh a staleness
-//! handover would never reach a subscriber. The same tick runs the host's
-//! watchdog, which is why the tick period sets the watchdog's precision.
+//! THE TICK calls `Store.refresh` FIRST: a position that grows old produces no write, so
+//! without the tick nobody would hear that it is lost.
 
 const std = @import("std");
 const builtin = @import("builtin");
-const wasm = @import("wasm.zig");
 const vstore = @import("store.zig");
 const ais_store = @import("aisstore.zig");
 const net = @import("net.zig");
 const webio = @import("webio.zig");
 
+const guest = @import("guest.zig");
 const caps = @import("broker/caps.zig");
 pub const alerts = @import("broker/alerts.zig");
 const budgets = @import("broker/budgets.zig");
-const tables = @import("broker/tables.zig");
 const queue = @import("broker/queue.zig");
 const fix = @import("broker/fix.zig");
 pub const shallow = @import("broker/shallow.zig");
@@ -98,7 +74,6 @@ comptime {
     _ = caps;
     _ = alerts;
     _ = budgets;
-    _ = tables;
     _ = queue;
     _ = fix;
     _ = sockets;
@@ -107,6 +82,7 @@ comptime {
     _ = storage;
     _ = registry_json;
     _ = natives;
+    _ = guest;
 }
 
 const win = net.win;
@@ -130,9 +106,6 @@ pub const level_err = caps.level_err;
 pub const LogFn = caps.LogFn;
 pub const Cap = caps.Cap;
 pub const Caps = caps.Caps;
-pub const ViewBox = registry_json.ViewBox;
-
-pub const max_status = budgets.max_status;
 
 pub const max_alerts_per_plugin = alerts.max_alerts_per_plugin;
 pub const max_alert_title = alerts.max_alert_title;
@@ -142,37 +115,39 @@ pub const Severity = alerts.Severity;
 pub const Alert = alerts.Alert;
 
 pub const default_wire_bytes_per_s = budgets.default_wire_bytes_per_s;
-pub const default_log_lines_per_s = budgets.default_log_lines_per_s;
 pub const budget_say_ms = budgets.budget_say_ms;
 pub const Budgets = budgets.Budgets;
 pub const Budget = budgets.Budget;
-pub const max_budget_note = budgets.max_budget_note;
 pub const Plugin = budgets.Plugin;
-
-pub const max_table_columns = tables.max_table_columns;
-pub const max_table_rows = tables.max_table_rows;
-pub const max_tables = tables.max_tables;
-pub const max_table_key = tables.max_table_key;
-pub const max_table_label = tables.max_table_label;
-pub const max_table_cell = tables.max_table_cell;
-pub const table_min_interval_ms = tables.table_min_interval_ms;
-pub const ColumnType = tables.ColumnType;
-pub const Column = tables.Column;
-pub const Cell = tables.Cell;
-pub const Row = tables.Row;
-pub const Table = tables.Table;
 
 /// Why a plugin goes: it broke, or somebody closed it.
 pub const Gone = enum { broke, closed };
 
+/// What happens after a plugin stopped with a fault.
+pub const Stopped = enum {
+    /// It starts again by itself in some seconds.
+    again,
+    /// Its tries are over, and a person can start it on the page Plugins.
+    by_hand,
+    /// The same, in an app with no such page.
+    relaunch,
+
+    fn words(s: Stopped) []const u8 {
+        return switch (s) {
+            .again => "It starts again by itself.",
+            .by_hand => "Start it on the page Plugins.",
+            .relaunch => "Start Lookout again.",
+        };
+    }
+};
+
+/// The key of the alarm that says that a plugin has stopped.
+const stopped_key = "lookout:stopped";
+
 pub const Event = queue.Event;
 
 pub const tick_ms = sockets.tick_ms;
-pub const ais_min_interval_ms = sockets.ais_min_interval_ms;
 
-/// VIEW_CHANGED's own cadence: wire.md promises at most 2 Hz, independent of
-/// whatever the AIS fanout is tuned to.
-pub const view_min_interval_ms: i64 = 500;
 pub const udp_max_datagram = sockets.udp_max_datagram;
 
 pub const http_max_inflight = http.http_max_inflight;
@@ -183,18 +158,11 @@ pub const storage_max_key = storage.storage_max_key;
 pub const storage_max_value = storage.storage_max_value;
 pub const storage_max_keys = storage.storage_max_keys;
 pub const storage_max_total = storage.storage_max_total;
-pub const files_per_plugin = storage.files_per_plugin;
-pub const file_read_max = storage.file_read_max;
 
 pub const local_token = natives.local_token;
 pub const ais_reports = natives.ais_reports;
 pub const ais_silent_ms = natives.ais_silent_ms;
 pub const isLocalHost = natives.isLocalHost;
-pub const registerNatives = natives.registerNatives;
-pub const unregisterNatives = natives.unregisterNatives;
-pub const max_memory_bytes = natives.max_memory_bytes;
-pub const wasm_page_bytes = natives.wasm_page_bytes;
-pub const max_memory_pages = natives.max_memory_pages;
 
 // The parts the Broker itself works in, which stay inside the plugin layer.
 const defaultLog = caps.defaultLog;
@@ -205,9 +173,6 @@ const pause_reads_at = queue.pause_reads_at;
 const ConnState = sockets.ConnState;
 const Conn = sockets.Conn;
 const Udp = sockets.Udp;
-const Timer = sockets.Timer;
-pub const max_timer_delay_ms = sockets.max_timer_delay_ms;
-pub const max_timers_per_plugin = sockets.max_timers_per_plugin;
 const Owner = sockets.Owner;
 const read_chunk = sockets.read_chunk;
 const resolver_stack_bytes = sockets.resolver_stack_bytes;
@@ -219,75 +184,27 @@ const wsMain = ws_mod.wsMain;
 const ws_max_queued_frames = ws_mod.ws_max_queued_frames;
 const ws_max_queued_bytes = ws_mod.ws_max_queued_bytes;
 const KvStore = storage.KvStore;
-const FileHandle = storage.FileHandle;
 const defaultStorageDir = storage.defaultStorageDir;
 const printableKey = storage.printableKey;
 const baseName = storage.baseName;
-const Order = tables.Order;
 const AlertOrder = alerts.Order;
 
-fn columnTypeOf(c: ColumnType) pl.ColumnType {
-    return switch (c) {
-        .distance => .distance,
-        .speed => .speed,
-        .bearing => .bearing,
-        .duration => .duration,
-        .number => .number,
-        .text => .text,
-        .flag => .flag,
-    };
-}
 const freeAlert = alerts.freeAlert;
-const freeCells = tables.freeCells;
-const freeRow = tables.freeRow;
-const freeTable = tables.freeTable;
-const jsonText = tables.jsonText;
 const jsonInt = registry_json.jsonInt;
 const jsonNum = registry_json.jsonNum;
-const writeAisChanged = registry_json.writeAisChanged;
-const writeViewChanged = registry_json.writeViewChanged;
 const writeJsonString = registry_json.writeJsonString;
-const writeJsonStringTo = registry_json.writeJsonStringTo;
-const writeStoreChanged = registry_json.writeStoreChanged;
 
-// ---- the overlay the broker draws into -------------------------------------
+// ---- the overlay -----------------------------------------------------------
 
-/// The overlay store, behind two function pointers.
-///
-/// `src/overlay.zig` lives one directory up, which a module rooted at
-/// src/plugin/ cannot import (the same constraint that made store.zig copy its
-/// lock). Indirecting through this keeps host.zig and broker.zig buildable on
-/// their own — which is what lets the host smoke test compile them without the
-/// chart core — and costs one indirect call per overlay batch.
+/// How the drawings of a plugin that ends go away. `src/overlay.zig` lives one directory
+/// up, which the module of the tests, rooted at src/plugin/, cannot import.
 pub const OverlaySink = struct {
     ctx: ?*anyopaque = null,
-    applyFn: ?*const fn (ctx: ?*anyopaque, source: []const u8, json: []const u8) anyerror!void = null,
     removeFn: ?*const fn (ctx: ?*anyopaque, source: []const u8) void = null,
-
-    pub fn apply(self: OverlaySink, source: []const u8, json: []const u8) anyerror!void {
-        const f = self.applyFn orelse return;
-        return f(self.ctx, source, json);
-    }
 
     pub fn remove(self: OverlaySink, source: []const u8) void {
         const f = self.removeFn orelse return;
         f(self.ctx, source);
-    }
-};
-
-/// The host's watchdog, run from the fanout tick.
-///
-/// Behind a function pointer for the same reason OverlaySink is: this file must
-/// not import host.zig, and the instances the watchdog terminates are the
-/// host's. The broker supplies only the clock and the thread to run on — it has
-/// no opinion about what "too long" means.
-pub const WatchdogSink = struct {
-    ctx: ?*anyopaque = null,
-    tickFn: ?*const fn (ctx: ?*anyopaque, mono_ms: i64) void = null,
-
-    pub fn tick(self: WatchdogSink, mono_ms: i64) void {
-        const f = self.tickFn orelse return;
-        f(self.ctx, mono_ms);
     }
 };
 
@@ -335,7 +252,6 @@ pub const Broker = struct {
     vessels: *vstore.Store,
     ais: *ais_store.AisStore,
     overlay: OverlaySink,
-    watchdog: WatchdogSink = .{},
     /// Told after a plugin changed something that a shell can show, so a
     /// frame loop that stopped starts again. Set before the first plugin
     /// starts. Called from any thread, with no lock of the broker held.
@@ -354,15 +270,12 @@ pub const Broker = struct {
     plugins: std.ArrayList(*Plugin) = .empty,
     conns: std.ArrayList(Conn) = .empty,
     udps: std.ArrayList(Udp) = .empty,
-    timers: std.ArrayList(Timer) = .empty,
     /// Fetches and WebSockets in flight, each owned by its own thread and
     /// listed here only so `dropPlugin` and `stop` can reach it.
     fetches: std.ArrayList(*Fetch) = .empty,
     wss: std.ArrayList(*Ws) = .empty,
     /// One key-value store per plugin, loaded from disk on first use.
     kv: std.ArrayList(KvStore) = .empty,
-    /// Every table any plugin has declared, with the rows it has fed them.
-    tables: std.ArrayList(Table) = .empty,
     /// Every alert raised and not yet cleared. A shell polls `alerts_seq` and
     /// re-reads the list when it moves.
     alerts: std.ArrayList(Alert) = .empty,
@@ -381,8 +294,6 @@ pub const Broker = struct {
     feet: bool = false,
     /// Sees when somebody sets the clock of the computer.
     set_clock: setclock.SetClock = .{},
-    /// Files the host granted to plugins.
-    files: std.ArrayList(FileHandle) = .empty,
     /// Where the per-plugin key-value files live, or null when no writable
     /// place could be found — in which case storage works and is forgotten at
     /// shutdown.
@@ -392,7 +303,6 @@ pub const Broker = struct {
     /// fetches, WebSockets and files. A plugin can therefore never confuse two
     /// of its own handles, and a log line naming a number names one thing.
     next_id: i64 = 1,
-    next_timer: i64 = 1,
 
     io_thread: ?std.Thread = null,
     stopping: std.atomic.Value(bool) = .init(false),
@@ -402,23 +312,12 @@ pub const Broker = struct {
     workers: std.atomic.Value(u32) = .init(0),
     /// Fetches running now, against `http_max_inflight`.
     fetching: u32 = 0,
-    /// Self-pipe: a native run on the dispatch thread writes one byte so the
+    /// Self-pipe: a call of a plugin writes one byte so the
     /// I/O thread leaves poll at once instead of finishing its current wait.
-    /// Without it a 5 ms timer set from inside an event could fire 100 ms late.
     /// A pipe on POSIX, a loopback socket pair on Windows (see net.wakePair).
     wake: [2]net.Socket = .{ net.invalid, net.invalid },
 
     next_tick: i64 = 0,
-    last_ais_ms: i64 = 0,
-    last_ais_seq: u64 = 0,
-    /// The chart camera's footprint as the shell last reported it, and the one
-    /// the VIEW_CHANGED fanout last sent. `cur_view` is written by the render
-    /// thread under its own tiny lock, so a frame never queues behind `mu`;
-    /// `sent_view` is touched only on the I/O thread and needs none.
-    view_mu: vstore.Lock = .{},
-    cur_view: ?ViewBox = null,
-    sent_view: ?ViewBox = null,
-    last_view_ms: i64 = 0,
     /// Grant refusals across all plugins.
     denied: u32 = 0,
 
@@ -438,9 +337,6 @@ pub const Broker = struct {
         for (self.queues.items) |*q| {
             for (q.items.items[q.head..]) |e| self.alloc.free(e.payload);
             q.items.deinit(self.alloc);
-            for (q.wake) |fd| {
-                if (net.valid(fd)) net.close(fd);
-            }
         }
         self.queues.deinit(self.alloc);
         for (self.conns.items) |*c| {
@@ -453,21 +349,16 @@ pub const Broker = struct {
             if (net.valid(u.fd)) net.close(u.fd);
         }
         self.udps.deinit(self.alloc);
-        self.timers.deinit(self.alloc);
         // `stop` waited for every worker, so these two lists are empty; the
         // deinit is here so a broker that never started still frees them.
         self.fetches.deinit(self.alloc);
         self.wss.deinit(self.alloc);
         for (self.kv.items) |*store| store.deinit(self.alloc);
         self.kv.deinit(self.alloc);
-        for (self.tables.items) |*tab| freeTable(self.alloc, tab);
-        self.tables.deinit(self.alloc);
         for (self.alerts.items) |a| freeAlert(self.alloc, a);
         self.alerts.deinit(self.alloc);
         for (self.waiting.items) |a| freeAlert(self.alloc, a);
         self.waiting.deinit(self.alloc);
-        for (self.files.items) |*f| f.file.close(io);
-        self.files.deinit(self.alloc);
         if (self.storage_dir) |d| self.alloc.free(d);
         self.plugins.deinit(self.alloc);
         self.* = undefined;
@@ -476,14 +367,6 @@ pub const Broker = struct {
     pub fn setLog(self: *Broker, ctx: ?*anyopaque, f: LogFn) void {
         self.log_ctx = ctx;
         self.log_fn = f;
-    }
-
-    /// Install the host's watchdog. Set it before `start`; clear it (both
-    /// arguments null) before the instances it terminates go away.
-    pub fn setWatchdog(self: *Broker, ctx: ?*anyopaque, f: ?*const fn (ctx: ?*anyopaque, mono_ms: i64) void) void {
-        self.mu.lock();
-        defer self.mu.unlock();
-        self.watchdog = .{ .ctx = ctx, .tickFn = f };
     }
 
     /// Log one formatted line. Truncated at 512 bytes rather than allocated:
@@ -520,16 +403,31 @@ pub const Broker = struct {
         self.forgetFixLocked(p.source, p.source_span);
     }
 
+    /// The first number from `from` on that no plugin has.
+    pub fn freeIndex(self: *Broker, from: u32) ?u32 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (from..max_plugins) |i| if (self.pluginAtLocked(@intCast(i)) == null) return @intCast(i);
+        return null;
+    }
+
+    /// The right that a connection of this plugin belongs to, or null when it has none
+    /// with this handle.
+    pub fn kindOf(self: *Broker, plugin: u32, id: i64) ?Cap {
+        self.mu.lock();
+        defer self.mu.unlock();
+        for (self.conns.items) |c| if (c.id == id and c.plugin == plugin) return .net_tcp_client;
+        for (self.udps.items) |u| if (u.id == id and u.plugin == plugin) return .net_udp;
+        return if (self.wsForLocked(plugin, id) != null) .net_ws else null;
+    }
+
     // -- the queues ----------------------------------------------------------
 
-    /// This plugin's queue, created on first use, with the wake pair its
-    /// dispatch thread parks on. A pair that cannot be made stays invalid
-    /// and parking degrades to the bounded poll.
+    /// This plugin's queue, created on first use.
     fn queueForLocked(self: *Broker, plugin: u32) !*Queue {
         if (plugin >= max_plugins) return error.TooManyPlugins;
         while (self.queues.items.len <= plugin) {
             try self.queues.append(self.alloc, .{});
-            net.wakePair(&self.queues.items[self.queues.items.len - 1].wake) catch {};
         }
         return &self.queues.items[plugin];
     }
@@ -542,13 +440,16 @@ pub const Broker = struct {
     /// close its sockets and stop drawing, and dropping it because the plugin
     /// was already in trouble is exactly backwards.
     pub fn push(self: *Broker, plugin: u32, kind: u32, handle: u64, payload: []const u8) void {
-        self.mu.lock();
-        defer self.mu.unlock();
-        _ = self.pushLocked(plugin, kind, handle, payload);
+        {
+            self.mu.lock();
+            defer self.mu.unlock();
+            _ = self.pushLocked(plugin, kind, handle, payload);
+        }
+        // Nobody waits at the queue of a guest: the loop of the app reads it.
+        self.tellNews();
     }
 
-    /// False when the event was dropped rather than queued. Most callers have
-    /// nothing to do about that; the view fanout retries.
+    /// False when the event was dropped rather than queued.
     fn pushLocked(self: *Broker, plugin: u32, kind: u32, handle: u64, payload: []const u8) bool {
         return self.pushLockedJoined(plugin, kind, handle, payload, "");
     }
@@ -558,7 +459,7 @@ pub const Broker = struct {
     /// builds one, and a publish with no listeners allocates nothing.
     fn pushLockedJoined(self: *Broker, plugin: u32, kind: u32, handle: u64, head: []const u8, body: []const u8) bool {
         const q = self.queueForLocked(plugin) catch return false;
-        if (q.depth() >= max_queued and kind != Kind.shutdown) {
+        if (q.depth() >= max_queued) {
             self.dropLocked(q, plugin, kind);
             return false;
         }
@@ -578,26 +479,13 @@ pub const Broker = struct {
             self.dropLocked(q, plugin, kind);
             return false;
         };
-        // The plugin's dispatch thread may be parked on its wake pipe.
-        if (net.valid(q.wake[1])) {
-            const one = [_]u8{0};
-            _ = net.send(q.wake[1], &one);
-        }
         return true;
     }
 
     /// A dropped event, counted and — for the first one, and then rarely —
     /// said out loud. A silent drop is a plugin that quietly misses fixes.
-    ///
-    /// The plugin is told through a flag rather than a note: this runs on the
-    /// I/O thread, and the status line is the dispatch thread's to write. The
-    /// dispatch thread picks the flag up between events.
     fn dropLocked(self: *Broker, q: *Queue, plugin: u32, kind: u32) void {
         q.dropped += 1;
-        if (self.pluginAtLocked(plugin)) |p| {
-            p.dropped_events = q.dropped;
-            p.queue_over.store(true, .monotonic);
-        }
         if (q.dropped != 1 and q.dropped % 1000 != 0) return;
         const id = self.idOfLocked(plugin);
         self.say(level_warn, id, "queue full at {d} events: dropped event {d} ({d} dropped so far)", .{ max_queued, kind, q.dropped });
@@ -613,10 +501,6 @@ pub const Broker = struct {
     fn idOfLocked(self: *Broker, plugin: u32) []const u8 {
         const p = self.pluginAtLocked(plugin) orelse return "host";
         return p.id;
-    }
-
-    fn waitsLocked(self: *Broker, plugin: u32, kind: u32, handle: u64) bool {
-        return plugin < self.queues.items.len and self.queues.items[plugin].waits(kind, handle);
     }
 
     /// The next event for one plugin, or null. The caller owns the payload and
@@ -646,40 +530,6 @@ pub const Broker = struct {
 
     pub fn freeEvent(self: *Broker, e: Event) void {
         self.alloc.free(e.payload);
-    }
-
-    /// Park one plugin's dispatch thread until an event lands in its queue,
-    /// or `timeout_ms` passes — the bounded fallback that lets the stop and
-    /// kill flags be seen even when no event ever comes. An idle plugin costs
-    /// one wakeup per timeout instead of a hundred a second.
-    pub fn waitEvents(self: *Broker, plugin: u32, timeout_ms: i32) void {
-        var fd: net.Socket = net.invalid;
-        {
-            self.mu.lock();
-            defer self.mu.unlock();
-            if (plugin < self.queues.items.len) {
-                const q = &self.queues.items[plugin];
-                // A push between the pop that answered null and this park has
-                // its byte in the pipe already; the poll returns at once.
-                if (q.depth() != 0) return;
-                fd = q.wake[0];
-            }
-        }
-        if (!net.valid(fd)) {
-            sleepMs(8);
-            return;
-        }
-        var fds = [_]net.pollfd{.{ .fd = fd, .events = net.POLL.IN, .revents = 0 }};
-        _ = net.poll(&fds, timeout_ms);
-        if (fds[0].revents != 0) net.drainWake(fd);
-    }
-
-    /// Throw away everything queued for one plugin. Its dispatch thread calls
-    /// this on the way out.
-    pub fn clearQueue(self: *Broker, plugin: u32) void {
-        self.mu.lock();
-        defer self.mu.unlock();
-        self.clearQueueLocked(plugin);
     }
 
     fn clearQueueLocked(self: *Broker, plugin: u32) void {
@@ -717,7 +567,7 @@ pub const Broker = struct {
     // -- disabling a plugin --------------------------------------------------
 
     /// Everything a trapped, refused or shut-down plugin must leave behind:
-    /// its queued events, its sockets, its timers, its overlay objects and its
+    /// its queued events, its sockets, its overlay objects and its
     /// store contributions. Called by the host; safe to call twice.
     pub fn dropPlugin(self: *Broker, index: u32, now_ms: i64, why: Gone) void {
         var id: []const u8 = "";
@@ -733,13 +583,6 @@ pub const Broker = struct {
                 id = p.id;
                 source = p.source;
                 span = p.source_span;
-                if (p.sub) |s| {
-                    self.vessels.unsubscribe(s);
-                    p.sub = null;
-                }
-                p.ais_sub = false;
-                p.view_sub = false;
-                p.view_pending = false;
             }
 
             // Queued events for a plugin that will never run them again.
@@ -762,21 +605,6 @@ pub const Broker = struct {
                 if (net.valid(u.fd)) net.shutdownBoth(u.fd);
             }
             self.wakeIo();
-            var i: usize = 0;
-            while (i < self.timers.items.len) {
-                if (self.timers.items[i].plugin == index) {
-                    _ = self.timers.orderedRemove(i);
-                } else i += 1;
-            }
-            i = 0;
-            while (i < self.files.items.len) {
-                if (self.files.items[i].plugin != index) {
-                    i += 1;
-                    continue;
-                }
-                var f = self.files.orderedRemove(i);
-                f.file.close(io);
-            }
             // A fetch and a WebSocket are owned by their own threads, so they
             // are told to stop rather than freed here. Each unwinds, finds
             // itself cancelled and delivers nothing.
@@ -789,17 +617,6 @@ pub const Broker = struct {
             // What it stored stays on disk. A plugin that traps and is loaded
             // again next time must find its settings where it left them.
             self.dropKvLocked(index);
-            // Its tables go with it: the declaration was the plugin's, and a
-            // dialog fed by nobody is a dialog telling the mariner lies.
-            i = 0;
-            while (i < self.tables.items.len) {
-                if (self.tables.items[i].plugin != index) {
-                    i += 1;
-                    continue;
-                }
-                var tab = self.tables.orderedRemove(i);
-                freeTable(self.alloc, &tab);
-            }
             // Its alerts go too: nothing is left watching the condition. But an
             // alarm that nobody answered stays through a crash. The plugin
             // broke, and nobody knows if the anchor holds. It goes with the
@@ -827,114 +644,6 @@ pub const Broker = struct {
         self.mu.lock();
         defer self.mu.unlock();
         return self.alerts.items.len > 0;
-    }
-
-    /// Take back what a capability produced, for a plugin that still runs.
-    /// A revoked grant stops future calls, and what earlier calls drew or
-    /// published must go with it: a frozen overlay object or a held value
-    /// reads as live data and is not.
-    pub fn withdraw(self: *Broker, index: u32, cap: Cap, now_ms: i64) void {
-        var id: []const u8 = "";
-        var source: SourceId = 0;
-        var span: u32 = 1;
-        {
-            self.mu.lock();
-            defer self.mu.unlock();
-            for (self.plugins.items) |p| {
-                if (p.index != index) continue;
-                id = p.id;
-                source = p.source;
-                span = p.source_span;
-                // A revoked READ grant must stop the stream already flowing,
-                // not just refuse the next subscribe call.
-                switch (cap) {
-                    .vessel_read => if (p.sub) |sid| {
-                        self.vessels.unsubscribe(sid);
-                        p.sub = null;
-                    },
-                    .ais_read => p.ais_sub = false,
-                    .view_read => {
-                        p.view_sub = false;
-                        p.view_pending = false;
-                    },
-                    else => {},
-                }
-                break;
-            }
-        }
-        switch (cap) {
-            .overlay_draw => if (id.len > 0) self.overlay.remove(id),
-            .vessel_publish => {
-                self.clearVesselSources(source, span, now_ms);
-                self.forgetFix(index);
-            },
-            .ais_publish => self.clearAisSources(source, span),
-            .alerts_raise => self.dropAlerts(index),
-            .net_tcp_client, .net_udp, .net_ws, .net_http => {
-                self.hangUp(index, cap);
-                self.forgetFix(index);
-            },
-            else => {},
-        }
-        self.tellNews();
-    }
-
-    /// End what a plugin has open under one network capability. The check on
-    /// each call stops only what the plugin sends: without this, a connection
-    /// that is up would bring data for as long as its other end likes.
-    ///
-    /// The plugin still runs, so it hears of each end as it would of any
-    /// other: TCP_CLOSED, WS_CLOSED, or the one HTTP_RESPONSE of a request. A
-    /// UDP port has no such event, and GRANTS_CHANGED tells of it.
-    fn hangUp(self: *Broker, index: u32, cap: Cap) void {
-        const reason = "the permission is switched off";
-        while (true) {
-            var id: i64 = 0;
-            var kind: u32 = 0;
-            var buf: [768]u8 = undefined;
-            var payload: []const u8 = "";
-            {
-                self.mu.lock();
-                defer self.mu.unlock();
-                // Marked and shut down, and closed by the thread that reads
-                // it, as in `dropPlugin`.
-                switch (cap) {
-                    .net_tcp_client => for (self.conns.items) |*c| {
-                        if (c.plugin != index or c.closing) continue;
-                        c.closing = true;
-                        if (net.valid(c.fd)) net.shutdownBoth(c.fd);
-                        id = c.id;
-                        kind = Kind.tcp_closed;
-                        break;
-                    },
-                    .net_udp => for (self.udps.items) |*u| {
-                        if (u.plugin != index or u.closing) continue;
-                        u.closing = true;
-                        if (net.valid(u.fd)) net.shutdownBoth(u.fd);
-                    },
-                    .net_ws => for (self.wss.items) |w| {
-                        if (w.plugin != index or w.cancelled) continue;
-                        w.cancelLocked();
-                        id = w.id;
-                        kind = Kind.ws_closed;
-                        payload = "{\"code\":0,\"reason\":\"" ++ reason ++ "\"}";
-                        break;
-                    },
-                    .net_http => for (self.fetches.items) |f| {
-                        if (f.plugin != index or f.cancelled) continue;
-                        f.cancelLocked();
-                        id = f.id;
-                        kind = Kind.http_response;
-                        payload = http.errorPayload(&buf, f.req.url, reason);
-                        break;
-                    },
-                    else => {},
-                }
-                self.wakeIo();
-            }
-            if (id == 0) return;
-            self.push(index, kind, @bitCast(id), payload);
-        }
     }
 
     /// Drop the values every id in a plugin's block published. The whole block
@@ -1094,7 +803,7 @@ pub const Broker = struct {
     /// ship: a mariner who hears nothing believes that nothing is near. One that
     /// only draws, or never had anything to say, makes no sound. The alarm goes
     /// like each alert: after an acknowledgement, or when the plugin is there again.
-    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, alarms: bool) void {
+    pub fn alarmStopped(self: *Broker, index: u32, name: []const u8, alarms: bool, then: Stopped) void {
         const p = blk: {
             self.mu.lock();
             defer self.mu.unlock();
@@ -1109,9 +818,19 @@ pub const Broker = struct {
         if (!alarms and !missing.position and !missing.ships) return;
         var json: std.ArrayList(u8) = .empty;
         defer json.deinit(self.alloc);
-        self.writeStopped(&json, name, missing, alarms) catch return;
+        self.writeStopped(&json, name, missing, alarms, then) catch return;
         _ = self.raise(p, json.items, true);
-        self.replaceLostFix(p);
+        // One that starts again can come back with no position, and then "No position"
+        // must still come.
+        if (then != .again) self.replaceLostFix(p);
+        self.tellNews();
+    }
+
+    /// The plugin runs again. Who did not answer yet reads that it is over.
+    pub fn endStopped(self: *Broker, index: u32) void {
+        self.mu.lock();
+        self.endAlertLocked(index, stopped_key, "It runs again.");
+        self.mu.unlock();
         self.tellNews();
     }
 
@@ -1269,7 +988,7 @@ pub const Broker = struct {
         if (self.fix_watch.forget(source, span, monoMs())) self.endAlertLocked(host_index, lost_fix.key, "");
     }
 
-    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brought: budgets.Brought, alarms: bool) !void {
+    fn writeStopped(self: *Broker, json: *std.ArrayList(u8), name: []const u8, brought: budgets.Brought, alarms: bool, then: Stopped) !void {
         const title = try std.fmt.allocPrint(self.alloc, "{s} has stopped", .{name});
         defer self.alloc.free(title);
         const missing = if (brought.position and brought.ships)
@@ -1280,10 +999,10 @@ pub const Broker = struct {
             "The ships from it are missing now. "
         else
             "";
-        try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"lookout:stopped\",\"title\":");
+        try json.appendSlice(self.alloc, "{\"severity\":\"alarm\",\"key\":\"" ++ stopped_key ++ "\",\"title\":");
         try writeJsonString(json, self.alloc, title);
-        try json.print(self.alloc, ",\"body\":\"{s}{s}Start Lookout again.\"}}", .{
-            missing, if (alarms) "Its alarms do not work now. " else "",
+        try json.print(self.alloc, ",\"body\":\"{s}{s}{s}\"}}", .{
+            missing, if (alarms) "Its alarms do not work now. " else "", then.words(),
         });
     }
 
@@ -1522,12 +1241,6 @@ pub const Broker = struct {
         self.alerts_seq += 1;
     }
 
-    fn dropAlerts(self: *Broker, index: u32) void {
-        self.mu.lock();
-        defer self.mu.unlock();
-        self.dropAlertsLocked(index, false);
-    }
-
     fn dropAlertsLocked(self: *Broker, index: u32, keep_unanswered: bool) void {
         var i: usize = 0;
         while (i < self.alerts.items.len) {
@@ -1553,624 +1266,6 @@ pub const Broker = struct {
     }
 
     // -- tables ---------------------------------------------------------------
-
-    /// Take one table declaration from a plugin. A declaration under a key the
-    /// plugin already declared replaces it and drops its rows, because the
-    /// columns may have moved under them. The key must be one the manifest
-    /// carried. 0 on success, -1 when the declaration is refused, and a
-    /// refusal always says why.
-    pub fn declareTable(self: *Broker, p: *Plugin, json: []const u8) i32 {
-        var parsed = std.json.parseFromSlice(std.json.Value, self.alloc, json, .{}) catch {
-            self.say(level_warn, p.id, "table: malformed declaration JSON", .{});
-            return -1;
-        };
-        defer parsed.deinit();
-        if (parsed.value != .object) {
-            self.say(level_warn, p.id, "table: a declaration is a JSON object", .{});
-            return -1;
-        }
-        var tab = self.buildTable(p, parsed.value.object) catch return -1;
-
-        self.mu.lock();
-        defer self.mu.unlock();
-        for (self.tables.items) |*old| {
-            if (old.plugin != p.index or !std.mem.eql(u8, old.key, tab.key)) continue;
-            // The dialog does not close because the plugin re-declared: the
-            // mariner is still looking at it, and the plugin still owns it.
-            tab.open = old.open;
-            freeTable(self.alloc, old);
-            old.* = tab;
-            return 0;
-        }
-        var mine: usize = 0;
-        for (self.tables.items) |old| {
-            if (old.plugin == p.index) mine += 1;
-        }
-        if (mine >= max_tables) {
-            self.say(level_warn, p.id, "table {s}: {d} tables already declared; {d} allowed", .{ tab.key, mine, max_tables });
-            freeTable(self.alloc, &tab);
-            return -1;
-        }
-        self.tables.append(self.alloc, tab) catch {
-            freeTable(self.alloc, &tab);
-            return -1;
-        };
-        return 0;
-    }
-
-    /// True when `key` is one of the table keys the manifest declared.
-    fn keyDeclared(keys: []const []const u8, key: []const u8) bool {
-        for (keys) |k| {
-            if (std.mem.eql(u8, k, key)) return true;
-        }
-        return false;
-    }
-
-    /// One declaration, allocated but not yet registered. Every refusal is
-    /// logged here, so the caller only has to pass the error on.
-    fn buildTable(self: *Broker, p: *Plugin, o: std.json.ObjectMap) !Table {
-        const alloc = self.alloc;
-        const key = jsonText(o, "key");
-        if (key.len == 0 or key.len > max_table_key) {
-            self.say(level_warn, p.id, "table: a declaration needs a key of 1 to {d} bytes", .{max_table_key});
-            return error.BadDeclaration;
-        }
-        // THE MANIFEST IS THE CONSENT. A table is a window with a menu item in
-        // front of the mariner, and the manifest is where they were told about
-        // it. A module that asks for one the manifest never carried is asking
-        // for a surface nobody agreed to, so it is refused by key and named in
-        // the log. The SDK generates both declarations from one source, so a
-        // plugin only ever reaches this line after its manifest was edited
-        // apart from its code.
-        if (!keyDeclared(p.table_keys, key)) {
-            self.say(level_warn, p.id, "table {s}: the manifest declares no table under that key; refused", .{key});
-            return error.BadDeclaration;
-        }
-        const cols_v = o.get("columns") orelse std.json.Value{ .null = {} };
-        const n_cols = if (cols_v == .array) cols_v.array.items.len else 0;
-        if (n_cols == 0 or n_cols > max_table_columns) {
-            self.say(level_warn, p.id, "table {s}: {d} columns declared; 1 to {d} allowed", .{ key, n_cols, max_table_columns });
-            return error.BadDeclaration;
-        }
-
-        var tab = Table{
-            .plugin = p.index,
-            .plugin_id = p.id,
-            .key = try alloc.dupe(u8, key),
-            .title = try alloc.dupe(u8, jsonText(o, "title")),
-            .menu = try alloc.dupe(u8, jsonText(o, "menu")),
-            .columns = try alloc.alloc(Column, n_cols),
-            .sort_key = &.{},
-            .at_lat = &.{},
-            .at_lon = &.{},
-        };
-        // Every column starts empty, so a refusal part way through the loop
-        // frees exactly what was built and nothing else: freeing an empty
-        // slice is a no-op.
-        for (tab.columns) |*c| c.* = .{ .key = &.{}, .label = &.{}, .type = .text };
-        var built: usize = 0;
-        errdefer freeTable(alloc, &tab);
-
-        for (cols_v.array.items) |cv| {
-            if (cv != .object) {
-                self.say(level_warn, p.id, "table {s}: a column is a JSON object", .{key});
-                return error.BadDeclaration;
-            }
-            const co = cv.object;
-            const ckey = jsonText(co, "key");
-            const label = jsonText(co, "label");
-            const type_name = jsonText(co, "type");
-            const ctype = ColumnType.fromName(type_name) orelse {
-                self.say(level_warn, p.id, "table {s}: column \"{s}\" has type \"{s}\", which is not one of distance, speed, bearing, duration, number, text, flag", .{ key, ckey, type_name });
-                return error.BadDeclaration;
-            };
-            if (ckey.len == 0 or ckey.len > max_table_key or label.len > max_table_label) {
-                self.say(level_warn, p.id, "table {s}: a column needs a key of 1 to {d} bytes and a label of at most {d}", .{ key, max_table_key, max_table_label });
-                return error.BadDeclaration;
-            }
-            for (tab.columns[0..built]) |c| {
-                if (!std.mem.eql(u8, c.key, ckey)) continue;
-                self.say(level_warn, p.id, "table {s}: two columns called \"{s}\"", .{ key, ckey });
-                return error.BadDeclaration;
-            }
-            tab.columns[built] = .{
-                .key = try alloc.dupe(u8, ckey),
-                .label = try alloc.dupe(u8, label),
-                .type = ctype,
-            };
-            built += 1;
-        }
-
-        if (o.get("sort")) |sv| {
-            if (sv == .object) {
-                const want = jsonText(sv.object, "key");
-                if (want.len > 0) {
-                    if (tab.column(want) == null) {
-                        self.say(level_warn, p.id, "table {s}: the default sort names column \"{s}\", which is not declared", .{ key, want });
-                        return error.BadDeclaration;
-                    }
-                    alloc.free(tab.sort_key);
-                    tab.sort_key = try alloc.dupe(u8, want);
-                }
-                tab.sort_asc = switch (sv.object.get("ascending") orelse std.json.Value{ .bool = true }) {
-                    .bool => |b| b,
-                    else => true,
-                };
-            }
-        }
-        if (o.get("at")) |av| {
-            if (av == .object) {
-                const lat = jsonText(av.object, "lat");
-                const lon = jsonText(av.object, "lon");
-                if (lat.len == 0 or lon.len == 0 or lat.len > max_table_key or lon.len > max_table_key) {
-                    self.say(level_warn, p.id, "table {s}: \"at\" names both a lat key and a lon key or neither", .{key});
-                    return error.BadDeclaration;
-                }
-                alloc.free(tab.at_lat);
-                alloc.free(tab.at_lon);
-                tab.at_lat = try alloc.dupe(u8, lat);
-                tab.at_lon = try alloc.dupe(u8, lon);
-            }
-        }
-        return tab;
-    }
-
-    /// One keyed batch: `{"key":..,"upsert":[{..}],"remove":[".."]}`. Returns
-    /// the number of rows the batch touched, or -1 when it was refused whole.
-    ///
-    /// A batch is refused for want of a declaration, for arriving inside the
-    /// status cadence, or for taking the table past its row budget. It is
-    /// never half applied: the mariner reading a table is reading one moment.
-    pub fn updateTable(self: *Broker, p: *Plugin, json: []const u8) i32 {
-        var parsed = std.json.parseFromSlice(std.json.Value, self.alloc, json, .{}) catch {
-            self.say(level_warn, p.id, "table: malformed update JSON", .{});
-            return -1;
-        };
-        defer parsed.deinit();
-        if (parsed.value != .object) return -1;
-        const o = parsed.value.object;
-        const key = jsonText(o, "key");
-
-        const upserts: []const std.json.Value = switch (o.get("upsert") orelse std.json.Value{ .null = {} }) {
-            .array => |a| a.items,
-            else => &.{},
-        };
-        const removes: []const std.json.Value = switch (o.get("remove") orelse std.json.Value{ .null = {} }) {
-            .array => |a| a.items,
-            else => &.{},
-        };
-
-        self.mu.lock();
-        defer self.mu.unlock();
-
-        const tab = self.tableLocked(p.index, key) orelse {
-            self.say(level_warn, p.id, "table {s}: no such table is declared", .{key});
-            return -1;
-        };
-
-        const now = monoMs();
-        if (tab.last_ms != 0 and now - tab.last_ms < table_min_interval_ms) {
-            self.refuseBatchLocked(p, tab, "one update per status cadence; this one is {d} ms after the last", .{now - tab.last_ms});
-            return -1;
-        }
-
-        // What the table would hold afterwards, counted before anything is
-        // touched: removals first, then the ids the batch adds.
-        var final: usize = tab.rows.items.len;
-        for (removes, 0..) |rv, i| {
-            const id = if (rv == .string) rv.string else continue;
-            // An id listed twice takes one row off, not two.
-            var earlier = false;
-            for (removes[0..i]) |pv| {
-                if (pv == .string and std.mem.eql(u8, pv.string, id)) earlier = true;
-            }
-            if (!earlier and tab.row(id) != null) final -= 1;
-        }
-        for (upserts, 0..) |uv, i| {
-            if (uv != .object) continue;
-            const id = jsonText(uv.object, "id");
-            if (id.len == 0) continue;
-            if (tab.row(id) != null) {
-                // A row this batch removed and then sent again is back.
-                var was_removed = false;
-                for (removes) |rv| {
-                    if (rv == .string and std.mem.eql(u8, rv.string, id)) was_removed = true;
-                }
-                if (was_removed) final += 1;
-                continue;
-            }
-            var earlier = false;
-            for (upserts[0..i]) |pv| {
-                if (pv == .object and std.mem.eql(u8, jsonText(pv.object, "id"), id)) earlier = true;
-            }
-            if (!earlier) final += 1;
-        }
-        if (final > max_table_rows) {
-            self.refuseBatchLocked(p, tab, "{d} rows over the {d}-row budget", .{ final - max_table_rows, max_table_rows });
-            return -1;
-        }
-
-        var touched: i32 = 0;
-        for (removes) |rv| {
-            const id = if (rv == .string) rv.string else continue;
-            for (tab.rows.items, 0..) |r, i| {
-                if (!std.mem.eql(u8, r.id, id)) continue;
-                freeRow(self.alloc, tab.rows.orderedRemove(i));
-                touched += 1;
-                break;
-            }
-        }
-        for (upserts) |uv| {
-            if (uv != .object) continue;
-            if (self.applyRowLocked(p, tab, uv.object)) touched += 1;
-        }
-
-        tab.last_ms = now;
-        tab.seq += 1;
-        return touched;
-    }
-
-    /// One upserted row, replacing whatever stood under its id. False when the
-    /// row could not be taken; the batch carries on, the way a bad update in a
-    /// publish batch does.
-    fn applyRowLocked(self: *Broker, p: *Plugin, tab: *Table, o: std.json.ObjectMap) bool {
-        const alloc = self.alloc;
-        const id = jsonText(o, "id");
-        if (id.len == 0 or id.len > max_table_key) return false;
-
-        const cells = alloc.alloc(Cell, tab.columns.len) catch return false;
-        var built: usize = 0;
-        for (tab.columns) |c| {
-            const v = o.get(c.key) orelse std.json.Value{ .null = {} };
-            cells[built] = cell: {
-                if (c.type.numeric()) {
-                    const n = jsonNum(v) orelse break :cell .none;
-                    break :cell .{ .num = n };
-                }
-                const s = switch (v) {
-                    .string => |x| x,
-                    else => break :cell .none,
-                };
-                if (s.len == 0) break :cell .none;
-                if (s.len > max_table_cell) {
-                    self.say(level_warn, p.id, "table {s}: a \"{s}\" cell of {d} bytes is over the {d}-byte cell budget", .{ tab.key, c.key, s.len, max_table_cell });
-                    break :cell .none;
-                }
-                break :cell .{ .text = alloc.dupe(u8, s) catch break :cell .none };
-            };
-            built += 1;
-        }
-
-        var lat: ?f64 = null;
-        var lon: ?f64 = null;
-        if (tab.at_lat.len > 0) {
-            lat = jsonNum(o.get(tab.at_lat) orelse std.json.Value{ .null = {} });
-            lon = jsonNum(o.get(tab.at_lon) orelse std.json.Value{ .null = {} });
-            if (lat == null or lon == null) {
-                lat = null;
-                lon = null;
-            }
-        }
-        const band: i32 = @intCast(std.math.clamp(jsonInt(o.get("band")) orelse 0, 0, 255));
-
-        if (tab.row(id)) |r| {
-            freeCells(alloc, r.cells);
-            r.cells = cells;
-            r.band = band;
-            r.lat = lat;
-            r.lon = lon;
-            return true;
-        }
-        const owned_id = alloc.dupe(u8, id) catch {
-            freeCells(alloc, cells);
-            return false;
-        };
-        tab.rows.append(alloc, .{
-            .id = owned_id,
-            .band = band,
-            .cells = cells,
-            .lat = lat,
-            .lon = lon,
-            .seq = tab.next_row_seq,
-        }) catch {
-            alloc.free(owned_id);
-            freeCells(alloc, cells);
-            return false;
-        };
-        tab.next_row_seq += 1;
-        return true;
-    }
-
-    /// A batch dropped over budget. The first one is said out loud and then one
-    /// in a hundred: a plugin sending too fast has to hear about it, and a
-    /// plugin sending too fast must not be able to fill the log.
-    fn refuseBatchLocked(self: *Broker, p: *Plugin, tab: *Table, comptime fmt: []const u8, args: anytype) void {
-        tab.refused += 1;
-        if (tab.refused != 1 and tab.refused % 100 != 0) return;
-        var buf: [200]u8 = undefined;
-        const why = std.fmt.bufPrint(&buf, fmt, args) catch buf[0..0];
-        self.say(level_warn, p.id, "table {s}: batch refused, {s} ({d} refused so far)", .{ tab.key, why, tab.refused });
-    }
-
-    fn tableLocked(self: *Broker, plugin: u32, key: []const u8) ?*Table {
-        for (self.tables.items) |*tab| {
-            if (tab.plugin == plugin and std.mem.eql(u8, tab.key, key)) return tab;
-        }
-        return null;
-    }
-
-    fn tableByIdLocked(self: *Broker, plugin_id: []const u8, key: []const u8) ?*Table {
-        for (self.tables.items) |*tab| {
-            if (std.mem.eql(u8, tab.plugin_id, plugin_id) and std.mem.eql(u8, tab.key, key)) return tab;
-        }
-        return null;
-    }
-
-    /// Every table every plugin has declared: what a shell builds its menu and
-    /// its columns from.
-    pub fn tablesJson(self: *Broker, out: *std.ArrayList(u8)) !void {
-        self.mu.lock();
-        defer self.mu.unlock();
-        const alloc = self.alloc;
-        try out.appendSlice(alloc, "{\"tables\":[");
-        for (self.tables.items, 0..) |*tab, i| {
-            if (i > 0) try out.append(alloc, ',');
-            try out.appendSlice(alloc, "{\"plugin\":");
-            try writeJsonString(out, alloc, tab.plugin_id);
-            try out.appendSlice(alloc, ",\"key\":");
-            try writeJsonString(out, alloc, tab.key);
-            try out.appendSlice(alloc, ",\"title\":");
-            try writeJsonString(out, alloc, tab.title);
-            try out.appendSlice(alloc, ",\"menu\":");
-            try writeJsonString(out, alloc, tab.menu);
-            try out.appendSlice(alloc, ",\"columns\":[");
-            for (tab.columns, 0..) |c, k| {
-                if (k > 0) try out.append(alloc, ',');
-                try out.appendSlice(alloc, "{\"key\":");
-                try writeJsonString(out, alloc, c.key);
-                try out.appendSlice(alloc, ",\"label\":");
-                try writeJsonString(out, alloc, c.label);
-                try out.appendSlice(alloc, ",\"type\":\"");
-                try out.appendSlice(alloc, c.type.name());
-                try out.appendSlice(alloc, "\"}");
-            }
-            try out.appendSlice(alloc, "],\"sort\":{\"key\":");
-            try writeJsonString(out, alloc, tab.sort_key);
-            try out.print(alloc, ",\"ascending\":{s}}}", .{if (tab.sort_asc) "true" else "false"});
-            if (tab.at_lat.len > 0) {
-                try out.appendSlice(alloc, ",\"at\":{\"lat\":");
-                try writeJsonString(out, alloc, tab.at_lat);
-                try out.appendSlice(alloc, ",\"lon\":");
-                try writeJsonString(out, alloc, tab.at_lon);
-                try out.append(alloc, '}');
-            }
-            try out.print(alloc, ",\"open\":{s},\"rows\":{d},\"seq\":{d}}}", .{
-                if (tab.open) "true" else "false",
-                tab.rows.items.len,
-                tab.seq,
-            });
-        }
-        try out.appendSlice(alloc, "]}");
-    }
-
-    /// Every table the loaded plugins declare, as typed rows. Both this and
-    /// `tablesJson` walk the same list.
-    pub fn tablesRead(self: *Broker, out: *pl.Tables) !void {
-        self.mu.lock();
-        defer self.mu.unlock();
-        const a = out.alloc();
-        const none = try pl.str(a, "");
-
-        const recs = try a.alloc(pl.TableRec, self.tables.items.len);
-        for (self.tables.items, recs) |*tab, *rec| {
-            const cols = try a.alloc(pl.Column, tab.columns.len);
-            for (tab.columns, cols) |c, *dst| pl.fill(pl.Column, dst, .{
-                .key = try pl.str(a, c.key),
-                .label = try pl.str(a, c.label),
-                .type = columnTypeOf(c.type),
-            });
-            const by_ptr = try a.alloc(*const pl.Column, cols.len);
-            for (cols, by_ptr) |*c, *dst| dst.* = c;
-
-            pl.fill(pl.TableRec, rec, .{
-                .table = .{
-                    .plugin = try pl.str(a, tab.plugin_id),
-                    .key = try pl.str(a, tab.key),
-                    .title = try pl.str(a, tab.title),
-                    .menu = try pl.str(a, tab.menu),
-                    .sort_key = try pl.str(a, tab.sort_key),
-                    .sort_ascending = @intFromBool(tab.sort_asc),
-                    .at_lat = if (tab.at_lat.len > 0) try pl.str(a, tab.at_lat) else none,
-                    .at_lon = if (tab.at_lat.len > 0) try pl.str(a, tab.at_lon) else none,
-                    .open = @intFromBool(tab.open),
-                    .rows = tab.rows.items.len,
-                    .seq = tab.seq,
-                },
-                .columns = by_ptr.ptr,
-                .columns_len = by_ptr.len,
-            });
-        }
-        out.rows = try pl.published(pl.TableRec, "table", a, recs);
-    }
-
-    /// One table's rows, as typed rows, in the order `tableRowsJson` writes.
-    /// False when no such table is declared.
-    pub fn tableRowsRead(
-        self: *Broker,
-        plugin_id: []const u8,
-        key: []const u8,
-        sort_key: []const u8,
-        ascending: bool,
-        out: *pl.Rows,
-    ) !bool {
-        self.mu.lock();
-        defer self.mu.unlock();
-        const a = out.alloc();
-        const tab = self.tableByIdLocked(plugin_id, key) orelse return false;
-
-        var col: ?usize = null;
-        var asc = ascending;
-        if (sort_key.len > 0) col = tab.column(sort_key);
-        if (col == null) {
-            col = if (tab.sort_key.len > 0) tab.column(tab.sort_key) else null;
-            asc = tab.sort_asc;
-        }
-
-        const order = try a.alloc(u32, tab.rows.items.len);
-        for (order, 0..) |*x, i| x.* = @intCast(i);
-        const kind: ColumnType = if (col) |c| tab.columns[c].type else .text;
-        std.mem.sort(u32, order, Order{
-            .rows = tab.rows.items,
-            .col = col,
-            .asc = asc,
-            .kind = kind,
-        }, Order.less);
-
-        const none = try pl.str(a, "");
-        const recs = try a.alloc(pl.RowRec, order.len);
-        for (order, recs) |idx, *rec| {
-            const r = tab.rows.items[idx];
-            const cells = try a.alloc(pl.Cell, r.cells.len);
-            for (r.cells, cells, 0..) |c, *dst, k| {
-                const ct: pl.ColumnType = if (k < tab.columns.len)
-                    columnTypeOf(tab.columns[k].type)
-                else
-                    .text;
-                dst.* = switch (c) {
-                    .none => .{ .type = ct, .kind = .absent, .number = 0, .text = none },
-                    .num => |x| if (std.math.isFinite(x))
-                        .{ .type = ct, .kind = .number, .number = x, .text = none }
-                    else
-                        .{ .type = ct, .kind = .absent, .number = 0, .text = none },
-                    .text => |x| .{ .type = ct, .kind = .text, .number = 0, .text = try pl.str(a, x) },
-                };
-            }
-            const by_ptr = try a.alloc(*const pl.Cell, cells.len);
-            for (cells, by_ptr) |*c, *dst| dst.* = c;
-
-            const located = r.lat != null and r.lon != null;
-            rec.* = .{
-                .row = .{
-                    .id = try pl.str(a, r.id),
-                    .band = @intCast(r.band),
-                    .located = @intFromBool(located),
-                    .lon = if (located) r.lon.? else 0,
-                    .lat = if (located) r.lat.? else 0,
-                },
-                .cells = by_ptr.ptr,
-                .cells_len = by_ptr.len,
-            };
-        }
-        out.rows = try pl.published(pl.RowRec, "row", a, recs);
-        out.seq = tab.seq;
-        return true;
-    }
-
-    /// One table's rows, IN ORDER: band first, then the column the shell asked
-    /// for, then arrival. The band is the plugin's ordering policy and the
-    /// column sort never crosses one, so an alarmed row holds the top of the
-    /// table whatever the mariner sorted by.
-    ///
-    /// `sort_key` empty (or naming no column) takes the declared default.
-    /// False when no such table is declared.
-    pub fn tableRowsJson(
-        self: *Broker,
-        plugin_id: []const u8,
-        key: []const u8,
-        sort_key: []const u8,
-        ascending: bool,
-        out: *std.ArrayList(u8),
-    ) !bool {
-        self.mu.lock();
-        defer self.mu.unlock();
-        const alloc = self.alloc;
-        const tab = self.tableByIdLocked(plugin_id, key) orelse return false;
-
-        var col: ?usize = null;
-        var asc = ascending;
-        if (sort_key.len > 0) col = tab.column(sort_key);
-        if (col == null) {
-            col = if (tab.sort_key.len > 0) tab.column(tab.sort_key) else null;
-            asc = tab.sort_asc;
-        }
-
-        const order = try alloc.alloc(u32, tab.rows.items.len);
-        defer alloc.free(order);
-        for (order, 0..) |*x, i| x.* = @intCast(i);
-        const kind: ColumnType = if (col) |c| tab.columns[c].type else .text;
-        std.mem.sort(u32, order, Order{
-            .rows = tab.rows.items,
-            .col = col,
-            .asc = asc,
-            .kind = kind,
-        }, Order.less);
-
-        try out.appendSlice(alloc, "{\"key\":");
-        try writeJsonString(out, alloc, tab.key);
-        try out.print(alloc, ",\"seq\":{d},\"open\":{s},\"sort\":{{\"key\":", .{ tab.seq, if (tab.open) "true" else "false" });
-        try writeJsonString(out, alloc, if (col) |c| tab.columns[c].key else "");
-        try out.print(alloc, ",\"ascending\":{s}}},\"rows\":[", .{if (asc) "true" else "false"});
-        for (order, 0..) |idx, n| {
-            const r = tab.rows.items[idx];
-            if (n > 0) try out.append(alloc, ',');
-            try out.appendSlice(alloc, "{\"id\":");
-            try writeJsonString(out, alloc, r.id);
-            try out.print(alloc, ",\"band\":{d}", .{r.band});
-            if (r.lat) |lat| {
-                if (r.lon) |lon| try out.print(alloc, ",\"at\":[{d},{d}]", .{ lon, lat });
-            }
-            try out.appendSlice(alloc, ",\"cells\":[");
-            for (r.cells, 0..) |c, k| {
-                if (k > 0) try out.append(alloc, ',');
-                switch (c) {
-                    .none => try out.appendSlice(alloc, "null"),
-                    .num => |x| if (std.math.isFinite(x))
-                        try out.print(alloc, "{d}", .{x})
-                    else
-                        try out.appendSlice(alloc, "null"),
-                    .text => |x| try writeJsonString(out, alloc, x),
-                }
-            }
-            try out.appendSlice(alloc, "]}");
-        }
-        try out.appendSlice(alloc, "]}");
-        return true;
-    }
-
-    /// Tell a plugin its table is on screen, or is not. The plugin builds rows
-    /// only while it is: a dialog nobody opened costs the boat nothing.
-    /// False when no such table is declared.
-    pub fn setTableOpen(self: *Broker, plugin_id: []const u8, key: []const u8, open: bool) bool {
-        var plugin: u32 = 0;
-        {
-            self.mu.lock();
-            defer self.mu.unlock();
-            const tab = self.tableByIdLocked(plugin_id, key) orelse return false;
-            if (tab.open == open) return true;
-            tab.open = open;
-            plugin = tab.plugin;
-            // A table nobody is watching keeps no rows: the plugin describes
-            // the whole set again the moment it is opened.
-            if (!open) {
-                for (tab.rows.items) |r| freeRow(self.alloc, r);
-                tab.rows.clearRetainingCapacity();
-                tab.last_ms = 0;
-                tab.seq += 1;
-            }
-        }
-        var buf: [max_table_key + 16]u8 = undefined;
-        const payload = std.fmt.bufPrint(&buf, "{{\"key\":\"{s}\"}}", .{key}) catch "{}";
-        self.push(plugin, if (open) Kind.table_open else Kind.table_closed, 0, payload);
-        return true;
-    }
-
-    /// True while a shell has this table on screen.
-    pub fn tableOpen(self: *Broker, plugin_id: []const u8, key: []const u8) bool {
-        self.mu.lock();
-        defer self.mu.unlock();
-        const tab = self.tableByIdLocked(plugin_id, key) orelse return false;
-        return tab.open;
-    }
 
     // -- sockets, as the natives use them ------------------------------------
 
@@ -2302,8 +1397,7 @@ pub const Broker = struct {
                 self.serviceSockets(fds.items[1..], owners.items);
             }
             if (net.poll_misses_connect_error) self.checkConnecting();
-            self.fireTimers();
-            self.fanout();
+            self.tick();
         }
     }
 
@@ -2321,7 +1415,7 @@ pub const Broker = struct {
     ///
     /// getaddrinfo BLOCKS — on a dead nameserver for seconds — and this used to
     /// run inline here, which meant one plugin's bad hostname stopped every
-    /// other plugin's timers, fanout and socket reads for the duration. A
+    /// other plugin's socket reads for the duration. A
     /// connect is rare (a reconnect loop is one every two seconds at worst), so
     /// a thread per attempt is the cheap answer at this scale; a resolver pool
     /// is the answer at a larger one.
@@ -2414,8 +1508,8 @@ pub const Broker = struct {
     }
 
     /// Poll set: the wake pipe first, then one slot per connection with a
-    /// socket. Returns the timeout in ms — the nearest of the next timer and
-    /// the next fanout tick, so an idle host wakes 10 times a second.
+    /// socket. Returns the timeout in ms — the time to
+    /// the next tick, so an idle host wakes 10 times a second.
     ///
     /// BACKPRESSURE lives here. A plugin whose queue is near full has POLL.IN
     /// left off its sockets, so its data backs up in the kernel receive buffer
@@ -2456,11 +1550,7 @@ pub const Broker = struct {
         }
 
         const now = monoMs();
-        var deadline = self.next_tick;
-        for (self.timers.items) |tm| {
-            if (tm.due < deadline) deadline = tm.due;
-        }
-        const wait = deadline - now;
+        const wait = self.next_tick - now;
         return @intCast(std.math.clamp(wait, 0, tick_ms));
     }
 
@@ -2659,8 +1749,7 @@ pub const Broker = struct {
     }
 
     /// Send one datagram. `host` must be an IP LITERAL: a name would need a
-    /// resolver, and this runs on the plugin's own dispatch thread where a
-    /// blocking lookup would eat the watchdog budget. 255.255.255.255 works,
+    /// resolver, and this runs on the thread of the app, which must not wait. 255.255.255.255 works,
     /// which is what NMEA over UDP uses.
     pub fn sendUdp(self: *Broker, plugin: u32, id: i64, data: []const u8, host: []const u8, port: u16) i32 {
         if (data.len > udp_max_datagram) return -1;
@@ -2754,7 +1843,7 @@ pub const Broker = struct {
 
     /// Start a fetch on a thread of its own and hand back its id. Everything
     /// slow — the name lookup, the TLS handshake, the body — happens there, so
-    /// neither the plugin's dispatch thread nor the I/O thread waits for a
+    /// neither the app nor the I/O thread waits for a
     /// server.
     pub fn startFetch(self: *Broker, plugin: u32, req: FetchRequest) i64 {
         const f = self.alloc.create(Fetch) catch return -1;
@@ -2849,7 +1938,7 @@ pub const Broker = struct {
 
     /// Queue one text message for a WebSocket's own thread to write. The write
     /// itself never happens here: a TLS record must be produced by one thread
-    /// at a time, and the dispatch thread has a watchdog budget to keep.
+    /// at a time, and the app must not wait for it.
     pub fn sendWs(self: *Broker, plugin: u32, id: i64, text: []const u8) i32 {
         if (text.len > webio.max_message) return -1;
         const owned = self.alloc.dupe(u8, text) catch return -1;
@@ -2904,40 +1993,6 @@ pub const Broker = struct {
             }
         }
         w.free(self.alloc);
-    }
-
-    fn fireTimers(self: *Broker) void {
-        const now = monoMs();
-        while (true) {
-            var id: i64 = 0;
-            var plugin: u32 = 0;
-            {
-                self.mu.lock();
-                defer self.mu.unlock();
-                var hit: ?usize = null;
-                for (self.timers.items, 0..) |tm, i| {
-                    if (tm.due <= now) {
-                        hit = i;
-                        break;
-                    }
-                }
-                const i = hit orelse return;
-                id = self.timers.items[i].id;
-                plugin = self.timers.items[i].plugin;
-                const repeats = self.timers.items[i].period > 0;
-                if (repeats) {
-                    // Advance past now rather than by one period: a host that
-                    // was blocked must not then fire a burst of catch-up ticks.
-                    const p = self.timers.items[i].period;
-                    var due = self.timers.items[i].due + p;
-                    if (due <= now) due = now + p;
-                    self.timers.items[i].due = due;
-                } else _ = self.timers.orderedRemove(i);
-                // One tick is enough for a plugin that has not read the last.
-                if (repeats and self.waitsLocked(plugin, Kind.timer, @bitCast(id))) continue;
-                _ = self.pushLocked(plugin, Kind.timer, @bitCast(id), "");
-            }
-        }
     }
 
     // -- storage --------------------------------------------------------------
@@ -3002,6 +2057,24 @@ pub const Broker = struct {
         return @intCast(value.len);
     }
 
+    /// All that a plugin stored: the sizes of a key and its value as two numbers of 32
+    /// bits, then both, and so on. The result is the size, and `out` has it when it fits.
+    pub fn storageAll(self: *Broker, plugin: u32, out: []u8) i64 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        const store = self.kvForLocked(plugin) orelse return -1;
+        const size = store.bytes + 8 * store.entries.items.len;
+        if (size > out.len) return @intCast(size);
+        var w = std.Io.Writer.fixed(out);
+        for (store.entries.items) |e| {
+            w.writeInt(u32, @intCast(e.key.len), .little) catch unreachable;
+            w.writeInt(u32, @intCast(e.value.len), .little) catch unreachable;
+            w.writeAll(e.key) catch unreachable;
+            w.writeAll(e.value) catch unreachable;
+        }
+        return @intCast(size);
+    }
+
     /// Write `value` under `key`, or delete the key when `value` is empty.
     /// Returns 0, or -1 when a cap is in the way.
     pub fn storagePut(self: *Broker, plugin: u32, key: []const u8, value: []const u8) i32 {
@@ -3038,134 +2111,21 @@ pub const Broker = struct {
 
     // -- files ----------------------------------------------------------------
 
-    /// Give one plugin one file, and tell it with a FILE_OPENED event. This is
-    /// the ONLY way a plugin reaches the filesystem: there is no `file_open`
-    /// import, so a path a mariner did not choose cannot be opened.
-    ///
-    /// The picker that would call this is chrome nobody has built. The API is
-    /// here so that when it is built, nothing about the API has to change — and
-    /// so a plugin like the GRIB reader can be driven from the harness today.
-    pub fn grantFile(self: *Broker, plugin: u32, path: []const u8, write: bool) !i64 {
-        const cwd = std.Io.Dir.cwd();
-        const file = if (write)
-            try cwd.createFile(io, path, .{})
-        else
-            try cwd.openFile(io, path, .{});
-        errdefer file.close(io);
-        const size: u64 = if (write) 0 else blk: {
-            const st = file.stat(io) catch break :blk 0;
-            break :blk st.size;
-        };
+    // -- the tick ------------------------------------------------------------
 
-        var id: i64 = 0;
-        {
-            self.mu.lock();
-            defer self.mu.unlock();
-            var held: usize = 0;
-            for (self.files.items) |f| {
-                if (f.plugin == plugin) held += 1;
-            }
-            if (held >= files_per_plugin) return error.TooManyFiles;
-            id = self.next_id;
-            self.next_id += 1;
-            try self.files.append(self.alloc, .{ .id = id, .plugin = plugin, .file = file, .write = write });
-        }
-
-        var json: [512]u8 = undefined;
-        var w = std.Io.Writer.fixed(&json);
-        w.writeAll("{\"name\":") catch {};
-        writeJsonStringTo(&w, baseName(path));
-        w.print(",\"size\":{d},\"mode\":\"{s}\"}}", .{ size, if (write) "write" else "read" }) catch {};
-        self.push(plugin, Kind.file_opened, @bitCast(id), w.buffered());
-        return id;
-    }
-
-    /// Read from a granted file at an absolute offset. Returns the bytes read,
-    /// 0 at end of file, or -1.
-    pub fn fileRead(self: *Broker, plugin: u32, handle: i64, offset: i64, out: []u8) i32 {
-        if (offset < 0) return -1;
-        const file = self.fileFor(plugin, handle) orelse return -1;
-        const n = file.readPositionalAll(io, out, @intCast(offset)) catch return -1;
-        return @intCast(n);
-    }
-
-    /// Append to a granted write file. Returns the bytes written, or -1.
-    pub fn fileWrite(self: *Broker, plugin: u32, handle: i64, data: []const u8) i32 {
-        self.mu.lock();
-        var file: ?std.Io.File = null;
-        var at: u64 = 0;
-        var slot: ?*FileHandle = null;
-        for (self.files.items) |*f| {
-            if (f.id == handle and f.plugin == plugin and f.write) {
-                file = f.file;
-                at = f.written;
-                slot = f;
-            }
-        }
-        self.mu.unlock();
-        const f = file orelse return -1;
-        f.writePositionalAll(io, data, at) catch return -1;
-        self.mu.lock();
-        defer self.mu.unlock();
-        // Re-found rather than kept: the list may have moved while the write
-        // was in flight, and the handle may have been revoked under it.
-        for (self.files.items) |*item| {
-            if (item.id == handle and item.plugin == plugin) item.written = at + data.len;
-        }
-        return @intCast(data.len);
-    }
-
-    /// Give a granted file back. The host also closes every handle a plugin
-    /// holds when it retires, so this is politeness rather than hygiene — but a
-    /// plugin that opens a GRIB an hour needs it.
-    pub fn fileClose(self: *Broker, plugin: u32, handle: i64) void {
-        self.mu.lock();
-        defer self.mu.unlock();
-        for (self.files.items, 0..) |*f, i| {
-            if (f.id != handle or f.plugin != plugin) continue;
-            f.file.close(io);
-            _ = self.files.orderedRemove(i);
-            return;
-        }
-    }
-
-    fn fileFor(self: *Broker, plugin: u32, handle: i64) ?std.Io.File {
-        self.mu.lock();
-        defer self.mu.unlock();
-        for (self.files.items) |f| {
-            if (f.id == handle and f.plugin == plugin) return f.file;
-        }
-        return null;
-    }
-
-    // -- the fanout tick -----------------------------------------------------
-
-    fn fanout(self: *Broker) void {
+    fn tick(self: *Broker) void {
         const mono = monoMs();
         if (mono < self.next_tick) return;
         self.next_tick = mono + tick_ms;
         const steady = steadyMs();
         const now = wallMs();
 
-        // The watchdog goes first and runs with no lock held: it may terminate
-        // an instance, and the dispatch thread that then unwinds needs `mu` to
-        // clean up. It never joins that thread — the I/O thread must not be
-        // able to wait on a plugin.
-        const wd = blk: {
-            self.mu.lock();
-            defer self.mu.unlock();
-            break :blk self.watchdog;
-        };
-        wd.tick(mono);
-
         self.ageStores(mono, steady, now);
-        self.fanoutStore(now);
-        self.fanoutAis(now, mono);
-        self.fanoutView(mono);
+        _ = self.ais.evict(now) catch {};
     }
 
     /// What the time does to the position and the other values.
-    fn ageStores(self: *Broker, mono: i64, steady: i64, now: i64) void {
+    pub fn ageStores(self: *Broker, mono: i64, steady: i64, now: i64) void {
         const by = self.set_clock.look(now, steady);
         if (by != 0) {
             self.vessels.clockSet(by, now);
@@ -3176,176 +2136,12 @@ pub const Broker = struct {
                 off.* += by;
             };
         }
-        // FIRST: a handover that happens because a value went stale produces no
-        // write, so without this the subscriber never hears about it.
+        // FIRST: a value that grows old produces no write.
         _ = self.vessels.refresh(now);
         self.watchFix(mono, steady, now);
         self.watchDepth(mono, now);
     }
-
-    /// Deliver one frame from `publisher` to every enabled plugin whose
-    /// `bus.read` grant lists the topic. The grant is the subscription, so a
-    /// revoked grant stops delivery by itself; the publisher never receives
-    /// its own frame. Returns the number of subscribers reached. A full queue
-    /// drops the frame for that plugin only, counted and logged like any
-    /// drop.
-    ///
-    /// The payload uses the HTTP_RESPONSE envelope:
-    /// `u32 json_len | {"topic":…,"from":…} | raw bytes`.
-    pub fn busPublish(self: *Broker, publisher: *const budgets.Plugin, topic: []const u8, data: []const u8) i32 {
-        // Room for a 128-byte manifest id escaped to \uXXXX at every byte.
-        var head_buf: [1024]u8 = undefined;
-        var w = std.Io.Writer.fixed(head_buf[4..]);
-        w.writeAll("{\"topic\":") catch return -1;
-        writeJsonStringTo(&w, topic);
-        w.writeAll(",\"from\":") catch return -1;
-        writeJsonStringTo(&w, publisher.id);
-        w.writeAll("}") catch return -1;
-        const json_len = w.buffered().len;
-        std.mem.writeInt(u32, head_buf[0..4], @intCast(json_len), .little);
-        const head = head_buf[0 .. 4 + json_len];
-
-        self.mu.lock();
-        defer self.mu.unlock();
-        var reached: i32 = 0;
-        for (self.plugins.items) |p| {
-            if (!p.enabled or p == publisher) continue;
-            if (!p.caps.contains(.bus_read)) continue;
-            if (!caps.topicListed(p.sub_topics, topic)) continue;
-            if (self.pushLockedJoined(p.index, Kind.bus_data, 0, head, data)) reached += 1;
-        }
-        return reached;
-    }
-
-    /// The chart camera's footprint, pushed by the render thread whenever a
-    /// frame was drawn. Takes only `view_mu`, so a frame never queues behind
-    /// the broker's own lock; the fanout tick decides whether anyone hears
-    /// about it. Quantized to ~1 cm so GPS noise under follow-ship does not
-    /// defeat the moved-view dedupe with last-ULP wiggle.
-    pub fn setView(self: *Broker, v: ViewBox) void {
-        const q = ViewBox{
-            .min_lat = quantizeDeg(v.min_lat),
-            .min_lon = quantizeDeg(v.min_lon),
-            .max_lat = quantizeDeg(v.max_lat),
-            .max_lon = quantizeDeg(v.max_lon),
-        };
-        self.view_mu.lock();
-        defer self.view_mu.unlock();
-        self.cur_view = q;
-    }
-
-    fn fanoutView(self: *Broker, mono: i64) void {
-        if (mono - self.last_view_ms < view_min_interval_ms) return;
-        // Advanced on every CHECK, not only on a send: gated by send alone an
-        // idle broker would rerun the whole body on each 100 ms tick forever.
-        // A push dropped on a full queue stays owed via view_pending and is
-        // retried on the next 500 ms check.
-        self.last_view_ms = mono;
-        const view = blk: {
-            self.view_mu.lock();
-            defer self.view_mu.unlock();
-            break :blk self.cur_view orelse return;
-        };
-        const moved = if (self.sent_view) |sent| !sent.eql(view) else true;
-
-        // Serialized before `mu`: four floats, and the render thread may be
-        // waiting on this lock.
-        var buf: [192]u8 = undefined;
-        var w = std.Io.Writer.fixed(&buf);
-        writeViewChanged(&w, view) catch return;
-        const json = w.buffered();
-
-        self.mu.lock();
-        defer self.mu.unlock();
-        for (self.plugins.items) |p| {
-            if (!p.enabled or !p.view_sub) continue;
-            if (!moved and !p.view_pending) continue;
-            // A push dropped on a full queue stays owed: a static view never
-            // re-fires the moved check, so pending is the only retry.
-            p.view_pending = !self.pushLocked(p.index, Kind.view_changed, 0, json);
-        }
-        self.sent_view = view;
-    }
-
-    fn fanoutStore(self: *Broker, now: i64) void {
-        var changes: std.ArrayList(vstore.Change) = .empty;
-        defer changes.deinit(self.vessels.alloc);
-        var json: std.ArrayList(u8) = .empty;
-        defer json.deinit(self.alloc);
-
-        var i: usize = 0;
-        while (true) {
-            var plugin: u32 = 0;
-            var sub: vstore.SubId = 0;
-            {
-                self.mu.lock();
-                defer self.mu.unlock();
-                if (i >= self.plugins.items.len) return;
-                const p = self.plugins.items[i];
-                i += 1;
-                if (!p.enabled) continue;
-                sub = p.sub orelse continue;
-                plugin = p.index;
-                // The store keeps the changes and gives the newest values later.
-                if (self.waitsLocked(plugin, Kind.store_changed, 0)) continue;
-            }
-            if (!self.vessels.hasChanges(sub)) continue;
-
-            changes.clearRetainingCapacity();
-            self.vessels.collectChanged(sub, now, &changes) catch continue;
-            if (changes.items.len == 0) continue;
-
-            json.clearRetainingCapacity();
-            writeStoreChanged(&json, self.alloc, changes.items) catch continue;
-            self.push(plugin, Kind.store_changed, 0, json.items);
-        }
-    }
-
-    fn fanoutAis(self: *Broker, now: i64, mono: i64) void {
-        _ = self.ais.evict(now) catch {};
-        if (mono - self.last_ais_ms < ais_min_interval_ms) return;
-        const seq = self.ais.seq();
-        {
-            self.mu.lock();
-            defer self.mu.unlock();
-            var ready = false;
-            for (self.plugins.items) |p| {
-                if (!p.enabled or !p.ais_sub) continue;
-                if (seq != self.last_ais_seq) p.ais_owed = true;
-                if (p.ais_owed and !self.waitsLocked(p.index, Kind.ais_changed, 0)) ready = true;
-            }
-            self.last_ais_seq = seq;
-            if (!ready) return;
-        }
-        self.last_ais_ms = mono;
-
-        const snap = self.ais.snapshot(self.alloc) catch return;
-        defer self.alloc.free(snap);
-        const own = if (self.vessels.readElected("navigation.position", now)) |v| v.value else null;
-        ais_store.mostImportantFirst(snap, if (own) |v| switch (v) {
-            .position => |at| .{ .lat = at.lat, .lon = at.lon },
-            else => null,
-        } else null);
-        var json: std.ArrayList(u8) = .empty;
-        defer json.deinit(self.alloc);
-        writeAisChanged(&json, self.alloc, snap, now) catch return;
-
-        self.mu.lock();
-        defer self.mu.unlock();
-        for (self.plugins.items) |p| {
-            if (!p.enabled or !p.ais_sub or !p.ais_owed) continue;
-            if (self.waitsLocked(p.index, Kind.ais_changed, 0)) continue;
-            p.ais_owed = !self.pushLocked(p.index, Kind.ais_changed, 0, json.items);
-        }
-    }
 };
-
-/// One centimetre of latitude, the resolution the view dedupe compares at.
-/// Public because the camera compares against it too: the two dedupes have to
-/// round the same way or the cheaper one never hits.
-pub fn quantizeDeg(v: f64) f64 {
-    return @round(v * 1e7) / 1e7;
-}
 
 // ---- the clock ---------------------------------------------------------------
 
@@ -3372,13 +2168,13 @@ pub fn wallMs() i64 {
     }
 }
 
-/// Monotonic milliseconds: timer deadlines and fanout pacing, which must not
+/// Monotonic milliseconds: the pace of the tick, which must not
 /// jump when the clock is set.
 pub fn monoMs() i64 {
     if (comptime builtin.os.tag == .windows) {
         // The performance counter is the monotonic clock on Windows.
         // GetTickCount64 is monotonic too but steps by the 10-16 ms timer
-        // tick, which is coarse against a 5 ms plugin timer. The 128-bit
+        // tick, which is coarse against the tick. The 128-bit
         // multiply keeps a counter of years from overflowing.
         var freq: i64 = 0;
         var now: i64 = 0;
@@ -3444,9 +2240,9 @@ test "dropping a plugin takes its queued events and its store contributions" {
         try ais.upsert(.{ .mmsi = 5 + sid, .lat = 1, .lon = 2, .ts_ms = 0 }, sid);
     }
 
-    b.push(0, Kind.timer, 1, "");
-    b.push(1, Kind.timer, 2, "");
-    b.push(0, Kind.timer, 3, "");
+    b.push(0, Kind.tcp_data, 1, "");
+    b.push(1, Kind.tcp_data, 2, "");
+    b.push(0, Kind.tcp_data, 3, "");
     b.dropPlugin(1, 100, .closed);
 
     try t.expect(!p.enabled);
@@ -3523,7 +2319,8 @@ test "a lost position is one alarm of the host, which ends when the position is 
     try t.expectEqual(@as(usize, 0), b.alerts.items.len);
 
     // The person takes the right to give a position away.
-    b.withdraw(0, .vessel_publish, f.wall);
+    b.clearVesselSources(1, 3, f.wall);
+    b.forgetFix(0);
     try f.go(null, 120);
     try t.expectEqual(@as(usize, 0), b.alerts.items.len);
 }
@@ -3541,18 +2338,21 @@ test "a plugin that stops for good leaves one alarm, also when the position was 
     p.brought.position = true;
     try b.registerPlugin(&p);
 
-    // The tries to start it again need 36 s, so "No position" comes first.
     const mono = monoMs();
     const wall = wallMs();
     try vessels.set("navigation.position", "{\"lat\":1,\"lon\":2}", wall, 2);
     b.watchFix(mono, mono, wall);
     b.dropPlugin(0, wall, .broke);
+    // It runs again after a second, and it gives no position any more.
+    b.alarmStopped(0, "GPS", false, .again);
+    b.endStopped(0);
     var ms: i64 = 0;
     while (ms <= 36_000) : (ms += 100) b.watchFix(mono + ms, mono + ms, wall + ms);
-    try t.expectEqual(@as(usize, 1), b.alerts.items.len);
-    try t.expectEqualStrings("No position", b.alerts.items[0].title);
+    try t.expectEqual(@as(usize, 2), b.alerts.items.len);
+    try t.expectEqualStrings("It runs again.", b.alerts.items[0].body);
+    try t.expectEqualStrings("No position", b.alerts.items[1].title);
 
-    b.alarmStopped(0, "GPS", false);
+    b.alarmStopped(0, "GPS", false, .by_hand);
     try t.expectEqual(@as(usize, 1), b.alerts.items.len);
     try t.expectEqualStrings("GPS has stopped", b.alerts.items[0].title);
 }
@@ -3713,122 +2513,6 @@ test "the place of a source that was silent before does not come back" {
     }
 }
 
-test "a bus frame reaches exactly the plugins whose grant lists the topic" {
-    var vessels = try vstore.Store.init(t.allocator);
-    defer vessels.deinit();
-    var ais = ais_store.AisStore.init(t.allocator);
-    defer ais.deinit();
-    var b = Broker.init(t.allocator, &vessels, &ais, .{});
-    defer b.deinit();
-
-    var pub_caps = Caps.empty;
-    pub_caps.insert(.bus_publish);
-    // The publisher also reads the topic, to prove it never hears itself.
-    pub_caps.insert(.bus_read);
-    var read_caps = Caps.empty;
-    read_caps.insert(.bus_read);
-
-    const topic_list = [_][]const u8{"nmea0183"};
-    const other_list = [_][]const u8{"mob"};
-    var publisher = Plugin{
-        .broker = &b,
-        .index = 0,
-        .id = "org.beetlebug.nmea0183",
-        .source = 1,
-        .caps = pub_caps,
-        .pub_topics = &topic_list,
-        .sub_topics = &topic_list,
-    };
-    var reader = Plugin{
-        .broker = &b,
-        .index = 1,
-        .id = "org.beetlebug.aiscast",
-        .source = 2,
-        .caps = read_caps,
-        .sub_topics = &topic_list,
-    };
-    // Lists the topic but holds no grant: no delivery.
-    var revoked = Plugin{
-        .broker = &b,
-        .index = 2,
-        .id = "org.example.revoked",
-        .source = 3,
-        .caps = Caps.empty,
-        .sub_topics = &topic_list,
-    };
-    // Holds bus.read for a different topic: no delivery.
-    var elsewhere = Plugin{
-        .broker = &b,
-        .index = 3,
-        .id = "org.example.elsewhere",
-        .source = 4,
-        .caps = read_caps,
-        .sub_topics = &other_list,
-    };
-    try b.registerPlugin(&publisher);
-    try b.registerPlugin(&reader);
-    try b.registerPlugin(&revoked);
-    try b.registerPlugin(&elsewhere);
-
-    const line = "\\s:lk1*4F\\!AIVDM,1,1,,A,13HOI:0P0000VOHLCnHQKwvL05Ip,0*23";
-    try t.expectEqual(@as(i32, 1), b.busPublish(&publisher, "nmea0183", line));
-    try t.expectEqual(@as(usize, 0), b.queuedFor(0));
-    try t.expectEqual(@as(usize, 1), b.queuedFor(1));
-    try t.expectEqual(@as(usize, 0), b.queuedFor(2));
-    try t.expectEqual(@as(usize, 0), b.queuedFor(3));
-
-    // The delivered frame carries the envelope and the bytes untouched.
-    const e = b.popFor(1).?;
-    defer b.freeEvent(e);
-    try t.expectEqual(Kind.bus_data, e.kind);
-    const json_len = std.mem.readInt(u32, e.payload[0..4], .little);
-    try t.expectEqualStrings(
-        "{\"topic\":\"nmea0183\",\"from\":\"org.beetlebug.nmea0183\"}",
-        e.payload[4 .. 4 + json_len],
-    );
-    try t.expectEqualStrings(line, e.payload[4 + json_len ..]);
-}
-
-test "withdrawing a grant takes back every source the plugin owns" {
-    var vessels = try vstore.Store.init(t.allocator);
-    defer vessels.deinit();
-    var ais = ais_store.AisStore.init(t.allocator);
-    defer ais.deinit();
-    var b = Broker.init(t.allocator, &vessels, &ais, .{});
-    defer b.deinit();
-
-    // One plugin with two connections, and a second plugin beside it whose
-    // values are nobody else's to take back.
-    var p = Plugin{
-        .broker = &b,
-        .index = 0,
-        .id = "org.beetlebug.nmea0183",
-        .source = 1,
-        .source_span = 3,
-        .caps = Caps.empty,
-    };
-    try b.registerPlugin(&p);
-    var other = Plugin{ .broker = &b, .index = 1, .id = "org.beetlebug.signalk", .source = 4, .caps = Caps.empty };
-    try b.registerPlugin(&other);
-    for ([_]SourceId{ 1, 2, 3, 4 }) |sid| {
-        try vessels.registerSource(sid);
-        try vessels.set("navigation.position", "{\"lat\":1,\"lon\":2}", 0, sid);
-        try ais.upsert(.{ .mmsi = 899000100 + sid, .lat = 1, .lon = 2, .ts_ms = 0 }, sid);
-    }
-
-    // The mariner switches the plugin's publishing grant off. Every id it
-    // owns clears, or a revoked plugin leaves a connection's last fix on the
-    // chart reading as live.
-    b.withdraw(0, .vessel_publish, 100);
-    try t.expectEqual(@as(SourceId, 4), vessels.readElected("navigation.position", 100).?.source);
-    // The AIS grant was not the one revoked, so nothing there moved.
-    try t.expectEqual(@as(usize, 4), ais.count());
-
-    b.withdraw(0, .ais_publish, 100);
-    try t.expectEqual(@as(usize, 1), ais.count());
-    try t.expect(ais.get(899000104) != null);
-}
-
 /// The UDP ports that are open once the I/O thread had time to close the ones
 /// that are marked. `closeUdp` and a drop only mark them.
 pub fn udpsLeft(b: *Broker) usize {
@@ -3842,15 +2526,8 @@ pub fn udpsLeft(b: *Broker) usize {
     }
 }
 
-test "dropping a plugin closes its UDP ports and its files" {
+test "dropping a plugin closes its UDP ports" {
     const a = t.allocator;
-    const dir = try scratchDir(a, "drop");
-    defer a.free(dir);
-    defer removeScratch(dir);
-    const src = try std.fmt.allocPrint(a, "{s}/x.bin", .{dir});
-    defer a.free(src);
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = src, .data = "x" });
-
     const fx = try Fixture.init(a);
     defer fx.deinit(a);
     const b = &fx.br;
@@ -3860,16 +2537,8 @@ test "dropping a plugin closes its UDP ports and its files" {
     try b.registerPlugin(&p);
 
     try t.expect(b.openUdp(0, 0) > 0);
-    const handle = try b.grantFile(0, src, false);
     b.dropPlugin(0, 0, .closed);
-
     try t.expectEqual(@as(usize, 0), udpsLeft(b));
-    b.mu.lock();
-    const files = b.files.items.len;
-    b.mu.unlock();
-    try t.expectEqual(@as(usize, 0), files);
-    var buf: [4]u8 = undefined;
-    try t.expectEqual(@as(i32, -1), b.fileRead(0, handle, 0, &buf));
 }
 
 test "each handle a plugin holds is a different number" {
@@ -3886,49 +2555,6 @@ test "each handle a plugin holds is a different number" {
     const ws = b.openWs(0, try a.dupe(u8, "ws://127.0.0.1:9/x"), try a.dupe(u8, ""));
     try t.expect(conn > 0 and udp > 0 and ws > 0);
     try t.expect(conn != udp and udp != ws and conn != ws);
-}
-
-test "a slow plugin gets the newest state, and not each old one before it" {
-    const a = t.allocator;
-    const fx = try Fixture.init(a);
-    defer fx.deinit(a);
-    const b = &fx.br;
-    var p: Plugin = .{ .broker = b, .id = "org.beetlebug.ais", .source = 7, .index = 0, .caps = Caps.empty, .ais_sub = true };
-    try b.registerPlugin(&p);
-    p.sub = try fx.vessels.subscribe(7, &.{"navigation.speedOverGround"});
-    try b.timers.append(a, .{ .id = 5, .plugin = 0, .due = monoMs(), .period = 1 });
-
-    // Thirty rounds in which the plugin reads nothing.
-    var buf: [16]u8 = undefined;
-    const now = wallMs();
-    for (1..31) |i| {
-        try fx.vessels.set("navigation.speedOverGround", try std.fmt.bufPrint(&buf, "{d}", .{i}), now + @as(i64, @intCast(i)), 1);
-        try fx.ais.upsert(.{ .mmsi = 899000001, .sog = @floatFromInt(i), .lat = 38, .lon = -76, .ts_ms = now + @as(i64, @intCast(i)) }, 1);
-        b.fanoutStore(now + 100);
-        b.fanoutAis(now + 100, @intCast(i * 10_000));
-        b.fireTimers();
-        sleepMs(2);
-    }
-    try t.expectEqual(@as(usize, 3), b.queuedFor(0));
-    try t.expectEqual(@as(u64, 0), b.droppedFor(0));
-    while (b.popFor(0)) |e| b.freeEvent(e);
-
-    // Nothing new came, and the plugin still gets the last speed of both.
-    b.fanoutStore(now + 100);
-    b.fanoutAis(now + 100, 400_000);
-    const speed = b.popFor(0).?;
-    defer b.freeEvent(speed);
-    try t.expectEqual(Kind.store_changed, speed.kind);
-    try t.expect(std.mem.indexOf(u8, speed.payload, "30") != null);
-    const ships = b.popFor(0).?;
-    defer b.freeEvent(ships);
-    try t.expectEqual(Kind.ais_changed, ships.kind);
-    try t.expect(std.mem.indexOf(u8, ships.payload, "\"sog\":30") != null);
-
-    // And then nothing, as it has all.
-    b.fanoutStore(now + 100);
-    b.fanoutAis(now + 100, 500_000);
-    try t.expectEqual(@as(usize, 0), b.queuedFor(0));
 }
 
 test "no clock brings a lost position back, and none puts off its alarm" {

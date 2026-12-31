@@ -31,8 +31,8 @@ pub const Event = enum {
     LookoutRaster,
     LookoutOnline,
     LookoutNoaa,
-    LookoutPlugins,
-    LookoutTable,
+    LookoutGuests,
+    LookoutShips,
 
     pub const Set = packed struct(u32) {
         LookoutView: bool = false,
@@ -45,8 +45,8 @@ pub const Event = enum {
         LookoutRaster: bool = false,
         LookoutOnline: bool = false,
         LookoutNoaa: bool = false,
-        LookoutPlugins: bool = false,
-        LookoutTable: bool = false,
+        LookoutGuests: bool = false,
+        LookoutShips: bool = false,
         unused: u20 = 0,
     };
 };

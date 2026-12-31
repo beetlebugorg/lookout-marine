@@ -78,6 +78,6 @@ if [ $what = iphone ]; then
   exec xcrun simctl launch --console-pty booted org.beetlebug.lookout-marine.preview
 fi
 
-"$ZIG" build lib plugins -Doptimize=fast
+"$ZIG" build lib -Doptimize=fast
 (cd ztk && "$ZIG" build -Doptimize=fast)
 exec ztk/zig-out/bin/lookout "$@"

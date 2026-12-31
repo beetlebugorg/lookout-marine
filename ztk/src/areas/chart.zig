@@ -56,6 +56,7 @@ pub const run = command.area("chart", .{
     .pin = pin,
     .unpin = unpin,
     .pins = pins,
+    .draw = draw,
     .open = open,
     .close = close,
     .state = status,
@@ -411,7 +412,27 @@ fn pins(c: Call) Result {
     return ztcl.value.newList(a, out.items);
 }
 
+const Drawing = struct { source: [:0]const u8, json: []const u8 };
+
+/// The drawings of one plugin: a batch as in `lookout_overlay_draw`, or with no
+/// batch the end of all of them.
+fn draw(c: Call) Result {
+    try c.count(1, 2, "source ?batch?");
+    const a = c.it.alloc();
+    const source = try a.dupeSentinel(u8, try c.text(0), 0);
+    if (c.args.len == 1) try ch().act(eraseJob, source) else try ch().act(drawJob, Drawing{ .source = source, .json = try c.text(1) });
+    return .empty;
+}
+
 // ---- Jobs, on the chart thread -------------------------------------------------
+
+fn drawJob(x: *Chart, d: Drawing) void {
+    if (x.h) |h| _ = x.api.overlay_draw(h, d.source, d.json.ptr, d.json.len);
+}
+
+fn eraseJob(x: *Chart, source: [:0]const u8) void {
+    if (x.h) |h| x.api.overlay_clear(h, source);
+}
 
 fn glideJob(x: *Chart, seconds: f64) void {
     x.glide = seconds;

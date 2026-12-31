@@ -115,18 +115,7 @@ proc hud::numbers {w} {
     variable cells {}
     dict for {id is} $data {
         set f $w.$id
-        frame $f
-        label $f.name -text [lindex $is 0]
-        label $f.age -image icon-clock -compound left
-        label $f.value -text "– –"
-        label $f.unit
-        frame $f.dash -height 2
-        foreach {part class} {name name age age value big unit unit dash dash} { ztk::class $f.$part add $class }
-        ztk::class $f add clear
-        grid $f.name -row 0 -column 0 -columnspan 3 -sticky w
-        grid $f.value $f.unit -row 1 -sticky sw
-        grid configure $f.unit -padx {3 0} -pady {0 6}
-        grid columnconfigure $f 2 -weight 1
+        Frame $f [lindex $is 0]
         ztk::accessible $f.value -name [title $id]
     }
     zoomcell $w.zoom
@@ -134,6 +123,24 @@ proc hud::numbers {w} {
     app::on $w <<LookoutBoat>> hud::Numbers
     app::on $w <<LookoutMariner>> hud::Numbers
     Numbers
+}
+
+# One number: its name and its age, the value and its unit, and the line of an old one
+proc hud::Frame {f name} {
+    frame $f
+    label $f.name -text $name
+    label $f.age -image icon-clock -compound left
+    label $f.value -text "– –"
+    label $f.unit
+    frame $f.dash -height 2
+    foreach {part class} {name name age age value big unit unit dash dash} { ztk::class $f.$part add $class }
+    ztk::class $f add clear
+    # Over all three columns, so a long name does not push the unit away.
+    grid $f.name -row 0 -column 0 -columnspan 3 -sticky w
+    grid $f.value $f.unit -row 1 -sticky sw
+    grid configure $f.unit -padx {3 0} -pady {0 6}
+    grid columnconfigure $f 2 -weight 1
+    ztk::accessible $f.value -name $name
 }
 
 # Day, dusk, or night, and a press goes to the next one.
@@ -260,7 +267,8 @@ proc hud::Fit {f} {
     variable tighter
     if {![info exists words($f)]} return
     set id [winfo name $f]
-    set name [lindex [dict get $data $id] 0]
+    # A number of a plugin (app/hud/others.tcl) is not one of the boat.
+    set name [expr {[dict exists $data $id] ? [lindex [dict get $data $id] 0] : [Called $id]}]
     lassign $words($f) unit whole
     Set $f.name -text $name
     Set $f.unit -text $whole

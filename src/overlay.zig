@@ -710,6 +710,7 @@ pub const Store = struct {
                 if (o.get("at")) |at| {
                     obj.at = jpoint(at) orelse return error.Skip;
                 } else if (!obj.ship_anchor) return error.Skip;
+                if (o.get("pick")) |p| obj.pick = try self.parsePick(p) orelse &.{};
                 obj.cmds = try self.parseCanvasCmds(o, jstr(o.get("id") orelse .null) orelse "?");
                 for (obj.cmds) |c| {
                     if (c == .screen_aligned and c.screen_aligned) {
@@ -913,17 +914,18 @@ pub const Store = struct {
     /// so a C shell can hand it straight back to `infoFor`.
     pub const Hit = struct { id: [:0]const u8, info: []const u8, at: [2]f64 };
 
-    /// The nearest SYMBOL carrying a pick payload whose anchor falls inside
+    /// The nearest symbol or canvas carrying a pick payload whose anchor falls inside
     /// `PICK_RADIUS_PT` of a logical point, or null. Anchors are projected
     /// with the renderer's own camera, so rotation and the antimeridian hold.
-    /// Symbols only: a line or an area has no single point to measure to.
+    /// No line and no area: these have no single point to measure to.
     pub fn hitAt(self: *Store, cam: camera.Camera, x_pt: f32, y_pt: f32, ship: ?[2]f64) ?Hit {
         self.mu.lock();
         defer self.mu.unlock();
         var best: ?usize = null;
         var best_d2: f64 = PICK_RADIUS_PT * PICK_RADIUS_PT;
         for (self.objs.values(), 0..) |*o, i| {
-            if (o.kind != .symbol or o.pick.len == 0) continue;
+            // Of the others only these two have a pick.
+            if (o.pick.len == 0) continue;
             const s = cam.worldToScreen(geo(effAt(o, ship)));
             const dx = s.x - @as(f64, x_pt);
             const dy = s.y - @as(f64, y_pt);

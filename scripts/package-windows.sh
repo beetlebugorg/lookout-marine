@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Windows zip of the ztk app: LookoutMarine-VERSION-windows-x64.zip
-# in the folder of the checkout, with LookoutMarine.exe, its scripts in app/,
-# and its plugins.
+# in the folder of the checkout, with LookoutMarine.exe and its scripts in
+# app/.
 #
 #   sh scripts/package-windows.sh VERSION
 #
@@ -22,7 +22,6 @@ cd "$top"
 
 . scripts/chart-store.sh
 "$zig" build lib -Dtarget=x86_64-windows-gnu -Doptimize=fast $store
-"$zig" build plugins -Doptimize=fast
 "$zig" ar d zig-out/lib/libtile57.a compiler_rt.obj
 
 cd ztk

@@ -105,5 +105,5 @@ once more to be sure. Its drawings, its settings, and its data go too.
 
 The [plugin guide for developers](../developer-guide/plugins/index.md) begins with
 a first line on a chart.
-[The capabilities](../developer-guide/plugins/wire.md#the-capabilities) lists the
+[Rights and packages](../developer-guide/plugins/packages.md) lists the
 name of each permission above.

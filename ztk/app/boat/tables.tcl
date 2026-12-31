@@ -1,49 +1,41 @@
-# The tables of the plugins, for example the vessels around the boat.
+# The page "Ships around you". The core has the ships, and the plugin that looks for a
+# collision says how near each one comes (`ships-judge` in guests/lookout.wit). With no such
+# plugin the ships still show, and the page says that nobody looks for a collision.
 #
-# A plugin declares the columns, and the core sorts the rows: one with an alarm
-# stays at the top. A phone has no room for eight columns, so each row is a name
-# with a line of text, and what the list is sorted by stands at its right side.
+# A phone has no room for eight columns, so each row is a name with a line of text, and what
+# the list is sorted by stands at its right side. One with an alarm stays at the top.
 #
-#   table::open ?PLUGIN KEY?     the page of one table, or of the first one
-#   table::Links MENU            a row for each table that belongs to a page
-#   table::text TYPE VALUE       a value for a person
+#   table::open              opens the page
+#   table::Called NAME       the name of a ship for a person
+#   table::text TYPE VALUE   a value for a person
 
 namespace eval table {
-    # What `lookout::table list` said, and the rows of the open table
-    variable all {}
+    # The rows: {id MMSI at {LON LAT} name NAME range M bearing DEG speed MPS cpa M tcpa S
+    # pass WORD flag WORD heard S}, and "" for what nobody knows. `pass` is ahead, away,
+    # steady, or unknown. `heard` is the time since the last report of one that went silent.
     variable rows {}
-    variable known 0
-    # {PLUGIN KEY} of the table that is open, the column it is sorted by, and
-    # which way
-    variable at {}
-    variable sort ""
+    # What the rows are sorted by, and which way
+    variable sort cpa
     variable down 0
-    variable turn 0
     variable next ""
-    # When the table was opened. A plugin fills it a moment later, so for this many
-    # milliseconds an empty table says nothing.
+    # When the page opened. The ships come a moment later, so for this many milliseconds an
+    # empty list says nothing.
     variable opened 0
     variable patience 1500
-    # The words of a sailor for the short ones of a plugin: the button that
-    # sorts, and the text with the value
-    variable words {
-        Ship {Name "%s"} Vessel {Name "%s"} Range {Distance "%s away"} Bearing {Bearing "bearing %s"} SOG {Speed "%s"}
-        CPA {Passes "passes at %s"} TCPA {Time "in %s"} Heard {Heard "heard %s ago"}
-    }
-    # Why a ship passes at no distance, by the words of the plugin (plugins/ais/cpa.zig)
+    variable early 1
+    # Somebody looks for a collision
+    variable watched 0
+    # What a person can sort by, and the words of each value in a row
+    variable choices {name Name range Distance cpa Passes tcpa Time}
+    variable phrases {range distance "%s away" bearing bearing "bearing %s" speed speed "%s" heard duration "heard %s ago"}
+    # Why a ship passes at no distance
     variable passes {away "moves away" steady "keeps its distance" unknown "pass not known"}
 }
 
 page::define Table table::Page table::Title
+proc table::Title {} { return "Ships around you" }
 
-proc table::open {{plugin ""} {key ""}} { page::open Table $plugin $key }
-
-proc table::Find {plugin key} {
-    variable all
-    foreach t $all { if {$plugin in [list "" [dict get $t plugin]] && $key in [list "" [dict get $t key]]} { return $t } }
-}
-# The core says "AIS Targets", and a person sees ships.
-proc table::Name {t} { expr {[dict get $t title] eq "AIS Targets" ? "Ships around you" : [dict get $t title]} }
+proc table::open {} { page::open Table }
 
 # What sends with this number, the MMSI. Not each one is a ship: a person in the
 # water sends too. The first digits say it, by ITU-R M.585. The number of a coast
@@ -70,134 +62,129 @@ proc table::Called {name} {
     if {![regexp {^(?:MMSI |AtoN )?(\d{7,9})$} $name - number]} { return $name }
     string cat [Kind $number] " " [format %09d [scan $number %d]]
 }
-proc table::Title {plugin key} { set t [Find $plugin $key]; expr {$t eq "" ? "Ships around you" : [Name $t]} }
 
-# ---- What the core says
+# ---- The ships
 
-# A plugin sends new rows each second while its table is open.
+# Once each second, while the page is open
 proc table::Ask {} {
     variable next
-    variable at
-    variable turn
-    variable sort
-    variable down
+    variable rows
     after cancel $next
     set next ""
-    incr turn
-    if {[page::at] ne "Table"} { Shut; return }
+    if {[page::at] ne "Table"} { set rows {}; return }
     set next [after 1000 table::Ask]
-    if {$at eq ""} { ::lookout::table list -command [list table::Known $turn]; return }
-    # A new chart starts the plugins again, and they forget what is open.
-    ::lookout::table open {*}$at 1
-    ::lookout::table rows {*}$at -sort $sort -down $down -command [list table::Got $turn]
+    variable opened
+    variable patience
+    variable watched
+    variable early
+    set was [list $rows $watched $early]
+    set rows [Sorted [Read]]
+    set early [expr {[clock milliseconds] - $opened < $patience}]
+    # The first ships show as soon as they are here.
+    if {$early && ($rows eq "" || !$watched)} { after cancel $next; set next [after 60 table::Ask] }
+    if {[list $rows $watched $early] ne $was} { page::refresh Table }
 }
 
-proc table::Known {mine status value args} {
-    variable all
-    variable known
-    variable at
+proc table::Read {} {
+    variable watched
+    lassign [::lookout::guest ships] fields names
+    # MMSI -> METERS SECONDS STATE. More than one plugin can look, and the worst word counts.
+    set judged {}
+    dict for {id list} $::guest::judged {
+        foreach {mmsi cpa tcpa state} $list {
+            set mmsi [expr {int($mmsi)}]
+            if {![dict exists $judged $mmsi] || [lindex [dict get $judged $mmsi] 2] < $state} { dict set judged $mmsi [list $cpa $tcpa $state] }
+        }
+    }
+    set watched [expr {[dict size $::guest::judged] > 0}]
+    set boat [::lookout::boat position]
+    set here [expr {[dict get $boat state] eq "live" ? [list [dict get $boat lon] [dict get $boat lat]] : ""}]
+    set all {}
+    foreach {mmsi lat lon speed course heading age kind aid virtual off distress test} $fields {
+        set mmsi [expr {int($mmsi)}]
+        lassign [dict getdef $judged $mmsi {NaN NaN 0}] cpa tcpa state
+        # The plugin leaves out what is gone for long, and what the person hides.
+        if {$watched && ![dict exists $judged $mmsi]} continue
+        set flag [lindex {"" Old Warning Alarm} [expr {int($state)}]]
+        set row [dict create id $mmsi at "" name [dict getdef $names $mmsi ""] range "" bearing "" speed [Known $speed] cpa "" tcpa "" pass "" flag $flag heard ""]
+        # Silence ends no alarm, so an old alarm is still an alarm, and its line says the age.
+        if {$flag eq "Old" || ($flag ne "" && [Silent $mmsi $aid $speed $age])} { dict set row heard $age }
+        if {$distress == 1} { dict set row name [Kind $mmsi][expr {$test == 1 ? ", only a test" : ""}] }
+        if {$lat == $lat && $lon == $lon} {
+            dict set row at [list $lon $lat]
+            if {$here ne ""} { lassign [hud::Range {*}$here $lon $lat] range bearing; dict set row range $range; dict set row bearing $bearing }
+        }
+        if {$watched && [Passes $mmsi $aid]} { dict set row pass [Pass $cpa $tcpa] }
+        # A pass that is over is no news.
+        if {[dict get $row pass] eq "ahead"} { dict set row cpa $cpa; dict set row tcpa $tcpa }
+        lappend all $row
+    }
+    return $all
+}
+
+# A ship passes. A buoy and a coast station do not, nor does somebody in need: the boat
+# goes there.
+proc table::Passes {mmsi aid} { expr {$aid != 1 && $mmsi >= 10000000 && ![Distress [Kind $mmsi]]} }
+
+# The word for the two numbers of `ships-judge`
+proc table::Pass {cpa tcpa} {
+    if {[Known $cpa] eq ""} { return unknown }
+    expr {[Known $tcpa] eq "" ? "steady" : $tcpa >= 0 ? "ahead" : "away"}
+}
+
+# Nobody heard it for longer than such a one is silent. The limits are those of
+# plugins/ais/age.zig: 2 knots or less can be a ship at anchor, which sends each 3 minutes.
+proc table::Silent {mmsi aid speed age} {
+    expr {$age > ([Distress [Kind $mmsi]] ? 120 : $aid == 1 || $speed <= 1.029 ? 360 : 60)}
+}
+proc table::Known {value} { expr {$value == $value && $value ni {Inf -Inf} ? $value : ""} }
+
+# What nobody knows is at the end, whichever way the list goes. Sorted by the pass, a ship
+# whose pass nobody knows stands above those that move away: it can still come close.
+proc table::Sorted {all} {
     variable sort
     variable down
-    variable turn
-    if {$mine != $turn || $status ne "ok"} return
-    set all $value
-    set t [Find {*}[lrange [lindex $::page::trail end] 1 2]]
-    if {$t eq ""} { set known 1; page::refresh; return }
-    set at [list [dict get $t plugin] [dict get $t key]]
-    set sort [dict get $t sort]
-    set down [dict get $t down]
-    variable opened [clock milliseconds]
-    Ask
-}
-
-proc table::Got {mine status value args} {
-    variable rows
-    variable known
-    variable turn
-    if {$mine != $turn} return
-    # The plugin can stop while its table is open.
-    if {$status ne "ok"} { Shut; set value {} } elseif {!$known && $value eq ""} {
-        variable opened
-        variable patience
-        variable next
-        if {[clock milliseconds] - $opened < $patience} { after cancel $next; set next [after 60 table::Ask]; return }
+    set with {}
+    set without {}
+    foreach row $all { if {[dict get $row $sort] eq ""} { lappend without $row } else { lappend with $row } }
+    if {$sort in {cpa tcpa}} {
+        set unknown [lmap row $without { if {[dict get $row pass] ne "unknown"} continue; set row }]
+        set without [concat $unknown [lmap row $without { if {[dict get $row pass] eq "unknown"} continue; set row }]]
     }
-    if {$known && $value eq $rows} return
-    set known 1
-    set rows $value
-    page::refresh
-}
-
-proc table::Shut {} {
-    variable at
-    variable rows {}
-    variable known 0
-    # The bar can show the ships too, and then the plugin goes on.
-    if {$at ne "" && !($at eq $::ships::list && [ships::needs])} { ::lookout::table open {*}$at 0 }
-    set at ""
+    set how [expr {$sort eq "name" ? "-dictionary" : "-real"}]
+    set all [concat [lmap pair [lsort $how [expr {$down ? "-decreasing" : "-increasing"}] -index 0 [lmap row $with { list [dict get $row $sort] $row }]] { lindex $pair 1 }] $without]
+    set first {}
+    set rest {}
+    foreach row $all { if {[dict get $row flag] eq "Alarm" || [Distress [dict get $row name]]} { lappend first $row } else { lappend rest $row } }
+    return [concat $first $rest]
 }
 
 # ---- The page
 
-proc table::Page {plugin key} {
+proc table::Page {} {
     variable next
-    variable known
     variable rows
     variable sort
+    variable choices
     variable down
-    variable words
-    if {$next eq ""} { set next [after idle table::Ask] }
-    set t [Find $plugin $key]
-    if {$t eq "" || !$known} {
-        if {$known} { page::say "To see ships, turn on the plugin \"Ships (AIS)\"." }
-        return
+    variable watched
+    variable opened
+    variable early
+    if {$next eq ""} { set early 1; set opened [clock milliseconds]; set next [after idle table::Ask] }
+    if {$rows eq "" && $early} return
+    if {!$watched && !$early} {
+        page::state "Nobody looks for a collision" "Is the plugin \"Ships (AIS)\" on, and may it raise alarms?" Off bad
+        page::to Plugins "" "" {page::go Plugins}
     }
-    set columns [dict get $t columns]
     if {$rows eq ""} {
         page::say "No ships yet. They come from the AIS of your boat. Connect it in \"Boat data\"."
         page::to "Boat data" "" [plugin::Linked] {page::go "Boat data"}
         return
     }
-    if {[llength $rows] > 1} { page::pick "" "" [Choices $columns] $sort table::Sort }
-    foreach row [Known? $columns $rows] { Row $columns $row }
-}
-
-# Sorted by the pass, a ship whose pass nobody knows stands above those that move away: it
-# can still come close. The core puts both at the end, as they have no number. An alarm
-# keeps its place at the top.
-proc table::Known? {columns rows} {
-    variable sort
-    set keys [lmap c $columns { dict get $c key }]
-    set at [lsearch -exact $keys pass]
-    if {$at < 0 || $sort ni {cpa tcpa}} { return $rows }
-    set places {}
-    set unknown {}
-    set rest {}
-    foreach row $rows n [lseq [llength $rows]] {
-        set cells [dict get $row cells]
-        set pass [lindex $cells $at]
-        if {$pass eq "ahead" || [lindex $cells [lsearch -exact $keys state]] eq "alarm"} continue
-        lappend places $n
-        if {$pass eq "unknown"} { lappend unknown $row } else { lappend rest $row }
+    if {[llength $rows] > 1} {
+        page::pick "" "" [dict map {key text} $choices { string cat $text [expr {$key ne $sort ? "" : $down ? " ↓" : " ↑"}] }] $sort table::Sort
     }
-    foreach n $places row [concat $unknown $rest] { lset rows $n $row }
-    return $rows
-}
-
-# The name, the distances, and the times: four fit beside each other.
-proc table::Choices {columns} {
-    variable words
-    variable sort
-    variable down
-    set out {}
-    foreach c $columns {
-        dict with c {}
-        if {[llength $out] == 8 || $key eq "heard" || $type ni {text distance duration} || ($type eq "text" && $out ne "")} continue
-        set text [expr {[dict exists $words $label] ? [lindex [dict get $words $label] 0] : $label}]
-        if {$key eq $sort} { append text [expr {$down ? " ↓" : " ↑"}] }
-        lappend out $key $text
-    }
-    return $out
+    foreach row $rows { Row $row }
 }
 
 # A second press on the same one turns the order.
@@ -206,68 +193,54 @@ proc table::Sort {key} {
     variable down
     set down [expr {$key eq $sort && !$down}]
     set sort $key
-    page::refresh
-    Ask
+    variable rows [Sorted $::table::rows]
+    page::refresh Table
 }
 
 # What the list is sorted by stands at the right side, and not in the line once more. The
 # pass needs more words, so it begins the line, and the distance is at the right.
-proc table::Row {columns row} {
-    variable words
+proc table::Row {row} {
+    variable phrases
     variable passes
     variable sort
-    variable rows
     set side [expr {$sort in {cpa tcpa} ? "range" : $sort}]
-    set name ""
-    set number ""
+    set number [dict get $row id]
+    set name [Called [expr {[dict get $row name] eq "" ? $number : [dict get $row name]}]]
+    set flag [dict get $row flag]
+    set right $flag
     set parts {}
-    set right ""
-    set flag ""
-    set pass ""
-    foreach c $columns value [dict get $row cells] {
+    foreach {key type form} $phrases {
+        set value [dict get $row $key]
         if {$value eq ""} continue
-        dict with c {}
-        set text [text $type $value]
-        if {$type eq "flag"} { set flag $value; continue }
-        if {$key eq "pass"} { if {[dict exists $passes $value]} { set pass [dict get $passes $value] }; continue }
-        if {$type eq "text"} {
-            if {$name eq ""} { set name [Called $text]; set alike [Alike $value $columns $key] } else { set number [string trim "$label $text"] }
-            if {$key eq $side && $number ne ""} { set right $text }
-            continue
-        }
-        if {$key eq $side} { set right $text }
-        set said [expr {[dict exists $words $label] ? [format [lindex [dict get $words $label] 1] $text] : "$label $text"}]
-        if {$key eq "cpa"} { set pass $said } elseif {$key eq "tcpa"} { append pass ", $said" } elseif {$key eq $side} { set held [llength $parts]; set aside $said } else { lappend parts $said }
+        # An alarm takes the right side.
+        if {$key eq $side && $flag eq ""} { set right [text $type $value]; continue }
+        lappend parts [format $form [text $type $value]]
     }
-    # An alarm takes the right side.
-    if {$flag ne "" && [info exists aside]} { set parts [linsert $parts $held $aside] }
     # Two ships with one name have their numbers here. The page of a ship always has it.
-    if {$number ne "" && $alike > 1} { lappend parts $number }
-    if {$pass ne ""} { set parts [expr {$sort in {cpa tcpa} ? [linsert $parts 0 $pass] : [linsert $parts end $pass]}] }
+    if {[Alike $row] > 1} { lappend parts "MMSI $number" }
+    set pass [dict get $row pass]
+    if {$pass eq "ahead"} { set pass "passes at [text distance [dict get $row cpa]], in [text duration [dict get $row tcpa]]" } elseif {$pass ne ""} { set pass [dict get $passes $pass] }
+    if {$pass ne ""} { set parts [linsert $parts [expr {$sort in {cpa tcpa} ? 0 : "end"}] $pass] }
     # A line breaks between two parts, and never between a number and its unit.
     set line [string map [list ", " ", " " " \u00a0] [join $parts ", "]]
     set line [string toupper [string index $line 0]][string range $line 1 end]
-    if {$flag eq "alarm"} { set right Alarm } elseif {$flag ne ""} { set right [string totitle $flag] }
     set at [dict get $row at]
-    page::to [expr {$name eq "" ? "No name" : $name}] $line $right [expr {$at eq "" ? "" : [list table::Go [dict get $row id] {*}$at]}] [expr {$flag ne ""}]
+    page::to $name $line $right [expr {$at eq "" ? "" : [list table::Go $number {*}$at]}] [expr {$flag ne ""}]
 }
 
-# How many rows have this in the column KEY
-proc table::Alike {value columns key} {
+# How many rows have the name of this one
+proc table::Alike {row} {
     variable rows
-    set at [lsearch -exact [lmap c $columns { dict get $c key }] $key]
-    llength [lsearch -all -exact [lmap r $rows { lindex [dict get $r cells] $at }] $value]
+    set name [dict get $row name]
+    expr {$name eq "" ? 1 : [llength [lmap r $rows { if {[dict get $r name] ne $name} continue; set r }]]}
 }
 
-# Shows it on the chart, with what the chart knows about it. The page goes on a
-# narrow window, where it covers the chart.
-proc table::Go {id lon lat} {
-    variable at
-    set plugin [lindex $at 0]
+# Shows it on the chart, with its card. The page goes on a narrow window, where it covers
+# the chart.
+proc table::Go {mmsi lon lat} {
     if {[screen::beside] eq ""} page::close
     motion::go $lon $lat
-    # The chart gives a symbol the name PLUGIN/ID.
-    pick::object $plugin/$id [expr {[winfo width .chart] / 2}] [expr {[winfo height .chart] / 2}]
+    pick::object [guest::Ship $mmsi] [expr {[winfo width .chart] / 2}] [expr {[winfo height .chart] / 2}]
 }
 
 # The core gives meters, meters per second, degrees, and seconds.

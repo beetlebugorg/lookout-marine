@@ -477,18 +477,14 @@ const Core = struct {
     own: c_int = 0,
     speed: f64 = 0,
     alerts_seq: u64 = 0,
+    /// The events that a connection of a plugin still has
+    guest_events: usize = 0,
+    ship_seq: u64 = 1,
+    drawn_buf: [80]u8 = undefined,
+    drawn: usize = 0,
     alert: c.Alert = .{ .id = 3, .plugin = "ais", .title = "CPA", .body = "ANNE: {", .severity = .alarm, .acknowledged = 0, .raised = 5999, .ended = 0 },
     alert_list: [1]*const c.Alert = undefined,
     alert_count: usize = 1,
-    plugins: u32 = 0,
-    /// How many plugins were there when a saved setting came.
-    saved_at: ?u32 = null,
-    /// The last JSON that `config_set` got, and how often.
-    config: [512:0]u8 = @splat(0),
-    configs: u32 = 0,
-    /// The last file or id that went to `install`, `uninstall`, or `grant`.
-    plugin_word: [64:0]u8 = @splat(0),
-    grants: u32 = 0,
     /// The settings file: one key.
     saved: [512:0]u8 = @splat(0),
     bar: [200:0]u8 = @splat(0),
@@ -626,6 +622,13 @@ const Core = struct {
         .set_better = setBetter,
         .overlay_hit = overlayHit,
         .overlay_info = overlayInfo,
+        .overlay_draw = overlayDraw,
+        .guest_open = guestOpen,
+        .guest_close = guestClose,
+        .guest_call = guestCall,
+        .guest_next = guestNext,
+        .ships = ships,
+        .overlay_clear = overlayClear,
         .alerts_read = alertsRead,
         .alerts_free = alertsFree,
         .alerts_seq = alertsSeq,
@@ -645,37 +648,6 @@ const Core = struct {
         .links_all = Net.all,
         .alert_ack = alertAck,
         .alert_place = alertPlace,
-        .plugins_load = pluginsLoad,
-        .plugins_load_installed = pluginsInstalled,
-        .plugin_inspect = pluginInspect,
-        .plugin_install = pluginInstall,
-        .plugin_uninstall = pluginUninstall,
-        .open_file = openFile,
-        .plugin_grant = pluginGrant,
-        .plugin_rights = pluginRights,
-        .right_allows = rightAllows,
-        .setting_services = settingServices,
-        .service_values = serviceValues,
-        .plugins_read = pluginsRead,
-        .plugins_free = pluginsFree,
-        .plugins_all = pluginsAll,
-        .plugins_find = pluginsFind,
-        .plugin_settings = pluginSettings,
-        .tables_read = tablesRead,
-        .tables_free = tablesFree,
-        .tables_all = tablesAll,
-        .table_columns = tableColumns,
-        .table_open = tableOpen,
-        .table_rows_read = tableRowsRead,
-        .table_rows_free = tableRowsFree,
-        .table_rows_all = tableRowsAll,
-        .table_row_cells = tableRowCells,
-        .setting_fields = settingFields,
-        .setting_items = settingItems,
-        .item_values = itemValues,
-        .config_get = configGet,
-        .config_set = configSet,
-        .config_saved = configSaved,
         .store_keys = storeKeys,
         .store_text = storeText,
         .store_list = storeList,
@@ -703,179 +675,6 @@ const Core = struct {
         .store_write_mariner = writeMariner,
     };
 
-    // One plugin with a number, a toggle, and a list of servers.
-    const signalk: c.Plugin = .{ .id = "signalk", .name = "Signal K", .version = "1.0", .status = "{\"state\":\"running\",\"detail\":\"1 of 1 [exit]\",\"items\":[{\"id\":\"a\",\"state\":\"connected\",\"detail\":\"\"}]}", .origin = 0, .live = 1 };
-    const plugin_list = [_]*const c.Plugin{&signalk};
-    const limit: c.Setting = .{ .key = "limit", .label = "Limit", .kind = .number, .section = 5, .unit = "m", .min = 10, .max = 900, .default_number = 50, .value = 92.5 };
-    const alarm: c.Setting = .{ .key = "alarm", .label = "Alarm", .kind = .toggle, .section = 99, .default_number = 1, .value = 0 };
-    const servers: c.Setting = .{ .key = "servers", .label = "Servers", .kind = .list, .section = 6, .max_items = 2, .add_label = "Add", .switch_key = "on" };
-    const setting_list = [_]*const c.Setting{ &limit, &alarm, &servers };
-    const host: c.Setting = .{ .key = "host", .label = "Address", .kind = .text, .max_text = 20 };
-    const port: c.Setting = .{ .key = "port", .label = "Port", .kind = .number, .min = 1, .max = 65535, .default_number = 8375 };
-    const enabled: c.Setting = .{ .key = "on", .label = "On", .kind = .toggle, .default_number = 1 };
-    const field_list = [_]*const c.Setting{ &host, &port, &enabled };
-    const server: c.Item = .{ .id = "a" };
-    const item_list = [_]*const c.Item{&server};
-    const value_list = [_]*const c.ItemValue{
-        &.{ .key = "host", .kind = .text, .number = 0, .text = "my {boat" },
-        &.{ .key = "port", .kind = .number, .number = 3000, .text = null },
-        &.{ .key = "on", .kind = .toggle, .number = 1, .text = null },
-    };
-
-    const right_list = [_]*const c.Right{
-        &.{ .name = "ais.read", .sentence = "Read AIS traffic.", .granted = 1 },
-        &.{ .name = "net.http", .sentence = "Read from noaa.gov.", .granted = 0 },
-    };
-    const servers_of = [_]c.Text{"noaa.gov"};
-    const service_list = [_]*const c.Service{&.{ .type = "_boat._tcp" }};
-
-    fn pluginsInstalled(h: *c.Handle) callconv(.c) c_int {
-        of(h).plugins += 10;
-        return 0;
-    }
-    fn pluginInspect(_: *c.Handle, path: [*:0]const u8, n: *usize) callconv(.c) ?[*]const u8 {
-        const p = std.mem.span(path);
-        const json = if (std.mem.eql(u8, p, "bad")) "{\"error\":\"The file has no manifest.\"}" else if (std.mem.eql(u8, p, "new"))
-            "{\"id\":\"wind\",\"name\":\"Wind [exit]\",\"version\":\"1.0\",\"sentences\":[\"Draw on the chart.\"]}"
-        else
-            "{\"id\":\"signalk\",\"name\":\"Signal K\",\"version\":\"0.9\",\"sentences\":[],\"installed\":{\"version\":\"1.0\",\"origin\":\"installed\",\"adds\":[\"Read AIS traffic.\"],\"off\":[\"Draw on the chart.\"],\"drops\":[],\"downgrade\":true}}";
-        n.* = json.len;
-        return json.ptr;
-    }
-    fn say(h: *c.Handle, word: [*:0]const u8) void {
-        const t = std.mem.span(word);
-        @memcpy(of(h).plugin_word[0 .. t.len + 1], t[0 .. t.len + 1]);
-    }
-    fn pluginInstall(h: *c.Handle, path: [*:0]const u8) callconv(.c) c.Text {
-        if (std.mem.eql(u8, std.mem.span(path), "old")) return "No room on the disk.";
-        say(h, path);
-        return null;
-    }
-    fn pluginUninstall(h: *c.Handle, id: [*:0]const u8) callconv(.c) c_int {
-        if (std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
-        say(h, id);
-        return 0;
-    }
-    fn openFile(_: *c.Handle, path: [*:0]const u8) callconv(.c) c_int {
-        const p = std.mem.span(path);
-        return if (std.mem.endsWith(u8, p, ".grib2")) 1 else if (std.mem.endsWith(u8, p, ".two")) -1 else 0;
-    }
-    fn pluginGrant(h: *c.Handle, id: [*:0]const u8, right: [*:0]const u8, on: c_int) callconv(.c) c_int {
-        if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
-        say(h, right);
-        of(h).grants += if (on == 1) 1 else 100;
-        return 0;
-    }
-    fn pluginRights(_: *const c.Plugin, n: *usize) callconv(.c) c.List(c.Right) {
-        n.* = right_list.len;
-        return &right_list;
-    }
-    fn rightAllows(r: *const c.Right, n: *usize) callconv(.c) ?[*]const c.Text {
-        n.* = if (r.granted == 1) 0 else 1;
-        return if (r.granted == 1) null else &servers_of;
-    }
-    fn settingServices(_: *const c.Setting, n: *usize) callconv(.c) c.List(c.Service) {
-        n.* = 1;
-        return &service_list;
-    }
-    fn serviceValues(_: *const c.Service, n: *usize) callconv(.c) c.List(c.ItemValue) {
-        n.* = 1;
-        return value_list[1..].ptr;
-    }
-
-    // One table: a vessel with a place, and one that sent only its name.
-    const table_list = [_]*const c.Table{&.{ .plugin = "ais", .key = "targets", .title = "Vessels [exit]", .menu = "Vessels", .sort_key = "cpa", .sort_ascending = 1, .at_lat = "lat", .at_lon = "lon", .open = 0, .rows = 2, .seq = 1 }};
-    const column_list = [_]*const c.TableColumn{ &.{ .key = "name", .label = "Vessel", .type = .text }, &.{ .key = "cpa", .label = "CPA", .type = .distance } };
-    const row_list = [_]*const c.TableRow{ &.{ .id = "1", .band = 0, .located = 1, .lon = -76.5, .lat = 38.5 }, &.{ .id = "2", .band = 1, .located = 0 } };
-    const cell_list = [_]*const c.Cell{ &.{ .type = .text, .kind = .text, .text = "ANNE {" }, &.{ .type = .distance, .kind = .number, .number = 0 }, &.{ .type = .distance, .kind = .absent } };
-    fn tablesRead(h: *c.Handle) callconv(.c) ?*c.Tables {
-        of(h).open_reads += 1;
-        return @ptrCast(h);
-    }
-    fn tablesFree(t: *c.Tables) callconv(.c) void {
-        of(@ptrCast(t)).open_reads -= 1;
-    }
-    fn tablesAll(_: *const c.Tables, n: *usize) callconv(.c) c.List(c.Table) {
-        n.* = table_list.len;
-        return &table_list;
-    }
-    fn tableColumns(_: *const c.Table, n: *usize) callconv(.c) c.List(c.TableColumn) {
-        n.* = column_list.len;
-        return &column_list;
-    }
-    fn tableOpen(h: *c.Handle, _: [*:0]const u8, key: [*:0]const u8, on: c_int) callconv(.c) c_int {
-        say(h, key);
-        of(h).grants += if (on == 1) 1 else 100;
-        return 0;
-    }
-    fn tableRowsRead(h: *c.Handle, _: [*:0]const u8, key: [*:0]const u8, sort: c.Text, up: c_int) callconv(.c) ?*c.TableRows {
-        if (!std.mem.eql(u8, std.mem.span(key), "targets")) return null;
-        say(h, sort orelse "none");
-        of(h).grants += if (up == 1) 1 else 100;
-        of(h).open_reads += 1;
-        return @ptrCast(h);
-    }
-    fn tableRowsFree(t: *c.TableRows) callconv(.c) void {
-        of(@ptrCast(t)).open_reads -= 1;
-    }
-    fn tableRowsAll(_: *const c.TableRows, n: *usize) callconv(.c) c.List(c.TableRow) {
-        n.* = row_list.len;
-        return &row_list;
-    }
-    fn tableRowCells(r: *const c.TableRow, n: *usize) callconv(.c) c.List(c.Cell) {
-        n.* = 2;
-        return if (r.band == 0) &cell_list else cell_list[1..].ptr;
-    }
-
-    fn pluginsRead(h: *c.Handle) callconv(.c) ?*c.Plugins {
-        of(h).open_reads += 1;
-        return @ptrCast(h);
-    }
-    fn pluginsFree(p: *c.Plugins) callconv(.c) void {
-        of(@ptrCast(p)).open_reads -= 1;
-    }
-    fn pluginsAll(_: *const c.Plugins, n: *usize) callconv(.c) c.List(c.Plugin) {
-        n.* = plugin_list.len;
-        return &plugin_list;
-    }
-    fn pluginsFind(_: *const c.Plugins, id: [*:0]const u8) callconv(.c) ?*const c.Plugin {
-        return if (std.mem.eql(u8, std.mem.span(id), "signalk")) &signalk else null;
-    }
-    fn pluginSettings(_: *const c.Plugin, n: *usize) callconv(.c) c.List(c.Setting) {
-        n.* = setting_list.len;
-        return &setting_list;
-    }
-    fn settingFields(_: *const c.Setting, n: *usize) callconv(.c) c.List(c.Setting) {
-        n.* = field_list.len;
-        return &field_list;
-    }
-    fn settingItems(_: *const c.Setting, n: *usize) callconv(.c) c.List(c.Item) {
-        n.* = item_list.len;
-        return &item_list;
-    }
-    fn itemValues(_: *const c.Item, n: *usize) callconv(.c) c.List(c.ItemValue) {
-        n.* = value_list.len;
-        return &value_list;
-    }
-    fn configGet(h: *c.Handle, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const u8 {
-        n.* = std.mem.span(@as([*:0]const u8, &of(h).config)).len;
-        return &of(h).config;
-    }
-    fn configSet(h: *c.Handle, id: [*:0]const u8, json: [*:0]const u8) callconv(.c) c_int {
-        if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return -1;
-        const text = std.mem.span(json);
-        @memcpy(of(h).config[0..text.len], text);
-        of(h).config[text.len] = 0;
-        of(h).configs += 1;
-        return 0;
-    }
-    fn configSaved(h: *c.Handle, id: [*:0]const u8, json: [*:0]const u8) callconv(.c) c_int {
-        if (!std.mem.eql(u8, std.mem.span(id), "signalk")) return 0;
-        const text = std.mem.span(json);
-        @memcpy(of(h).config[0 .. text.len + 1], text[0 .. text.len + 1]);
-        of(h).saved_at = @intCast(of(h).plugins);
-        return 0;
-    }
     fn storeKeys(s: *c.Store, _: [*:0]const u8, n: *usize) callconv(.c) ?[*]const c.Text {
         const keys = struct {
             const all = [_]c.Text{ "signalk", "gone" };
@@ -1091,6 +890,62 @@ const Core = struct {
         o.info_len = 5;
         return 1;
     }
+    /// The text of the last batch, with the plugin that sent it
+    fn overlayDraw(h: *c.Handle, source: [*:0]const u8, json: [*]const u8, n: usize) callconv(.c) c_int {
+        const s = of(h);
+        s.drawn = if (std.fmt.bufPrint(&s.drawn_buf, "{s} {s}", .{ source, json[0..n] })) |x| x.len else |_| 0;
+        return 1;
+    }
+    /// Each call to a guest writes its words where the test reads them.
+    fn guestOpen(h: *c.Handle, id: [*:0]const u8, grants: [*]const u8, n: usize) callconv(.c) c_int {
+        return overlayDraw(h, id, grants, n);
+    }
+    fn guestClose(h: *c.Handle, id: [*:0]const u8, fault: c_int) callconv(.c) void {
+        _ = overlayDraw(h, id, if (fault != 0) "fault" else "close", 5);
+    }
+    fn guestCall(h: *c.Handle, id: [*:0]const u8, what: c.GuestCall, handle: i64, given: [*]const u8, n: usize, more: [*]const u8, m: usize, out: ?[*]u8, cap: usize) callconv(.c) i64 {
+        const s = of(h);
+        if (what == .load) {
+            if (!std.mem.eql(u8, given[0..n], "k")) return -1;
+            const value = "\x00\xff\x01";
+            if (cap >= value.len) @memcpy(out.?[0..value.len], value);
+            return value.len;
+        }
+        s.drawn = if (std.fmt.bufPrint(&s.drawn_buf, "{s} {s} {d} {s} {s}", .{ id, @tagName(what), handle, given[0..n], more[0..m] })) |x| x.len else |_| 0;
+        return if (what == .udp) -1 else 7;
+    }
+    fn guestNext(h: *c.Handle, out: *c.GuestEvent) callconv(.c) c_int {
+        const s = of(h);
+        if (s.guest_events == 0) return 0;
+        s.guest_events -= 1;
+        out.* = .{ .id = "org.a", .id_len = 5, .handle = 7, .kind = .data, .status = 0, .data = "\xffA", .len = 2 };
+        return 1;
+    }
+    fn ships(h: *c.Handle, out: ?[*]c.Ship, cap: usize, seq: ?*u64) callconv(.c) usize {
+        if (seq) |x| x.* = of(h).ship_seq;
+        const nan = std.math.nan(f64);
+        if (cap > 0) out.?[0] = .{
+            .mmsi = 5,
+            .kind = -1,
+            .aid = 0,
+            .virtual_aid = 0,
+            .off_place = 0,
+            .distress = 1,
+            .@"test" = 0,
+            .name_len = 4,
+            .name = "ANNE".* ++ @as([30]u8, @splat(0)),
+            .lat = 1,
+            .lon = 2,
+            .speed = nan,
+            .course = 90,
+            .heading = nan,
+            .age = 3,
+        };
+        return 1;
+    }
+    fn overlayClear(h: *c.Handle, source: [*:0]const u8) callconv(.c) void {
+        _ = overlayDraw(h, source, "none", 4);
+    }
 
     fn alertsRead(h: *c.Handle) callconv(.c) ?*c.Alerts {
         if (of(h).alerts_seq == 0) return null;
@@ -1124,10 +979,6 @@ const Core = struct {
         if (id != of(h).alert.id) return -1;
         of(h).alert.acknowledged = 1;
         of(h).alerts_seq += 1;
-        return 0;
-    }
-    fn pluginsLoad(h: *c.Handle, _: [*:0]const u8) callconv(.c) c_int {
-        of(h).plugins += 1;
         return 0;
     }
 
@@ -1483,6 +1334,7 @@ const Rig = struct {
             .answers = &r.answers,
             .shared = .{ .io = testing.io },
             .alerts = .{ .gpa = gpa, .io = testing.io },
+            .guests = .{ .gpa = gpa, .io = testing.io },
             .library = .{
                 .gpa = gpa,
                 .io = testing.io,
@@ -1506,12 +1358,11 @@ const Rig = struct {
         try r.it.register("lookout::pick", @import("areas/pick.zig").run);
         try r.it.register("lookout::marker", @import("areas/marker.zig").run);
         try r.it.register("lookout::alert", @import("areas/alert.zig").run);
+        try r.it.register("lookout::guest", @import("areas/guest.zig").run);
         try r.it.register("lookout::library", @import("areas/library.zig").run);
         try r.it.register("lookout::noaa", @import("areas/noaa.zig").run);
         try r.it.register("lookout::online", @import("areas/online.zig").run);
         try r.it.register("lookout::raster", @import("areas/raster.zig").run);
-        try r.it.register("lookout::plugin", @import("areas/plugin.zig").run);
-        try r.it.register("lookout::table", @import("areas/table.zig").run);
         try r.it.register("lookout::mariner", @import("areas/mariner.zig").run);
         try r.it.register("lookout::setup", @import("areas/setup.zig").run);
         try r.it.register("lookout::font", @import("areas/font.zig").run);
@@ -1868,9 +1719,6 @@ test "a question gets its answer when no chart is open, and when the chart ends 
     try r.init();
     _ = try r.it.eval("lookout::chart place 1 1 -command answer");
     try r.until("set got", "{error {no chart is open}}");
-    // No plugin runs either, so none reads a file, and the app takes it as a chart.
-    _ = try r.it.eval("set got {}; lookout::plugin open /d/gfs.grib2 -command answer");
-    try r.until("set got", "{ok 0}");
     r.ch.stop();
     _ = try r.it.eval("set got {}; lookout::chart place 1 1 -command answer");
     r.ch.stop();
@@ -1952,19 +1800,19 @@ test "new charts come to the open one, and only another list starts the plugins 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "x", .data = "1" });
-    const steps = [_]struct { paths: []const u8, adds: u32, closed: u32, charts: u32 }{
-        .{ .paths = "", .adds = 0, .closed = 0, .charts = 0 },
+    const steps = [_]struct { paths: []const u8, adds: u32, closed: u32, charts: u32, cores: []const u8 }{
+        .{ .paths = "", .adds = 0, .closed = 0, .charts = 0, .cores = "1" },
         // Not one chart in it: nothing comes, and the old one stays.
-        .{ .paths = "gone", .adds = 1, .closed = 1, .charts = 0 },
-        .{ .paths = "a", .adds = 2, .closed = 1, .charts = 1 },
-        .{ .paths = "b a c b", .adds = 3, .closed = 1, .charts = 3 },
+        .{ .paths = "gone", .adds = 1, .closed = 1, .charts = 0, .cores = "1" },
+        .{ .paths = "a", .adds = 2, .closed = 1, .charts = 1, .cores = "1" },
+        .{ .paths = "b a c b", .adds = 3, .closed = 1, .charts = 3, .cores = "1" },
         // The same ones: a person can have a reason to open them again.
-        .{ .paths = "a b c", .adds = 3, .closed = 2, .charts = 3 },
-        .{ .paths = "a c", .adds = 3, .closed = 3, .charts = 2 },
-        .{ .paths = "a c gone", .adds = 4, .closed = 3, .charts = 2 },
-        .{ .paths = "a c gone $file", .adds = 5, .closed = 3, .charts = 3 },
+        .{ .paths = "a b c", .adds = 3, .closed = 2, .charts = 3, .cores = "2" },
+        .{ .paths = "a c", .adds = 3, .closed = 3, .charts = 2, .cores = "3" },
+        .{ .paths = "a c gone", .adds = 4, .closed = 3, .charts = 2, .cores = "3" },
+        .{ .paths = "a c gone $file", .adds = 5, .closed = 3, .charts = 3, .cores = "3" },
         // That file was made again.
-        .{ .paths = "a c gone $file d", .adds = 5, .closed = 4, .charts = 4 },
+        .{ .paths = "a c gone $file d", .adds = 5, .closed = 4, .charts = 4, .cores = "4" },
     };
     _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "set file .zig-cache/tmp/{s}/x", .{tmp.sub_path[0..]}));
     for (steps, 0..) |s, i| {
@@ -1975,6 +1823,7 @@ test "new charts come to the open one, and only another list starts the plugins 
         try testing.expectEqual(s.adds, r.core.adds);
         try testing.expectEqual(s.closed, r.core.closed);
         try testing.expectEqual(s.charts, r.core.charts);
+        try r.expect("lookout::guest cores", s.cores);
     }
     // The languages of the ones that came
     try r.until("expr {[llength [lookout::mariner languages]] > 0}", "1");
@@ -2183,6 +2032,56 @@ test "a mark is dropped, found, renamed, and removed" {
     try r.expect("catch {lookout::marker add 1 95 -command answer}; set ::errorCode", "LOOKOUT marker PLACE");
 }
 
+test "a batch of drawings goes to the core with its plugin, and with no batch all of them go" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    for ([_][2][]const u8{
+        .{ "{\"del\":[\"1\"]}", "org.a {\"del\":[\"1\"]}" },
+        .{ "", "org.a none" },
+    }) |w| {
+        const words = [_]ztcl.Value{ .{ .str = "lookout::chart" }, .{ .str = "draw" }, .{ .str = "org.a" }, .{ .str = w[0] } };
+        _ = try r.it.callWords(words[0..if (w[0].len > 0) 4 else 3]);
+        // The chart thread does one job after the other.
+        _ = try r.it.eval("set got {}; lookout::chart place 1 1 -command answer");
+        try r.until("llength $got", "1");
+        try testing.expectEqualStrings(w[1], r.core.drawn_buf[0..r.core.drawn]);
+    }
+    try r.expect("catch {lookout::chart draw} m; set m", "wrong # args: should be \"lookout::chart draw source ?batch?\"");
+}
+
+test "the core has a place for a plugin of the app, and what it asks and hears passes through" {
+    var r: Rig = undefined;
+    try rig(&r);
+    defer r.deinit();
+    for ([_][2][]const u8{
+        .{ "open org.a {{}}", "org.a {}" },
+        .{ "call org.a publish 0 {{x}} {}", "org.a publish 0 {x} " },
+        .{ "call org.a send 7 [binary format H* 41ff42] {}", "org.a send 7 A\xffB " },
+        .{ "close org.a 0", "org.a close" },
+        .{ "close org.a 1", "org.a fault" },
+    }) |w| {
+        _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "lookout::guest {s}; set got {{}}; lookout::chart place 1 1 -command answer", .{w[0]}));
+        try r.until("llength $got", "1");
+        try testing.expectEqualStrings(w[1], r.core.drawn_buf[0..r.core.drawn]);
+    }
+    _ = try r.it.eval("set got {}; foreach call {{tcp 0 local 10110} {udp 0 99 {}} {load 0 k {}} {load 0 other {}}} { lookout::guest call org.a {*}$call -command answer }");
+    try r.until("llength $got", "4");
+    try r.expect("lmap a $got { lassign $a state value; list $state [expr {$state eq {ok} ? [binary encode hex $value] : $value}] }", "{ok 37} {error {it was refused}} {ok 00ff01} {ok {}}");
+    // More events than there is room for come after the first ones.
+    _ = try r.it.eval("set ::events {}; set ::all 0; proc more {} { set l [lookout::guest take]; incr ::all [llength $l]; if {$l ne {}} { set ::one [lindex $l 0] }; set ::all }");
+    r.core.guest_events = 300;
+    news(&r);
+    try r.until("set ::events", "LookoutGuests");
+    try r.until("more", "300");
+    try r.expect("lassign $::one id handle kind status data; list $id $handle $kind $status [binary encode hex $data]", "org.a 7 data 0 ff41");
+    // Nobody read the ships before.
+    try r.expect("lookout::guest ships", "{} {}");
+    try r.until("llength [lindex [lookout::guest ships] 0]", "13");
+    try r.expect("lassign [lookout::guest ships] all names; list [lrange $all 0 5] [expr {[lindex $all 6] >= 3}] [lrange $all 7 end] $names", "{5 1.0 2.0 NaN 90.0 NaN} 1 {-1 0 0 0 1 0} {5 ANNE}");
+    try r.expect("catch {lookout::guest call org.a fly 0 {} {}}; set ::errorCode", "LOOKOUT guest ARGS");
+}
+
 test "a symbol of a plugin is found at a point and by its id" {
     var r: Rig = undefined;
     try rig(&r);
@@ -2194,174 +2093,6 @@ test "a symbol of a plugin is found at a point and by its id" {
     try r.expect("lindex $got 2", "ok {id ais.1 lon 1.0 lat 2.0 title {} rows {}}");
     try r.expect("lindex $got 3", "ok {}");
     try r.expect("catch {lookout::pick symbol -x 1 -command answer}; set ::errorCode", "LOOKOUT pick OPTION");
-}
-
-test "a new chart gets the plugins of the app" {
-    var r: Rig = undefined;
-    try r.init();
-    defer r.deinit();
-    r.ch.plugins = "/p";
-    _ = try r.it.eval("lookout::chart open {a}");
-    try r.until("lookout::chart state", "open");
-    // The ones of the app, and then the installed ones.
-    try testing.expectEqual(11, r.core.plugins);
-}
-
-test "a plugin gets the settings of the person before it starts" {
-    var r: Rig = undefined;
-    try r.init();
-    defer r.deinit();
-    r.ch.plugins = "/p";
-    r.ch.store = @ptrCast(&r.core);
-    const settings = "{\"limit\":60}";
-    @memcpy(r.core.saved[0..settings.len], settings);
-    _ = try r.it.eval("lookout::chart open {a}");
-    try r.until("lookout::chart state", "open");
-    try testing.expectEqualStrings(settings, std.mem.span(@as([*:0]const u8, &r.core.config)));
-    try testing.expectEqual(0, r.core.saved_at);
-    try testing.expectEqual(11, r.core.plugins);
-    // It is no change: the plugin starts with them one time.
-    try testing.expectEqual(0, r.core.configs);
-}
-
-test "the plugins with their state and their settings" {
-    var r: Rig = undefined;
-    try rig(&r);
-    defer r.deinit();
-    _ = try r.it.eval("lookout::plugin list -command answer; lookout::plugin config signalk -command answer; lookout::plugin config gone -command answer");
-    try r.until("llength $got", "3");
-    try r.expect("set p [lindex $got 0 1 0]; dict remove $p settings rights", "id signalk name {Signal K} version 1.0 origin bundled live 1 state running detail {1 of 1 [exit]} items {{id a state connected detail {}}}");
-    try r.expect("lassign [dict get $p settings] limit alarm servers; set limit", "key limit label Limit about {} kind number unit m min 10 max 900 default 50 section alarms group {} value 92.5");
-    // A section that the app does not know is the last one.
-    try r.expect("list [dict get $alarm section] [dict get $alarm value]", "advanced 0");
-    try r.expect("list [dict get $servers max] [lmap f [dict get $servers fields] {dict get $f kind}]", "2 {text number toggle}");
-    try r.expect("dict get $servers services", "{type _boat._tcp values {port 3000}}");
-    try r.expect("dict get $p rights", "{id ais.read about {Read AIS traffic.} on 1 only {}} {id net.http about {Read from noaa.gov.} on 0 only noaa.gov}");
-    try r.expect("lindex $got 1", "ok {limit 92.5 alarm 0 servers {{id a host my\\ \\{boat port 3000 on 1}}}");
-    try r.expect("dict get [lindex $got 1 1] servers", "{id a host my\\ \\{boat port 3000 on 1}");
-    try r.expect("lindex $got 2", "error {there is no such plugin}");
-    try testing.expectEqual(0, r.core.open_reads);
-}
-
-test "a setting of a plugin goes to the core with its type, and into the settings file" {
-    var r: Rig = undefined;
-    try r.init();
-    defer r.deinit();
-    r.ch.store = @ptrCast(&r.core);
-    _ = try r.it.eval("lookout::chart open {a}");
-    try r.until("lookout::chart state", "open");
-    try testing.expectEqual(0, r.core.configs);
-    _ = try r.it.eval(
-        \\lookout::plugin config signalk {alarm yes servers {{id b host 12 port 3000 on off} {host "my \"boat"}}} -command answer
-    );
-    try r.until("llength $got", "1");
-    try r.expect("lindex $got 0 0", "ok");
-    const want =
-        \\{"alarm":true,"servers":[{"id":"b","host":"12","port":3000,"on":false},{"host":"my \"boat"}]}
-    ;
-    try testing.expectEqualStrings(want, std.mem.span(@as([*:0]const u8, &r.core.config)));
-    try testing.expectEqualStrings(want, std.mem.span(@as([*:0]const u8, &r.core.saved)));
-    try testing.expectEqual(1, r.core.flushed);
-    try r.until("expr {\"LookoutPlugins\" in $events}", "1");
-    // The next chart has it again.
-    r.core.config[0] = 0;
-    _ = try r.it.eval("lookout::chart open {b}; lookout::plugin list -command answer");
-    try r.until("llength $got", "2");
-    try testing.expectEqualStrings(want, std.mem.span(@as([*:0]const u8, &r.core.config)));
-}
-
-test "a plugin says what it may do before it is installed" {
-    var r: Rig = undefined;
-    try rig(&r);
-    defer r.deinit();
-    r.ch.store = @ptrCast(&r.core);
-    const steps = [_][2][]const u8{
-        .{ "inspect new", "ok {id wind name {Wind [exit]} version 1.0 rights {{Draw on the chart.}}}" },
-        .{ "inspect again", "ok {id signalk name {Signal K} version 0.9 rights {} installed {version 1.0 origin installed adds {{Read AIS traffic.}} off {{Draw on the chart.}} drops {} older 1}}" },
-        .{ "inspect bad", "error {The file has no manifest.}" },
-        .{ "install bad", "error {The file has no manifest.}" },
-        .{ "install old", "error {No room on the disk.}" },
-        .{ "uninstall signalk", "error {only a plugin that a person installed can go}" },
-        .{ "grant wind ais.read 1", "error {there is no plugin that asks for this right}" },
-        .{ "open /d/gfs.grib2", "ok 1" },
-        .{ "open /d/a.pdf", "ok 0" },
-        .{ "open /d/a.two", "error {two plugins read this kind of file, or the file can not be read}" },
-    };
-    for (steps) |s| {
-        const a = r.it.alloc();
-        _ = try r.it.eval(try std.fmt.allocPrint(a, "set got {{}}; lookout::plugin {s} -command answer", .{s[0]}));
-        try r.until("llength $got", "1");
-        try r.expect("lindex $got 0", s[1]);
-    }
-    // Nothing of this changed something.
-    try testing.expectEqual(0, r.core.plugin_word[0]);
-    try r.expect("expr {\"LookoutPlugins\" in $events}", "0");
-    try r.expect("catch {lookout::plugin grant signalk ais.read perhaps -command x} m; set m", "expected a boolean but got \"perhaps\"");
-
-    // A new version gets the settings of before.
-    const settings = "{\"limit\":60}";
-    @memcpy(r.core.saved[0..settings.len], settings);
-    _ = try r.it.eval("set got {}; lookout::plugin install again -command answer");
-    try r.until("lindex $got 0", "ok signalk");
-    try testing.expectEqualStrings("again", std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
-    try testing.expectEqualStrings(settings, std.mem.span(@as([*:0]const u8, &r.core.config)));
-    try r.until("expr {\"LookoutPlugins\" in $events}", "1");
-    _ = try r.it.eval("set got {}; lookout::plugin grant signalk ais.read off -command answer; lookout::plugin uninstall wind -command answer");
-    try r.until("set got", "{ok {}} {ok {}}");
-    try testing.expectEqual(100, r.core.grants);
-    try testing.expectEqualStrings("wind", std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
-}
-
-test "the table of a plugin with its columns and its rows" {
-    var r: Rig = undefined;
-    try rig(&r);
-    defer r.deinit();
-    for ([_][3][]const u8{
-        .{ "list", "ok {{plugin ais key targets title {Vessels [exit]} menu Vessels sort cpa down 0 columns {{key name label Vessel type text} {key cpa label CPA type distance}}}}", "" },
-        // A number that nobody sent is empty, and 0 is 0.
-        .{ "rows ais targets", "ok {{id 1 at {-76.5 38.5} cells {ANNE\\ \\{ 0.0}} {id 2 at {} cells {0.0 {}}}}", "none" },
-        .{ "rows ais targets -sort name -down 1", "", "name" },
-        .{ "rows ais nothing", "error {there is no such table}", "name" },
-    }) |s| {
-        var buffer: [256]u8 = undefined;
-        _ = try r.it.eval(try std.fmt.bufPrint(&buffer, "set got {{}}; lookout::table {s} -command answer", .{s[0]}));
-        try r.until("expr {$got ne {}}", "1");
-        if (s[1].len > 0) try r.expect("lindex $got 0", s[1]);
-        if (s[2].len > 0) try testing.expectEqualStrings(s[2], std.mem.span(@as([*:0]const u8, &r.core.plugin_word)));
-    }
-    try testing.expectEqual(101, r.core.grants);
-    try testing.expectEqual(0, r.core.open_reads);
-    _ = try r.it.eval("lookout::table open ais targets 1; set got {}; lookout::table list -command answer");
-    try r.until("expr {$got ne {}}", "1");
-    try testing.expectEqual(102, r.core.grants);
-    try r.expect("catch {lookout::table open ais targets perhaps} m; set m", "expected a boolean but got \"perhaps\"");
-}
-
-test "a wrong setting of a plugin changes nothing" {
-    var r: Rig = undefined;
-    try rig(&r);
-    defer r.deinit();
-    const wrong = [_][2][]const u8{
-        .{ "nope 1", "the plugin has no setting \"nope\"" },
-        .{ "limit x", "\"limit\" must be a number" },
-        .{ "limit 5", "\"limit\" must be from 10 to 900" },
-        .{ "alarm 7x", "\"alarm\" must be on or off" },
-        .{ "servers boat", "\"servers\" must be a list of dicts" },
-        .{ "servers {{port 0}}", "\"port\" must be from 1 to 65535" },
-        .{ "servers {{prt 1}}", "\"servers\" has no field \"prt\"" },
-        .{ "servers {{} {} {}}", "\"servers\" has room for 2" },
-        .{ "servers {{host 123456789012345678901}}", "\"host\" is longer than 20 bytes" },
-    };
-    for (wrong) |w| {
-        const a = r.it.alloc();
-        _ = try r.it.eval(try std.fmt.allocPrint(a, "set got {{}}; lookout::plugin config signalk {{{s}}} -command answer", .{w[0]}));
-        try r.until("llength $got", "1");
-        try r.expect("lindex $got 0 0", "error");
-        try r.expect("lindex $got 0 1", w[1]);
-    }
-    try testing.expectEqual(0, r.core.configs);
-    try testing.expectEqual(0, r.core.open_reads);
-    try r.expect("catch {lookout::plugin config signalk {a b c} -command x} m o; list $m [dict get $o -errorcode]", "{expected a dict of settings but got \"a b c\"} {LOOKOUT plugin ARGS}");
 }
 
 test "a chart is made of a file, with progress" {
@@ -2774,11 +2505,26 @@ test "the first start is over for good after one time" {
     setup.recall(&r.ch);
     try r.expect("lookout::setup done", "1");
     try r.expect("lookout::setup done 0", "0");
-
     try r.expect("lookout::setup damaged", "");
     r.core.aside = "/home/me/settings.json.broken-1-0";
     setup.recall(&r.ch);
     try r.expect("lookout::setup damaged", "/home/me/settings.json.broken-1-0");
+
+    // What the person allows each plugin with a panel
+    try r.expect("lookout::setup guests", "");
+    try r.expect("lookout::setup guests {a {panel 1}}; lookout::setup guests", "a {panel 1}");
+}
+
+test "a plugin that moved finds the settings that it had with version 1" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    defer setup.forget(&r.ch);
+    @memcpy(r.core.saved[0..9], "{\"far\":3}");
+    setup.recall(&r.ch);
+    try r.expect("list [lookout::setup old signalk] [lookout::setup old org.example.other]", "{{\"far\":3}} {}");
 }
 
 test "full screen is as it was left, and no other setting moves with it" {
@@ -2993,7 +2739,7 @@ test "a choice that waits when the app closes is kept, and a move of the chart i
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::mariner set safety-contour 7; lookout::library switch /p 0; lookout::noaa check never");
-        _ = try r.it.eval("lookout::plugin config signalk {limit 200} -command answer; lookout::plugin grant signalk ais.read off -command answer; lookout::raster hidechart 1");
+        _ = try r.it.eval("lookout::raster hidechart 1");
         try r.ch.act(busy.move, {});
     }
     try testing.expectEqual(7, r.core.stored.?.safety_contour);
@@ -3001,8 +2747,6 @@ test "a choice that waits when the app closes is kept, and a move of the chart i
     try testing.expectEqual(0, x.check);
     try testing.expectEqual(asked, x.dues);
     try testing.expect(!busy.moved);
-    try testing.expectEqual(1, r.core.configs);
-    try testing.expectEqual(100, r.core.grants);
     try testing.expectEqual(1, r.core.alone_saved);
 }
 

@@ -22,6 +22,7 @@ check "it never said that there is no ship" {[lsearch -index 0 $seen none] < 0}
 ships::Pressed
 check "a press opens the list" {[page::at] eq "Table" && [string match *899000001* $table::rows]}
 page::close
-set was $ships::turn
-check "the part goes on when the list is closed" {$ships::turn > $was + 3 && [lindex $ships::now 0] eq "alarm"}
+set looks 0
+trace add execution ships::Look enter {apply {args { incr ::looks }}}
+check "the part goes on when the list is closed" {$::looks > 3 && [lindex $ships::now 0] eq "alarm"}
 exit

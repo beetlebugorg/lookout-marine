@@ -4,6 +4,9 @@
 //! start with no chart, and this app asks one time. `full` says whether the window
 //! fills the screen, so a plotter on a boat comes back as it was. `bar` is a text: the
 //! numbers that a person chose for the bar at the foot, or empty for those of the app.
+//! `guests` is one text: what the person allows each plugin with a panel
+//! (`app/guest.tcl`). `old ID` gives the settings that a plugin had with version 1 of the
+//! interface, as JSON, or nothing. A plugin that moved takes them over one time.
 //! `favorites` is a text of the app too: the charts that a person marked with a star.
 
 const std = @import("std");
@@ -12,7 +15,7 @@ const c_api = @import("../c.zig");
 const command = @import("../command.zig");
 const Chart = @import("../chart.zig").Chart;
 
-pub const run = command.area("setup", .{ .done = done, .full = full, .bar = bar, .favorites = favorites, .damaged = damaged });
+pub const run = command.area("setup", .{ .done = done, .full = full, .bar = bar, .favorites = favorites, .damaged = damaged, .guests = guests, .old = old });
 
 const Flag = struct { name: [:0]const u8, on: bool = false };
 
@@ -26,6 +29,13 @@ var starred: Text("favorites", 4000) = .{};
 /// The path of a damaged settings file that the core set aside. The store has it.
 var aside: []const u8 = "";
 
+/// The rights that the person gave to plugins, with their settings: some hundred rights.
+var allowed: Text("guests", 16 * 1024) = .{};
+
+/// The settings of version 1: the ID of a plugin and its JSON
+const Old = struct { id: []const u8, json: []const u8 };
+var olds: std.ArrayList(Old) = .empty;
+
 /// Reads the settings of the last time, before the chart thread starts.
 pub fn recall(ch: *Chart) void {
     aside = "";
@@ -33,7 +43,71 @@ pub fn recall(ch: *Chart) void {
     if (ch.api.store_aside(s)) |p| aside = std.mem.span(p);
     chosen.recall(ch, s);
     starred.recall(ch, s);
+    allowed.recall(ch, s);
     for ([_]*Flag{ &went_through, &fills }) |f| f.on = ch.api.store_flag(s, c_api.store_setup, f.name, 0) != 0;
+    forget(ch);
+    var n: usize = 0;
+    const ids = ch.api.store_keys(s, c_api.store_plugins, &n) orelse return;
+    for (ids[0..n]) |id| keepOld(ch, std.mem.span(id orelse continue), std.mem.span(ch.api.store_text(s, c_api.store_plugins, id.?) orelse continue)) catch return;
+}
+
+/// Another file of settings has other ones.
+pub fn forget(ch: *Chart) void {
+    for (olds.items) |o| {
+        ch.gpa.free(o.id);
+        ch.gpa.free(o.json);
+    }
+    olds.clearAndFree(ch.gpa);
+}
+
+fn keepOld(ch: *Chart, id: []const u8, json: []const u8) std.mem.Allocator.Error!void {
+    const name = try ch.gpa.dupe(u8, id);
+    errdefer ch.gpa.free(name);
+    const text = try ch.gpa.dupe(u8, json);
+    errdefer ch.gpa.free(text);
+    try olds.append(ch.gpa, .{ .id = name, .json = text });
+}
+
+fn old(c: command.Call) ztcl.Error!ztcl.Value {
+    try c.count(1, 1, "id");
+    const id = try c.text(0);
+    const first = if (std.mem.endsWith(u8, id, ".nmea0183")) try connection(c.it.alloc(), if (std.c.getenv("LOOKOUT_NMEA")) |t| std.mem.span(t) else "") else "";
+    for (olds.items) |o| if (std.mem.eql(u8, o.id, id)) {
+        if (first.len > 0 and std.mem.find(u8, o.json, "\"connections\"") == null) break;
+        return .{ .str = try c.it.alloc().dupe(u8, o.json) };
+    };
+    return .{ .str = first };
+}
+
+/// The first connection of a boat that has none: ADDRESS as `HOST:PORT`, else a program
+/// on this computer, at the port of most gateways.
+fn connection(a: std.mem.Allocator, address: []const u8) std.mem.Allocator.Error![]const u8 {
+    const host, const port = parts(address) orelse .{ "127.0.0.1", 10110 };
+    return std.fmt.allocPrint(a, "{{\"connections\":[{{\"id\":\"lookout-nmea\",\"name\":\"\",\"host\":\"{s}\",\"port\":{d},\"enabled\":true}}]}}", .{ host, port });
+}
+
+fn parts(address: []const u8) ?struct { []const u8, u16 } {
+    const colon = std.mem.findScalarLast(u8, address, ':') orelse return null;
+    const port = std.fmt.parseInt(u16, address[colon + 1 ..], 10) catch return null;
+    if (colon == 0) return null;
+    for (address[0..colon]) |x| if (!std.ascii.isAlphanumeric(x) and std.mem.findScalar(u8, ".-:[]_", x) == null) return null;
+    return .{ address[0..colon], port };
+}
+
+test "a boat with no connection asks a program on its own computer" {
+    const t = std.testing;
+    for ([_][3][]const u8{
+        .{ "", "127.0.0.1", "10110" },
+        .{ "10.0.0.4:2000", "10.0.0.4", "2000" },
+        .{ "gateway", "127.0.0.1", "10110" },
+        .{ "a\"b:2000", "127.0.0.1", "10110" },
+    }) |one| {
+        const text = try connection(t.allocator, one[0]);
+        defer t.allocator.free(text);
+        const want = try std.fmt.allocPrint(t.allocator, "\"host\":\"{s}\",\"port\":{s},", .{ one[1], one[2] });
+        defer t.allocator.free(want);
+        try t.expect(std.mem.find(u8, text, want) != null);
+    }
 }
 
 fn done(c: command.Call) ztcl.Error!ztcl.Value {
@@ -64,6 +138,10 @@ fn favorites(c: command.Call) ztcl.Error!ztcl.Value {
     return starred.verb(c, "?charts?", "charts");
 }
 
+fn guests(c: command.Call) ztcl.Error!ztcl.Value {
+    return allowed.verb(c, "?rights?", "rights");
+}
+
 /// A text of the app under the key `name`, of less than `most` bytes.
 fn Text(comptime name: [:0]const u8, comptime most: usize) type {
     return struct {
@@ -88,7 +166,7 @@ fn Text(comptime name: [:0]const u8, comptime most: usize) type {
                 if (!std.mem.eql(u8, &new, &t.is)) try command.app.chart.keep(saveText, new);
                 t.is = new;
             }
-            return .{ .str = std.mem.sliceTo(&t.is, 0) };
+            return .{ .str = try c.it.alloc().dupe(u8, std.mem.sliceTo(&t.is, 0)) };
         }
 
         fn saveText(x: *Chart, new: Bytes) void {

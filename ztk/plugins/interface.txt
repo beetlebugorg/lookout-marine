@@ -1,0 +1,290 @@
+# Each function, type, and case of an enum that a plugin can use, with the version of the
+# interface that brought it. A new one gets a line here with a new version, and the same
+# version goes into lookout.wit and into package::api. plugins/interface.tcl prints the lines,
+# and test/app/guide.test compares them.
+#
+# open: the lines can change until the first release that takes plugins of strangers. Take
+# this paragraph out for that release. From then on a line stays as it is: CI compares it
+# with the last release (plugins/interface.sh).
+1.0.0 lookout type callback = s32
+1.0.0 lookout type handle = s32
+1.0.0 lookout type item = s32
+1.0.0 lookout type rgba = u32
+1.0.0 lookout enum health 0 none
+1.0.0 lookout enum health 1 old
+1.0.0 lookout enum health 2 good
+1.0.0 lookout enum ship-field 0 mmsi
+1.0.0 lookout enum ship-field 1 lat
+1.0.0 lookout enum ship-field 2 lon
+1.0.0 lookout enum ship-field 3 speed
+1.0.0 lookout enum ship-field 4 course
+1.0.0 lookout enum ship-field 5 heading
+1.0.0 lookout enum ship-field 6 age
+1.0.0 lookout enum ship-field 7 kind
+1.0.0 lookout enum ship-field 8 aid
+1.0.0 lookout enum ship-field 9 virtual
+1.0.0 lookout enum ship-field 10 off-place
+1.0.0 lookout enum ship-field 11 distress
+1.0.0 lookout enum ship-field 12 test
+1.0.0 lookout enum color 0 boat
+1.0.0 lookout enum color 1 ship
+1.0.0 lookout enum color 2 danger
+1.0.0 lookout enum color 3 track
+1.0.0 lookout enum color 4 port
+1.0.0 lookout enum color 5 starboard
+1.0.0 lookout enum color 6 warning
+1.0.0 lookout enum color 7 own
+1.0.0 lookout enum sign 0 boat
+1.0.0 lookout enum sign 1 ship
+1.0.0 lookout enum sign 2 aid
+1.0.0 lookout enum sign 3 virtual-aid
+1.0.0 lookout enum sign 4 distress
+1.0.0 lookout enum sign 5 mark
+1.0.0 lookout enum sign 6 dot
+1.0.0 lookout enum sign 7 ring
+1.0.0 lookout enum shade 0 card
+1.0.0 lookout enum shade 1 ink
+1.0.0 lookout enum shade 2 soft
+1.0.0 lookout enum shade 3 line
+1.0.0 lookout enum shade 4 accent
+1.0.0 lookout enum shade 5 warn
+1.0.0 lookout enum shade 6 bad
+1.0.0 lookout enum unit 0 none
+1.0.0 lookout enum unit 1 meters
+1.0.0 lookout enum unit 2 meters-per-second
+1.0.0 lookout enum unit 3 degrees
+1.0.0 lookout enum unit 4 kelvin
+1.0.0 lookout enum unit 5 seconds
+1.0.0 lookout enum unit 6 percent
+1.0.0 lookout enum level 0 alarm
+1.0.0 lookout enum level 1 warning
+1.0.0 lookout enum level 2 notice
+1.0.0 lookout enum ship-state 0 fine
+1.0.0 lookout enum ship-state 1 old
+1.0.0 lookout enum ship-state 2 warning
+1.0.0 lookout enum ship-state 3 danger
+1.0.0 lookout enum net-event 0 opened
+1.0.0 lookout enum net-event 1 data
+1.0.0 lookout enum net-event 2 closed
+1.0.0 lookout enum state 0 starting
+1.0.0 lookout enum state 1 running
+1.0.0 lookout enum state 2 waiting
+1.0.0 lookout enum state 3 stopped
+1.0.0 lookout enum state 4 notice
+1.0.0 lookout value: func(path: string) -> f64
+1.0.0 lookout position: func() -> list<f64>
+1.0.0 lookout age: func(path: string) -> f64
+1.0.0 lookout health-of: func(path: string) -> health
+1.0.0 lookout watch: func(paths: list<string>, c: callback) -> handle
+1.0.0 lookout publish: func(source: string, paths: list<string>, values: list<f64>, age: f64) -> bool
+1.0.0 lookout publish-position: func(source: string, lat: f64, lon: f64, age: f64) -> bool
+1.0.0 lookout ships: func() -> list<f64>
+1.0.0 lookout ship-name: func(mmsi: f64) -> string
+1.0.0 lookout ships-watch: func(c: callback) -> handle
+1.0.0 lookout ship-publish: func(source: string, name: string, fields: list<f64>) -> bool
+1.0.0 lookout layer-line: func(points: list<f64>, c: color, width: f64, dash: bool) -> item
+1.0.0 lookout layer-area: func(points: list<f64>, c: color, opacity: f64) -> item
+1.0.0 lookout layer-sign: func(s: sign, lat: f64, lon: f64, turn: f64, c: color) -> item
+1.0.0 lookout layer-text: func(lat: f64, lon: f64, text: string, c: color) -> item
+1.0.0 lookout item-coords-set: func(i: item, points: list<f64>)
+1.0.0 lookout item-old: func(i: item, on: bool)
+1.0.0 lookout item-turn: func(i: item, turn: f64)
+1.0.0 lookout item-color: func(i: item, c: color)
+1.0.0 lookout item-follow: func(i: item, on: bool)
+1.0.0 lookout item-ship: func(i: item, mmsi: f64)
+1.0.0 lookout item-bind: func(i: item, c: callback)
+1.0.0 lookout item-card: func(i: item, title: string, lines: list<string>)
+1.0.0 lookout item-delete: func(i: item)
+1.0.0 lookout view: func() -> list<f64>
+1.0.0 lookout view-watch: func(c: callback) -> handle
+1.0.0 lookout color-of: func(s: shade) -> rgba
+1.0.0 lookout look-watch: func(c: callback) -> handle
+1.0.0 lookout in-words: func(value: f64, u: unit) -> string
+1.0.0 lookout bar: func(name: string, value: f64, u: unit, h: health)
+1.0.0 lookout alarm: func(key: string, l: level, title: string, text: string, mmsi: f64) -> bool
+1.0.0 lookout alarm-over: func(key: string, text: string)
+1.0.0 lookout ships-judge: func(fields: list<f64>)
+1.0.0 lookout tcp: func(host: string, port: s32, c: callback) -> handle
+1.0.0 lookout udp: func(port: s32, c: callback) -> handle
+1.0.0 lookout web-socket: func(url: string, c: callback) -> handle
+1.0.0 lookout http-get: func(url: string, c: callback) -> handle
+1.0.0 lookout send: func(h: handle, data: list<u8>) -> bool
+1.0.0 lookout event-net: func() -> net-event
+1.0.0 lookout event-data: func() -> list<u8>
+1.0.0 lookout event-status: func() -> s32
+1.0.0 lookout setting: func(key: string) -> string
+1.0.0 lookout setting-items: func(key: string) -> list<string>
+1.0.0 lookout settings-watch: func(c: callback) -> handle
+1.0.0 lookout store-get: func(key: string) -> list<u8>
+1.0.0 lookout store-set: func(key: string, data: list<u8>) -> bool
+1.0.0 lookout tell: func(message: list<u8>)
+1.0.0 lookout told: func(c: callback) -> handle
+1.0.0 lookout timer: func(seconds: f64, again: bool, c: callback) -> handle
+1.0.0 lookout end: func(h: handle)
+1.0.0 lookout now: func() -> f64
+1.0.0 lookout clock: func() -> f64
+1.0.0 lookout status: func(source: string, s: state, text: string)
+1.0.0 lookout last-error: func() -> string
+1.0.0 lookout log: func(text: string)
+1.0.0 tk enum opt 0 -text
+1.0.0 tk enum opt 1 -width
+1.0.0 tk enum opt 2 -height
+1.0.0 tk enum opt 3 -background
+1.0.0 tk enum opt 4 -foreground
+1.0.0 tk enum opt 5 -fill
+1.0.0 tk enum opt 6 -outline
+1.0.0 tk enum opt 7 -anchor
+1.0.0 tk enum opt 8 -state
+1.0.0 tk enum opt 9 -justify
+1.0.0 tk enum opt 10 -relief
+1.0.0 tk enum opt 11 -orient
+1.0.0 tk enum opt 12 -borderwidth
+1.0.0 tk enum opt 13 -highlightthickness
+1.0.0 tk enum opt 14 -padx
+1.0.0 tk enum opt 15 -pady
+1.0.0 tk enum opt 16 -from
+1.0.0 tk enum opt 17 -to
+1.0.0 tk enum opt 18 -resolution
+1.0.0 tk enum opt 19 -value
+1.0.0 tk enum opt 20 -show
+1.0.0 tk enum opt 21 -wraplength
+1.0.0 tk enum opt 22 -dash
+1.0.0 tk enum opt 23 -textvariable
+1.0.0 tk enum opt 24 -variable
+1.0.0 tk enum opt 25 -length
+1.0.0 tk enum opt 26 -takefocus
+1.0.0 tk enum anchor 0 center
+1.0.0 tk enum anchor 1 n
+1.0.0 tk enum anchor 2 ne
+1.0.0 tk enum anchor 3 e
+1.0.0 tk enum anchor 4 se
+1.0.0 tk enum anchor 5 s
+1.0.0 tk enum anchor 6 sw
+1.0.0 tk enum anchor 7 w
+1.0.0 tk enum anchor 8 nw
+1.0.0 tk enum state 0 normal
+1.0.0 tk enum state 1 disabled
+1.0.0 tk enum state 2 hidden
+1.0.0 tk enum state 3 readonly
+1.0.0 tk enum state 4 active
+1.0.0 tk enum justify 0 left
+1.0.0 tk enum justify 1 center
+1.0.0 tk enum justify 2 right
+1.0.0 tk enum relief 0 flat
+1.0.0 tk enum relief 1 raised
+1.0.0 tk enum relief 2 sunken
+1.0.0 tk enum relief 3 groove
+1.0.0 tk enum relief 4 ridge
+1.0.0 tk enum relief 5 solid
+1.0.0 tk enum orient 0 horizontal
+1.0.0 tk enum orient 1 vertical
+1.0.0 tk enum side 0 top
+1.0.0 tk enum side 1 bottom
+1.0.0 tk enum side 2 left
+1.0.0 tk enum side 3 right
+1.0.0 tk enum fill 0 none
+1.0.0 tk enum fill 1 x
+1.0.0 tk enum fill 2 y
+1.0.0 tk enum fill 3 both
+1.0.0 tk enum event_kind 0 button_press
+1.0.0 tk enum event_kind 1 button_release
+1.0.0 tk enum event_kind 2 button_motion
+1.0.0 tk enum event_kind 3 motion
+1.0.0 tk enum event_kind 4 double_click
+1.0.0 tk enum event_kind 5 enter
+1.0.0 tk enum event_kind 6 leave
+1.0.0 tk enum event_kind 7 wheel
+1.0.0 tk enum event_kind 8 focus_in
+1.0.0 tk enum event_kind 9 focus_out
+1.0.0 tk enum event_kind 10 key_press
+1.0.0 tk root() i32
+1.0.0 tk frame(parent: i32) i32
+1.0.0 tk label(parent: i32) i32
+1.0.0 tk button(parent: i32) i32
+1.0.0 tk entry(parent: i32) i32
+1.0.0 tk checkbutton(parent: i32) i32
+1.0.0 tk radiobutton(parent: i32) i32
+1.0.0 tk scale(parent: i32) i32
+1.0.0 tk listbox(parent: i32) i32
+1.0.0 tk text(parent: i32) i32
+1.0.0 tk canvas(parent: i32) i32
+1.0.0 tk toplevel(parent: i32) i32
+1.0.0 tk scrollbar(parent: i32) i32
+1.0.0 tk destroy(w: i32) void
+1.0.0 tk set_id(w: i32, id_ptr: [*]const u8, id_len: usize) void
+1.0.0 tk set_str(w: i32, o: i32, value_ptr: [*]const u8, value_len: usize) void
+1.0.0 tk set_int(w: i32, o: i32, value: i32) void
+1.0.0 tk set_f64(w: i32, o: i32, value: f64) void
+1.0.0 tk set_bool(w: i32, o: i32, value: i32) void
+1.0.0 tk set_color(w: i32, o: i32, value: i32) void
+1.0.0 tk set_var(w: i32, o: i32, v: i32) void
+1.0.0 tk set_font(w: i32, f: i32) void
+1.0.0 tk get_str(w: i32, o: i32, out_ptr: [*]u8, out_cap: usize) i32
+1.0.0 tk get_int(w: i32, o: i32) i32
+1.0.0 tk get_f64(w: i32, o: i32) f64
+1.0.0 tk get_bool(w: i32, o: i32) i32
+1.0.0 tk on_command(w: i32, callback: i32) void
+1.0.0 tk bind(w: i32, e: i32, callback: i32) void
+1.0.0 tk bind_key(w: i32, key_ptr: [*]const u8, key_len: usize, callback: i32, stop: i32) void
+1.0.0 tk bind_sequence(w: i32, sequence_ptr: [*]const u8, sequence_len: usize, callback: i32, stop: i32) void
+1.0.0 tk after(ms: i32, callback: i32) i32
+1.0.0 tk after_cancel(t: i32) void
+1.0.0 tk event_x() i32
+1.0.0 tk event_y() i32
+1.0.0 tk event_root_x() i32
+1.0.0 tk event_root_y() i32
+1.0.0 tk event_button() i32
+1.0.0 tk event_delta() i32
+1.0.0 tk event_key(out_ptr: [*]u8, out_cap: usize) i32
+1.0.0 tk pack(w: i32, s: i32, f: i32, expand: i32, padx: i32, pady: i32) void
+1.0.0 tk grid(w: i32, row: i32, column: i32, rowspan: i32, columnspan: i32, sticky: i32, padx: i32, pady: i32) void
+1.0.0 tk grid_columnconfigure(parent: i32, index: i32, weight: i32) void
+1.0.0 tk grid_rowconfigure(parent: i32, index: i32, weight: i32) void
+1.0.0 tk place(w: i32, x: i32, y: i32, width: i32, height: i32) void
+1.0.0 tk focus(w: i32) void
+1.0.0 tk update() void
+1.0.0 tk window_title(w: i32, title_ptr: [*]const u8, title_len: usize) void
+1.0.0 tk window_geometry(w: i32, width: i32, height: i32) void
+1.0.0 tk entry_get(w: i32, out_ptr: [*]u8, out_cap: usize) i32
+1.0.0 tk entry_set(w: i32, value_ptr: [*]const u8, value_len: usize) void
+1.0.0 tk entry_insert(w: i32, index: i32, value_ptr: [*]const u8, value_len: usize) void
+1.0.0 tk entry_delete(w: i32, first: i32, last: i32) void
+1.0.0 tk entry_select(w: i32, first: i32, last: i32) void
+1.0.0 tk entry_cursor(w: i32, index: i32) void
+1.0.0 tk listbox_insert(w: i32, index: i32, value_ptr: [*]const u8, value_len: usize) void
+1.0.0 tk listbox_delete(w: i32, first: i32, last: i32) void
+1.0.0 tk listbox_selection(w: i32) i32
+1.0.0 tk listbox_size(w: i32) i32
+1.0.0 tk text_insert(w: i32, value_ptr: [*]const u8, value_len: usize) void
+1.0.0 tk text_get(w: i32, out_ptr: [*]u8, out_cap: usize) i32
+1.0.0 tk text_delete(w: i32) void
+1.0.0 tk scale_get(w: i32) f64
+1.0.0 tk scale_set(w: i32, value: f64) void
+1.0.0 tk scrollbar_attach(bar: i32, target: i32, vertical: i32) void
+1.0.0 tk variable_new() i32
+1.0.0 tk variable_set(v: i32, value_ptr: [*]const u8, value_len: usize) void
+1.0.0 tk variable_get(v: i32, out_ptr: [*]u8, out_cap: usize) i32
+1.0.0 tk variable_free(v: i32) void
+1.0.0 tk font_new(family_ptr: [*]const u8, family_len: usize, size: i32, bold: i32) i32
+1.0.0 tk font_free(f: i32) void
+1.0.0 tk canvas_rect(c: i32, x1: f64, y1: f64, x2: f64, y2: f64) i32
+1.0.0 tk canvas_oval(c: i32, x1: f64, y1: f64, x2: f64, y2: f64) i32
+1.0.0 tk canvas_line(c: i32, points_ptr: [*]const f64, points_count: usize) i32
+1.0.0 tk canvas_text(c: i32, x: f64, y: f64, value_ptr: [*]const u8, value_len: usize) i32
+1.0.0 tk canvas_find_closest(c: i32, x: f64, y: f64) i32
+1.0.0 tk item_set_id(c: i32, i: i32, id_ptr: [*]const u8, id_len: usize) void
+1.0.0 tk item_coords_set(c: i32, i: i32, points_ptr: [*]const f64, points_count: usize) void
+1.0.0 tk item_coords_get(c: i32, i: i32, out_ptr: [*]f64, out_cap: usize) i32
+1.0.0 tk item_move(c: i32, i: i32, dx: f64, dy: f64) void
+1.0.0 tk item_set_str(c: i32, i: i32, o: i32, value_ptr: [*]const u8, value_len: usize) void
+1.0.0 tk item_set_int(c: i32, i: i32, o: i32, value: i32) void
+1.0.0 tk item_set_f64(c: i32, i: i32, o: i32, value: f64) void
+1.0.0 tk item_set_color(c: i32, i: i32, o: i32, value: i32) void
+1.0.0 tk item_get_str(c: i32, i: i32, o: i32, out_ptr: [*]u8, out_cap: usize) i32
+1.0.0 tk item_delete(c: i32, i: i32) void
+1.0.0 tk item_raise(c: i32, i: i32) void
+1.0.0 tk item_lower(c: i32, i: i32) void
+1.0.0 tk item_bind(c: i32, i: i32, e: i32, callback: i32) void
+1.0.0 tk call(words_ptr: [*]const u8, words_len: usize, out_ptr: [*]u8, out_cap: usize) i32
+1.0.0 tk result(out_ptr: [*]u8, out_cap: usize) i32
+1.0.0 tk log(message_ptr: [*]const u8, message_len: usize) void

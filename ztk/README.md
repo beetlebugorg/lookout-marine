@@ -109,6 +109,7 @@ The core draws each frame out of sight, on the chart thread, and `src/surface.zi
 | `water X Y DISTANCE` gives 48 lengths: how far the charted water goes from a point, in points, at most `DISTANCE`, which is at most 64. The first is straight up on the screen, and the others follow clockwise. On land, and with no chart, each is 0. The ripple of a touch takes it to stay on the water | Q | `lookout_spot_at_logical` `lookout_water_at_spot` |
 | `pin NAME LON LAT`, `unpin NAME`, `pins` gives `NAME {X Y} ...` | A, S | `lookout_geo_to_screen` |
 | `open PATHS`, `close`, `state` gives `none`, `opening`, `open`, or `failed` with the reason. `opening symbols` is the first start on a device, which makes the symbols | A, S | `lookout_open_in_window` `lookout_open_charts_in_window` `lookout_charts_add` `lookout_default_view` `lookout_close` `lookout_atlas_cache_ready` |
+| `draw SOURCE ?BATCH?` draws on the chart under a name, with a batch as in `lookout_overlay_draw`. With no batch all drawings of the name go. A chart that opens has none of them, so a program looks if `opens`, the count of the charts that opened, is another one | A, S | `lookout_overlay_draw` `lookout_overlay_clear` |
 | `memory low` | A | `lookout_memory_warning` |
 
 `go` and `fit` turn `follow` off, as a pan does. Otherwise the next frame takes the chart back to the boat. A `pin` has a name of 64 bytes at most, and there are 64 pins at most.
@@ -235,54 +236,11 @@ There are no commands that toggle. A toggle reads the value and sets the other o
 - The files go into `~/.local/share/lookout-marine/downloads/NOAA` on Linux, as in the old app, so the charts that the old app loaded are there.
 - `<<LookoutNoaa>>` says that `state` changed.
 
-**`lookout::table`**, the tables of the plugins, for example the vessels
-
-| Command | Kind | Core |
-|---|---|---|
-| `list` gives each table with its columns | Q | `lookout_tables_read` `lookout_tables_all` `lookout_table_columns` |
-| `open ID KEY BOOL` says that the table is on the screen | A | `lookout_plugin_table_open` |
-| `rows ID KEY ?-sort COLUMN? ?-down BOOL?` gives the rows in their order | Q | `lookout_table_rows_read` `lookout_table_rows_all` `lookout_table_row_cells` |
-
-- A plugin sends rows only while its table is open, so close it when the page goes.
-- A row is a dict: `id`, `at` with `lon lat` or nothing, and `cells`, one for each column. A value that nobody sent is empty, and never 0. The core gives meters, meters per second, degrees, and seconds.
-- A row with an alarm stays at the top in each order. `app/boat/tables.tcl` is the page.
-
-**`lookout::plugin`**, the plugins and their settings
-
-| Command | Kind | Core |
-|---|---|---|
-| `list` gives each plugin with its state and its settings | Q | `lookout_plugins_read` `lookout_plugins_all` `lookout_plugin_settings` `lookout_plugin_setting_fields` `lookout_plugin_setting_items` |
-| `config ID` gives the values, as a dict | Q | `lookout_plugins_find` `lookout_plugin_item_values` |
-| `config ID DICT` changes the values in `DICT`, and gives all values | Q | `lookout_plugin_config_set` `lookout_plugin_config_get` `lookout_store_set_text` |
-| `grant ID RIGHT BOOL` switches a right of the plugin on or off | Q | `lookout_plugin_grant_set` |
-| `inspect PATH` reads a `.lkplug` file and installs nothing | Q | `lookout_plugin_inspect` |
-| `install PATH` installs it and gives its id | Q | `lookout_plugin_config_saved` `lookout_plugin_install` |
-| `uninstall ID` removes it, with all that it drew and saved | Q | `lookout_plugin_uninstall` |
-| `open PATH` gives a file to the plugin that reads its kind, and says 1, or 0 when no plugin does | Q | `lookout_open_file` |
-
-- A plugin is a dict: `id`, `name`, `version`, `origin`, `live`, `state`, `detail`, `items`, `rights`, and `settings`. Only one with the `origin` `installed` can be uninstalled. `items` has the state of each server or connection: `id`, `state` such as `connected` or `reconnecting`, and `detail`.
-- A right is a dict: `id` such as `net.http`, `about` with a sentence for the person, `on`, and `only` with the servers, ports, or kinds of files that it is good for. A switch works at once, and the next start has it again.
-- `inspect` gives `id`, `name`, `version`, and the sentences as `rights`. When the plugin is there already, `installed` has its `version`, its `origin`, what the new one `adds` and `drops`, what the person switched `off` and stays off, and `older`, which is 1 when the file has an older version. A file that the core refuses is an error with a sentence for the person.
-- **Show `inspect` to the person and ask before `install`.** `install` asks nobody. An update keeps the settings. A right that the person switched off stays off, and a new one is on.
-- A setting is a dict: `key`, `label`, `about`, `kind` (`number`, `toggle`, `text`, or `list`), `section`, `group`, and `value`. A number also has `unit`, `min`, `max`, and `default`. A `list` has its items as `value`, the shape of one item as `fields`, and `max`, `add`, `empty`, `footer`, `switch`, and `services`: what to look for on the network of the boat, each with a `type` such as `_signalk-ws._tcp` and the `values` of an item that comes from there.
-- The app gives each item its `id`, for example `local`, and keeps it. A change of a list sends all items: one that is missing is deleted.
-- A wrong key or value is an error, and then nothing changes.
-- A change works at once. It goes into `settings.json`, and the next start has it again.
-- A plugin does not say when its state changes. A screen that shows the state asks `list` once a second while it is open.
-
-The source of the boat's numbers is a setting of a plugin. This reads a Signal K server on this device:
-
-```tcl
-lookout::plugin config org.beetlebug.signalk {
-    servers {{id local name {This device} host localhost port 3000 websocket 1 enabled 1}}
-} -command saved
-```
+**The plugins** have no command of the core for their settings. The app runs them, installs them, and keeps their settings (`app/guest.tcl`, `app/guest/package.tcl`, `app/guest/settings.tcl`, and [their README](plugins/README.md)). A list among the settings has `services`: what to look for on the network of the boat, each with a `type` such as `_signalk-ws._tcp` and the `values` of an item that comes from there.
 
 The search on the network has no command of its own. `app/boat/nearby.tcl` asks `ztcl::device services` for each type in `services` while the page "Boat data" is open. `src/nearby.zig` has the list of the types that the app may look for, and `NSBonjourServices` of the iPhone has the same list. A new type needs both.
 
 `org.beetlebug.nmea0183` has the list `connections` with `host` and `port` for a gateway with NMEA 0183.
-
-**`lookout::table`**, the tables of the plugins, such as the list of vessels: `list`, `open ID KEY BOOL`, `rows ID KEY`. Core: `lookout_tables_read` `lookout_tables_all` `lookout_plugin_table_open` `lookout_table_rows_read` `lookout_table_rows_all`.
 
 **`lookout::alert`**: `list` is state, because an alarm may not wait for a question. `app/alarm/banner.tcl` shows it, and `app/alarm/sound.tcl` sounds an alarm with `ztcl::audio` (`src/sound.zig`). `ack ID` is an action. `show ID X0 Y0 X1 Y1` is one too: it moves the chart so that the vessel and the boat both lie in this box of the widget. `place ID -command CMD` is a question: the places of its `vessel` and of the `boat` in the widget, in points, and no key for one that nobody knows. An alert is a dict: `id`, `severity` (`notice`, `warning`, `alarm`), `title`, `body`, `plugin`, `raised` in seconds since 1970, `ended` when the danger is over and nobody answered yet, else 0, `acknowledged`, and `place`, 1 when the core knows where its vessel is. The order is of the core: the first one is the most urgent. An alert stays in the list after `ack`, until the danger is over. Core: `lookout_alerts_read` `lookout_alerts_all` `lookout_plugin_alert_ack`.
 
@@ -292,7 +250,7 @@ The search on the network has no command of its own. `app/boat/nearby.tcl` asks 
 - `value PATH ...` gives a list with one dict for each path: `value V age SECONDS state live`, or `state none`. A lost number keeps its old value: show it as old. With no `value`, there is none now, as for a sounder that lost the bottom. A position is no number, so `navigation.position` has its `age` here, and its `state` means nothing: ask `position` for that. The first ask of a path says `none`, and `<<LookoutBoat>>` comes when it is there. Up to 32 paths.
 - The paths of the first screen: `navigation.speedOverGround` in m/s, `navigation.courseOverGroundTrue` in degrees, `environment.depth.belowTransducer` in metres.
 
-**`lookout::setup`**, what the app remembers from start to start: `done ?BOOL?` is state, and 1 after a person went through it one time. The next start has it again, so the app asks one time only. The flow of the core (`lookout_setup_*`) asks at each start with no chart, so the app does not use it. The steps are in `app/start.tcl` and `app/setup/`. `damaged` gives the path of a settings file that would not read at this start and that the core kept, else an empty string; the first page shows it. Core: `lookout_store_flag` `lookout_store_set_flag` `lookout_store_aside`. `full ?BOOL?` is the same for full screen, so a plotter on a boat comes back as it was. `bar ?NAMES?` is the choice of the numbers in the bar, with commas, and empty when the app chooses (`app/hud/change.tcl`).
+**`lookout::setup`**, what the app remembers from start to start: `done ?BOOL?` is state, and 1 after a person went through it one time. The next start has it again, so the app asks one time only. The flow of the core (`lookout_setup_*`) asks at each start with no chart, so the app does not use it. The steps are in `app/start.tcl` and `app/setup/`. `damaged` gives the path of a settings file that would not read at this start and that the core kept, else an empty string; the first page shows it. Core: `lookout_store_flag` `lookout_store_set_flag` `lookout_store_aside`. `full ?BOOL?` is the same for full screen, so a plotter on a boat comes back as it was. `bar ?NAMES?` is the choice of the numbers in the bar, with commas, and empty when the app chooses (`app/hud/change.tcl`). `guests ?TEXT?` is what the person chose for the plugins of `app/guest.tcl`, and `old ID` gives the settings that a plugin had with version 1 of the interface, as JSON.
 
 **`lookout::format`** and **`lookout::parse`**, text for a person and back. `format` has `position LON LAT ?-short BOOL?`, `scale N`, and `band N`. `parse` has `position TEXT` (gives `LON LAT`) and `scale TEXT`, and gives nothing for a wrong text. Core: `lookout_fmt_position` `lookout_fmt_position_compact` `lookout_fmt_scale` `lookout_band_name` `lookout_parse_position` `lookout_parse_scale`.
 
@@ -301,6 +259,8 @@ The search on the network has no command of its own. `app/boat/nearby.tcl` asks 
 **`lookout::build`** gives the day and the commit of the source, such as `2026-12-23, 3e0d5ec`, or nothing when the source has no git.
 
 The licenses need no command: the build puts `vendor/licenses/licenses.json` beside `main.tcl`, and `app/licenses.tcl` reads it. The page About takes the version of the chart engine from the same file.
+
+**`lookout::guest`**: a place in the core for each plugin that the app runs (`app/guest.tcl`). `open ID GRANTS` and `close ID FAULT` are actions. `call ID WHAT HANDLE TEXT MORE ?-command CMD?` is an action, and with `-command` a question: `publish`, `ships`, `alarm`, `alarm-over`, `tcp`, `udp`, `web-socket`, `http`, `send`, `end`, `load`, `save`, or `changed` after the person changed a setting. `take` gives the events of the connections, a list of `{ID HANDLE KIND STATUS BYTES}`. `ships` gives `{FIELDS NAMES}`: 13 numbers for each ship, in the order of `ship-field` in `app/guests/lookout.wit`, and a dict from MMSI to name. Core: `lookout_guest_open` `lookout_guest_close` `lookout_guest_call` `lookout_guest_next` `lookout_ships`.
 
 These parts have no command. The app does them inside: the network (`lookout_set_http_provider` `lookout_http_respond` `lookout_http_respond_chunk`), the size of the chart (`lookout_resize`), the frames (`lookout_frame_kick`), the surface that goes and comes back (`lookout_attach_surface` `lookout_detach_surface`), the settings file at the start (`lookout_store_open` `lookout_set_store`), the sets that the chart draws (`lookout_chart_sets_compose`), and the online charts of an old installation (`lookout_chart_links_import`).
 
@@ -320,8 +280,8 @@ An event says "this changed, read it again". It has no data. Events of the same 
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online list`, `online state`, a picture that was not ready |
 | `<<LookoutNoaa>>` | `noaa state` |
-| `<<LookoutPlugins>>` | `plugin config`, `table list` |
-| `<<LookoutTable>>` | `table rows` of the tables that are open |
+| `<<LookoutGuests>>` | `guest take`: a connection of a plugin that the app runs has something new |
+| `<<LookoutShips>>` | `guest ships` |
 
 - `<<LookoutView>>` comes at most one time for each frame. A readout sets its text only when the text is a new one, so that a still number draws nothing.
 - `<<LookoutBoat>>` also comes when a value gets old, one time. An old value must look old.
@@ -393,11 +353,11 @@ I take 1. The search for servers on the network of the boat can use the DNS-SD c
 ## Build it and add an area
 
 ```sh
-zig build lib plugins                       # in the root of the repository
+zig build lib                       # in the root of the repository
 cd ztk
 zig build test                              # about 20 s, no core and no GPU
 zig build -Doptimize=debug                  # the program zig-out/bin/lookout
-ztk test                                    # the screens, with a stand-in for the core
+ztk test --allow thread,file,channels,package  # the screens, with a stand-in for the core
 ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl    # the commands with the real core
 test/core/all.sh zig-out/bin/lookout CELL.000             # all scripts with the real core, or those you name after it
 ```

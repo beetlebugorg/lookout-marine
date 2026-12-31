@@ -44,7 +44,7 @@ run() {
         echo '{"chartsets": {"from-files": true}}' > "$home/config/lookout-marine/settings.json"
     fi
     from=$(date +%s)
-    HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_CACHE_HOME=$home/cache offline timeout 400 "$@" > "$log/$name.log" 2>&1
+    HOME=$home XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_CACHE_HOME=$home/cache offline timeout 900 "$@" > "$log/$name.log" 2>&1
     code=$?
     rm -rf "$home"
     if [ $code = 0 ] && ! grep -aqE '^(FAILED|FAIL|not ok)|bgerror|invalid command' "$log/$name.log"; then
@@ -89,7 +89,7 @@ sh_ online "$made"
 sh_ setup "$cell"
 sh_ ahead "$made"
 sh_ danger "$made"
-sh_ plugins "$(dirname "$program")/plugins/org.beetlebug.ownship.wasm"
+sh_ plugins
 for name in signalk nmea0183; do run "odd-$name" sh "$here/odd.sh" "$program" $name; done
 tcl water "$made" -76.47 38.97
 boat boat

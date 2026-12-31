@@ -2,7 +2,7 @@
 # The charts of a store of our own, with the real core and a server on this device. The
 # core has the store and its key from the build, so this needs a program of its own:
 #
-#   zig build lib plugins -Dchart-store=http://store.test -Dchart-store-test \
+#   zig build lib -Dchart-store=http://store.test -Dchart-store-test \
 #       -Dchart-store-root=5b6489c9c7fd0dcf50545e7c164886ef40491ec06c7f1b123041797e8117535e
 #   test/core/store.sh zig-out/bin/lookout
 #

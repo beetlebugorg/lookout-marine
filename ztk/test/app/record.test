@@ -1,0 +1,203 @@
+#: allow thread file channels
+# The record of what the plugins did (app/guest/record.tcl).
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+
+# The key of a test is always the same.
+proc record::Random {count} { string repeat k $count }
+close [file tempfile folder record]
+file delete $folder
+proc fresh {} {
+    file delete -force $::folder
+    foreach {v value} {counts {} known {} today {} most 1000000 things 300 found {} lines {}} { set ::record::$v $value }
+    array unset ::record::ends
+    record::start $::folder
+}
+proc written {{name now}} { set f [record::File a $name]; expr {[file exists $f] ? [split [string trimright [guest::Read $f] \n] \n] : ""} }
+proc write {lines {name now}} { set f [open [record::File a $name] w]; fconfigure $f -encoding utf-8 -translation lf; puts $f [join $lines \n]; close $f }
+# The app starts again
+proc again {} { array unset ::record::ends; foreach v {counts known today} { set ::record::$v {} }; record::start $::folder }
+# Whether a label of the open page says TEXT
+proc says {text} {
+    set all .page
+    while {$all ne ""} {
+        set all [lassign $all w]
+        if {![catch { $w cget -text } got] && $got eq $text} { return 1 }
+        lappend all {*}[winfo children $w]
+    }
+    return 0
+}
+# {STATE LINES WHERE WHY} of a check
+proc checked {} { set ::ready 0; record::check a {set ::ready 1}; while {!$::ready} { vwait ::ready }; return $::record::found }
+proc told {{name now}} { lmap line [written $name] { set r [ztcl::json parse $line]; list [dict get $r what] [dict get $r about] [dict get $r times] [dict get $r bytes] } }
+
+test record-1 {the first time gives a line at once, and the next times one sum} -setup fresh -body {
+    foreach i {1 2 3} { record::did a did read-boat navigation.position }
+    record::did a refused tcp tcp
+    record::sums
+    record::sums
+    record::did a did read-boat navigation.position
+    record::did a did read-boat navigation.position
+    record::sums
+    list [told] [told first] [checked]
+} -result {{{did navigation.position 1 0} {did navigation.position 2 0} {did navigation.position 2 0}} {{refused tcp 1 0}} {whole 4 {} {}}}
+
+test record-2 {it counts the bytes of a connection} -setup fresh -body {
+    record::did a did tcp 10.0.0.4:10110
+    record::more a did tcp 10.0.0.4:10110 500
+    record::more a did tcp 10.0.0.4:10110 24
+    record::sums
+    told
+} -result {{did 10.0.0.4:10110 1 0} {did 10.0.0.4:10110 0 524}}
+
+proc four {} { foreach about {one two three four} { record::did a did store $about } }
+
+test record-3 {a line that somebody changed shows} -setup { fresh; four } -body {
+    write [lreplace [written] 1 1 [string map {two owt} [lindex [written] 1]]]
+    checked
+} -result {wrong 4 2 {its text is not the one that was signed}}
+
+test record-4 {a line that somebody took out shows} -setup { fresh; four } -body {
+    write [lreplace [written] 1 1]
+    checked
+} -result {wrong 3 2 {a line before it is gone}}
+
+test record-5 {a line with the key of somebody else shows} -setup { fresh; four } -body {
+    set mine [list $::record::seed $::record::key]
+    set ::record::seed [string repeat x 32]
+    set ::record::key [binary encode hex [ztcl::crypto pubkey ed25519 $::record::seed]]
+    record::did a did store five
+    lassign $mine ::record::seed ::record::key
+    checked
+} -result {wrong 5 5 {another device signed it}}
+
+test record-5.1 {what somebody adds behind the signature shows, and the next line is not tied to it} -setup { fresh; four } -body {
+    set last [lindex [written] end]
+    write [lreplace [written] end end "[string range $last 0 end-1],\"what\":\"did\",\"about\":\"good.example\"\}"]
+    set all [list [checked]]
+    again
+    record::did a did store five
+    lappend all [checked] [dict get [ztcl::json parse [lindex [written] end]] prev]
+} -result {{wrong 4 4 {it is no line of a record}} {wrong 5 4 {it is no line of a record}} 0000000000000000000000000000000000000000000000000000000000000000}
+
+test record-5.2 {a line from the record of another plugin or of the other file shows, and so does a start that is gone} -setup fresh -body {
+    record::did b did store one
+    file mkdir [file dirname [record::File a now]]
+    file copy [record::File b now] [record::File a now]
+    set all [list [lindex [checked] 3]]
+    four
+    file delete [record::File a now]
+    again
+    record::did a allowed store ""
+    file copy [record::File a first] [record::File a now]
+    lappend all [lindex [checked] 3]
+    file delete [record::File a now]
+    again
+    four
+    write [lrange [written] 1 end]
+    lappend all [lindex [checked] 3]
+} -result {{it belongs to another record} {it belongs to another record} {the lines before it are gone}}
+
+test record-6 {the next start goes on, also after a line that the power cut} -setup { fresh; four } -body {
+    set f [open [record::File a now] a]
+    puts -nonewline $f "\{\"n\":5,\"at\":17"
+    close $f
+    again
+    record::did a did store five
+    list [checked] [lindex [told] end]
+} -result {{whole 5 {} {}} {did five 1 0}}
+
+test record-7 {a full file gets old, and the check goes over all of them} -setup { fresh; set ::record::most 900 } -body {
+    foreach about {one two three four five six} { record::did a did store $about }
+    set all [list [llength [glob -directory $::record::folder/a *.jsonl]] [checked]]
+    # The oldest of five files goes, and the rest is still whole.
+    foreach about {seven eight nine ten eleven twelve} { record::did a did store $about }
+    lappend all [llength [glob -directory $::record::folder/a *.jsonl]] [lrange [checked] 0 1]
+} -result {3 {whole 6 {} {}} 5 {whole 10}}
+
+test record-7.1 {a plugin with many names cannot push out what the person allowed, what the app refused, or the lines of another plugin} -setup {
+    fresh
+    set ::record::most 3000
+    set ::record::things 20
+} -body {
+    record::did b did store mine
+    record::did a allowed tcp ""
+    record::did a refused tcp ""
+    record::reached a http tides.example.org
+    record::reached a http tides.example.org
+    for {set hour 0} {$hour < 6} {incr hour} {
+        for {set i 0} {$i < 40} {incr i} { record::did a did store "$hour-$i"; record::did a tried http "$hour-$i.example.org" }
+        record::sums
+    }
+    list [told first] [lindex [checked] 0] [file size [record::File b now]] [string match "*mine*" [guest::Read [record::File b now]]] \
+        [expr {[tcl::mathfunc::max {*}[lmap f [glob -directory $::record::folder/a *.jsonl] { file size $f }]] < 20000}]
+} -result {{{allowed {} 1 0} {refused {} 1 0} {did tides.example.org 0 0}} whole 477 1 1}
+
+test record-8 {only the user can read the key and the record} -setup { fresh; four } -body {
+    lmap f {key a/now.jsonl} { string range [file attributes [file join $::record::folder $f] -permissions] end-2 end }
+} -result {600 600}
+
+test record-9 {with no room to write, the plugins go on and the page says it} -setup { fresh; core::screen; screen::open } -body {
+    set ::record::folder $::record::folder/key/no
+    record::did org.example.a did draw ""
+    page::open Record org.example.a
+    drive::Settle
+    list [expr {$::record::fault ne ""}] [says "The app cannot write the record"]
+} -cleanup { page::close; drive::reset } -result {1 1}
+
+test record-10 {what a plugin writes names what it uses, and never a value or a password} -setup fresh -body {
+    lmap {name args} {
+        publish {src {navigation.position environment.depth.belowTransducer} {{1 2} 3} 0} value navigation.position store-set {key secret} bar {Wind 12 kn good}
+        alarm {k alarm Fire {in the engine} 0} layer-line {1 2 3} ships {} alarm-over {k x}
+    } { guest::About $name $args }
+} -result {{navigation.position environment.depth.belowTransducer} navigation.position key Wind Fire {{}} {{}} {}}
+
+test record-11 {a URL gives only its server} -body {
+    lmap url {https://me:word@example.org:8080/a?token=9 ws://boat.local/x http://[::1]/ nothing} { guest::Host $url }
+} -result {example.org:8080 boat.local {[::1]} ?}
+
+test record-11.1 {a server is the one of the manifest, or it counts with no name} -setup {
+    fresh
+    set ::guest::all {a {hosts {http {tides.example.org local} tcp local udp 2000}}}
+} -body {
+    lmap {how where} {http Tides.example.org:8080 http evil.example http 192.168.1.4:80 http {[::1]:80} http {[2001:db8::1]} tcp signalk.local:10110 tcp 8.8.8.8:53 udp 2000 udp 2001 web-socket tides.example.org} {
+        guest::Server a $how $where
+    }
+} -cleanup { set ::guest::all {} } -result {tides.example.org {} local local {} local {} 2000 {} {}}
+
+test record-11.2 {a server that got a URL is in the record that never gets old, and an answer with its bytes too} -setup {
+    fresh
+    core::screen
+    set ::guest::all {a {id a name A module "" rights http hosts {http {tides.example.org slow.example.org}}}}
+    set ::guest::part panel
+    # No plugin runs that takes the answer.
+    set was [info body guest::Hands]
+    proc guest::Hands args {}
+} -body {
+    foreach {url number status bytes} {https://tides.example.org/a?b 7 200 12345 https://slow.example.org/x 8 0 ""} {
+        set handle [guest::do::http-get a $url 5]
+        guest::Opens a $handle ok $number
+        guest::Hear a $handle closed $status $bytes
+    }
+    record::sums
+    list [told first] [told]
+} -cleanup { proc guest::Hands {id handle} $was; set ::guest::all {}; set ::guest::watches {} } -result {{{tried tides.example.org 0 0} {did tides.example.org 0 0} {tried slow.example.org 0 0}} {{tried tides.example.org 1 0} {did tides.example.org 1 0} {tried slow.example.org 1 0} {did tides.example.org 0 5}}}
+
+test record-12 {the page has what was not allowed first, in the words of a sailor} -setup {
+    fresh
+    core::screen
+    screen::open
+    foreach id [dict keys $::guest::works] { guest::Rest $id }
+    record::did org.example.a did read-boat navigation.speedOverGround
+    record::did org.example.b did draw ""
+    record::did org.example.a refused tcp tcp
+    record::reached org.example.a http local
+    page::open Record org.example.a
+    record::check org.example.a {page::refresh Record}
+    set ::until [expr {[clock milliseconds] + 5000}]
+    while {$::record::found eq "" && [clock milliseconds] < $::until} { after 5; update }
+    drive::Settle
+} -body {
+    list [lmap text {"The record is whole" "It wanted this, and the app said no" "Connect to instruments" "Read: speed over ground" "Got data from the network of your boat" "Drew on the chart"} { says $text }]
+} -cleanup { page::close; drive::reset } -result {{1 1 1 1 1 0}}
+
+file delete -force $folder

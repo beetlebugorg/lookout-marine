@@ -7,7 +7,7 @@
 //! own.
 
 const std = @import("std");
-const lk = @import("lk2");
+const lk = @import("nav");
 
 /// Positions a `Track` keeps before the oldest is dropped.
 pub const max_points: usize = 600;

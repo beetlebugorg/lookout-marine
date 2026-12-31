@@ -3,7 +3,7 @@
 A test starts the window of the app with no screen and uses it as a person does. It needs only the program `ztk` (1.0.0-beta.30 or newer): no GPU, no chart, and no display.
 
 ```sh
-cd ztk && ztk test                                           # the screens of the app
+cd ztk && ztk test --allow thread,file,channels,package  # the screens of the app
 cd ztk/test && ztk test                                      # the driver itself
 ztk --headless --allow file,channels features.tcl -count     # how many features work, such as "22 of 133"
 ztk --headless --allow file,channels features.tcl -each      # a word for each one, with its tests

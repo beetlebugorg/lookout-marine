@@ -46,7 +46,7 @@ test ships.words-3 {an alarm goes before all others, and it is red} -body {
 proc both {rows reports} {
     lmap size {390x844 1280x800} {
         fleet $size {} setup_bar speed,depth,ships
-        set ::core::table $rows
+        vessels $rows
         dict set ::core::values ais.reports $reports
         core::tell Boat; drive::Settle; ships::Look; drive::Settle
         list [says_now] [expr {"danger" in [ztk::class .bar.ships.text]}] [dict get [ztk::accessible .bar.ships.text] -name]
@@ -105,7 +105,8 @@ test ships.words-6 {a buoy and a coast station are no ships, and an old ship has
 test ships.words-7 {with no position of the boat there is no distance, and with the plugin off it says so} -body {
     fleet 390x844 [list [ship 1 A 899000001 "" "" "" unknown] [ship 2 B 899000002 "" "" "" unknown]]
     set out [list [lrange [says_now] 1 2]]
-    ships::Got $::ships::turn error "no such table"
+    set ::guest::judged {}
+    ships::Look
     lappend out [lindex [says_now] 1]
 } -result {{{2 ships} {distance unknown}} {Ships are off}}
 
@@ -114,7 +115,8 @@ test ships.words-8 {a list that opened a moment ago is empty, and that is not th
     set ::ships::known wait
     set ::ships::patience 100000
     set ::ships::opened [clock milliseconds]
-    ships::Got $::ships::turn ok {}
+    set ::guest::judged {}
+    ships::Ask
     ships::Write; lindex [says_now] 1
 } -result {– –}
 
@@ -140,17 +142,6 @@ test ships.press-1 {a press opens the list above it and lights it, and the next 
     }
     lsort -unique $out
 } -result {{0 0} {Table 1 1}}
-
-test ships.press-2 {the plugin goes on with its list when the page closes, and stops when the part goes} -body {
-    fleet 390x844 [list $::pilot]
-    ships::Pressed; drive::Settle
-    page::close; drive::Settle
-    set out $::core::open
-    dict set ::core::values ais.reports {state none}
-    core::tell Boat; drive::Settle
-    table::open; drive::Settle; table::Ask; drive::Settle; page::close; table::Ask; drive::Settle
-    lappend out $::core::open
-} -result {1 0}
 
 test ships.press-3 {with no data a press opens the page where a person connects it} -body {
     fleet 390x844 {} setup_bar speed,ships

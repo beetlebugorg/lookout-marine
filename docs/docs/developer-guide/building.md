@@ -27,10 +27,10 @@ These steps are for Ubuntu 24.04 and for Debian 13.
    sudo apt install libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
    ```
 
-2. Build the core and the plugins:
+2. Build the core:
 
    ```sh
-   zig build lib plugins -Doptimize=fast
+   zig build lib -Doptimize=fast
    ```
 
    The first time takes some minutes, with nothing on the screen for most of it.
@@ -163,7 +163,7 @@ or `charttable` lies beside it. To try a change of your own in one of them, name
 folder:
 
 ```sh
-zig build lib plugins -Doptimize=fast --fork=../tile57
+zig build lib -Doptimize=fast --fork=../tile57
 ```
 
 The build prints the folder and its commit. After a change that draws a symbol in another
@@ -173,7 +173,7 @@ way, delete Lookout's folder for symbols in the cache, as it keeps the old ones.
 
 | Command | What it tests | What it needs |
 |---|---|---|
-| `zig build test` in the root | The core and the plugin host | A Vulkan driver |
+| `zig build test` in the root | The core | A Vulkan driver |
 | `zig build test` in `ztk/` | The commands and the threads, with a stand-in for the core | Nothing more |
 | `ztk test` in `ztk/` | Each screen, with a stand-in for the core | The program `ztk` |
 | `ZTK_HEADLESS=1 zig-out/bin/lookout test/core/chart.tcl` in `ztk/` | The app and the real core together | The app |
@@ -185,7 +185,7 @@ from the commit that Lookout uses:
 cd ztk/zig-pkg/ztk-*/
 zig build -Doptimize=debug --prefix ~/ztk
 cd ../..
-~/ztk/bin/ztk test
+~/ztk/bin/ztk test --allow thread,file,channels,package
 ```
 
 This `ztk` builds in 4 minutes. With it all screens take 9 minutes, so give it the one
@@ -196,9 +196,9 @@ file that you work on, such as `test/app/chart.test`. For all of them, build it 
 
 | What you see | What to do |
 |---|---|
-| `the app needs the core` or a missing `liblookout_marine.a` | Build the core first: `zig build lib plugins` in the root. |
-| `The core in zig-out/lib is from other sources than these` | After a pull or a change of branch, build the core again: `zig build lib plugins -Doptimize=fast` in the root. |
+| `the app needs the core` or a missing `liblookout_marine.a` | Build the core first: `zig build lib` in the root. |
+| `The core in zig-out/lib is from other sources than these` | After a pull or a change of branch, build the core again: `zig build lib -Doptimize=fast` in the root. |
 | `glslc` is not found | Install it. On Ubuntu it is the package `glslc`. |
 | The build stops while it gets a package | Run `zig build --fetch=all` in the root and in `ztk/`, and build again. |
 | The app reports that it has no Vulkan | Install `mesa-vulkan-drivers`, or the driver of your GPU. |
-| The boat data is empty, and Settings has no page for ships | The plugins are not there. Run `zig build plugins` in the root, and build the app again. |
+| The boat data is empty, and Settings has no page for ships | The plugins are not there. `app/guests` must be beside the scripts of the app. |

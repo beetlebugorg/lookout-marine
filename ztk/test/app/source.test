@@ -1,0 +1,298 @@
+#: allow thread
+# The two plugins that bring the instruments of the boat, NMEA 0183 and Signal K, with the
+# true module in its thread and the connection of the core made up. These are the cases of
+# test/instruments_host.zig, nmea_multi.zig, and signalk_host.zig, which have the plugins of
+# the first interface.
+#
+# The core chooses between the connections, and it says when a value is old. Here it counts
+# what a plugin gives, and what it keeps back.
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+source [file join [file dirname [file normalize [info script]]] plugin.tcl]
+
+# The bytes come, and the plugin has worked on them.
+proc comes {bytes} { hears data $bytes; soon 0 { busy } }
+proc busy {} { llength [lmap w [dict values [dict getdef $::guest::watches $::source {}]] { if {![dict get $w busy]} continue; set w }] }
+proc sentences {args} { comes [nmea {*}$args] }
+
+proc nmea_row {{mmsi ""}} { gateway [list mmsi $mmsi]; guest::Listen; own_clock; hears opened }
+proc signalk_row {{mmsi ""} {websocket 1}} {
+    source_on signalk servers [list id a name "" host 10.0.0.5 port 3000 websocket $websocket mmsi $mmsi enabled 1] [expr {$websocket ? "web-socket" : "tcp"}]
+    guest::Listen
+    own_clock
+    hears opened
+    comes "{\"name\":\"made up\",\"version\":\"2.0.0\",\"roles\":\[\"master\"\],\"self\":\"vessels.urn:mrn:signalk:uuid:11111111-2222-4333-8444-555555555555\",\"timestamp\":\"2026-08-25T12:00:00.000Z\"}\r\n"
+}
+# One value of the boat from a Signal K server, with the SOURCE that measured it
+proc delta {source path value {time ""}} {
+    set stamp [expr {$time eq "" ? "" : ",\"timestamp\":\"2026-08-25T$time.000Z\""}]
+    comes "{\"context\":\"vessels.self\",\"updates\":\[{\"\$source\":\"$source\"$stamp,\"values\":\[{\"path\":\"$path\",\"value\":$value}\]}\]}\r\n"
+}
+proc sk_place {lat} { return "{\"latitude\":$lat,\"longitude\":-76.45}" }
+proc sk_ship {mmsi lat {time ""}} {
+    set stamp [expr {$time eq "" ? "" : ",\"timestamp\":\"2026-08-25T$time.000Z\""}]
+    comes "{\"context\":\"vessels.urn:mrn:imo:mmsi:$mmsi\",\"updates\":\[{\"\$source\":\"radio.AI\"$stamp,\"values\":\[{\"path\":\"navigation.position\",\"value\":[sk_place $lat]}\]}\]}\r\n"
+}
+
+# All values that the plugin gave for PATH, in their order
+proc gave {path} {
+    set all {}
+    foreach c [asked publish] {
+        foreach u [dict get [ztcl::json parse -null "" [lindex $c 1]] updates] { if {[dict get $u path] eq $path} { lappend all [dict get $u value] } }
+    }
+    return $all
+}
+proc says {id} { guest::Says $id }
+proc lats {} { lmap at [gave navigation.position] { if {[dict exists $at lat]} { format %.2f [dict get $at lat] } else { string cat none } } }
+proc bows {} { lmap v [gave navigation.headingTrue] { format %.1f $v } }
+# The ships that the plugin gave: the last three digits of each
+proc ships {} {
+    set all {}
+    foreach c [asked ships] { foreach t [dict get [ztcl::json parse -null "" [lindex $c 1]] targets] { lappend all [string range [dict get $t mmsi] end-2 end] } }
+    return $all
+}
+proc forget {} { set ::core::calls {} }
+
+# A place from one of two receivers, at SECOND of 12 o'clock. The first is at 38.50, and the
+# second at 38.75.
+proc fix {who second {rest ""}} {
+    lassign [dict get {first {GP 3830.000} second {GN 3845.000}} $who] talker lat
+    sentences "\$${talker}RMC,1200[format %02d $second].00,A,$lat,N,07628.000,W,5.0,90.0,250826,[expr {$rest eq "" ? ",," : $rest}]A"
+}
+
+# ---- Two receivers
+
+test source-1 {two receivers behind one gateway do not make the boat jump} -setup nmea_row -body {
+    foreach second {1 2 3} { fix first $second; fix second $second }
+    set all [list [lats]]
+    # The second one gets the boat after 5 seconds of silence, and not before.
+    forget
+    passes 4; fix second 7
+    lappend all [lats]
+    passes 1.1; fix second 8
+    lappend all [lats]
+    # The first one comes back, and it waits its turn as well.
+    fix first 9; fix second 9; fix first 10
+    lappend all [lats]
+} -cleanup unplug -result {{38.50 38.50 38.50} {} 38.75 {38.75 38.75}}
+
+test source-2 {two receivers behind one Signal K server do not make the boat jump} -setup signalk_row -body {
+    foreach t {1 2 3} { delta gps.GP navigation.position [sk_place 38.5]; delta gps.GN navigation.position [sk_place 38.75] }
+    set all [list [lats]]
+    forget
+    passes 4; delta gps.GN navigation.position [sk_place 38.75]
+    lappend all [lats]
+    passes 1.1; delta gps.GN navigation.position [sk_place 38.75]
+    delta gps.GP navigation.position [sk_place 38.5]
+    lappend all [lats]
+} -cleanup unplug -result {{38.50 38.50 38.50} {} 38.75}
+
+test source-3 {a server that mixes our own transponder into the boat does not move it} -setup signalk_row -body {
+    # It is better than no position, and the GPS does not wait for it.
+    delta radio.AI navigation.position [sk_place 38.6]
+    foreach t {1 2} { delta gps.GP navigation.position [sk_place 38.5]; delta radio.AI navigation.position [sk_place 38.6] }
+    lats
+} -cleanup unplug -result {38.60 38.50 38.50}
+
+# ---- A receiver that hangs
+
+test source-4 {a GPS that hangs and repeats its last sentence gives no position} -setup nmea_row -body {
+    foreach t {1 2 3} { passes 1; fix first 0 }
+    set all [list [lats]]
+    # The other receiver takes over, and the first one works again when its time moves.
+    passes 5; fix second 9; fix first 0
+    lappend all [lats]
+    passes 6; fix first 15
+    lappend all [lats]
+} -cleanup unplug -result {38.50 {38.50 38.75} {38.50 38.75 38.50}}
+
+test source-5 {a GPS that hangs behind a Signal K server gives no position} -setup signalk_row -body {
+    foreach t {1 2 3} { passes 1; delta gps.GP navigation.position [sk_place 38.5] 11:59:59 }
+    set all [list [lats]]
+    passes 1; delta gps.GP navigation.position [sk_place 38.5] 12:00:04
+    lappend all [lats]
+    # The server says that the receiver has none now.
+    delta gps.GP navigation.position null 12:00:05
+    lappend all [lats]
+} -cleanup unplug -result {38.50 {38.50 38.50} {38.50 38.50 none}}
+
+# ---- The compass
+
+test source-6 {a magnetic compass turns the bow with the variation of the GPS, and a true one takes over at once} -setup nmea_row -body {
+    # 10 and 12.3 degrees W is 357.7, and not -2.3.
+    fix first 1 12.3,W,
+    sentences {$HCHDM,10.0,M}
+    sentences {$HCHDG,50.0,,,,}
+    set all [list [bows]]
+    sentences {$HEHDT,200.0,T}
+    sentences {$HCHDM,10.0,M}
+    lappend all [bows]
+} -cleanup unplug -result {{357.7 37.7} {357.7 37.7 200.0}}
+
+test source-7 {the same behind a Signal K server} -setup signalk_row -body {
+    # 90 degrees, and 10 to the west
+    delta gps.GP navigation.magneticVariation -0.17453292519943295
+    delta compass.HC navigation.headingMagnetic 1.5707963267948966
+    bows
+} -cleanup unplug -result 80.0
+
+test source-8 {with no variation a magnetic heading is never given as a true one} -setup nmea_row -body {
+    fix first 1
+    sentences {$HCHDM,10.0,M}
+    list [gave navigation.headingMagnetic] [bows]
+} -cleanup unplug -result {10.0 {}}
+
+# ---- Our own transponder
+
+set us =IFar000lJQtlpFCD83IRht0000
+# The same report 100 m to the north, and 11 km
+set us_near =IFar000lJQtlpFCF?3IRht0000
+set us_far =IFar000lJQtlpFFvP3IRht0000
+proc ais {kind args} { comes [string map {\$ !} [nmea {*}[lmap p $args { string cat "\$AI$kind,1,1,,A," [expr {[string index $p 0] eq "=" ? "1$p" : $p}] ",0" }]]] }
+set stranger B=IFWsh0?6`O6V5TjPmDI3P4h000
+# The place of `us`, from the GPS
+set our_fix {$GPRMC,120001.00,A,3858.512,N,07628.170,W,5.2,87.0,250826,,,A}
+
+test source-9 {our transponder does not come back as a ship, and a tender with our number does} -setup nmea_row -body {
+    ais VDO $us
+    ais VDM $us $stranger
+    set all [list [ships]]
+    ais VDM $us_near
+    lappend all [ships]
+} -cleanup unplug -result {303 {303 808}}
+
+test source-10 {our number on the row hides our transponder, and only that} -body {
+    lmap {mmsi place reports} {
+        "899 000 808" 1 {us stranger us_far}
+        899000808 0 us
+        899000111 1 us
+    } {
+        nmea_row $mmsi
+        if {$place} { sentences $our_fix }
+        ais VDM {*}[lmap r $reports { set ::$r }]
+        set all [ships]
+        unplug
+        set all
+    }
+} -result {{303 808} 808 808}
+
+test source-11 {our transponder does not come back from a Signal K server, and a real ship with our number does} -body {
+    lmap {mmsi says} {"" 1 899000808 0} {
+        signalk_row $mmsi
+        if {$says} { delta defaults "" {{"mmsi":"899000808"}} }
+        delta gps.GP navigation.position [sk_place 38.97]
+        sk_ship 899000808 38.97
+        sk_ship 899000303 38.97
+        set all [list [ships]]
+        sk_ship 899000808 39.07
+        lappend all [ships]
+        unplug
+        set all
+    }
+} -result {{303 {303 808}} {303 {303 808}}}
+
+# ---- What it reads
+
+test source-12 {the name of a ship comes in two pieces with different numbers, and in one of class B} -setup nmea_row -body {
+    foreach line {
+        "!AIVDM,1,1,,,1=IFar000lJQtlpFCD83IRht0000,0*15" "!AIVDM,1,1,,B,B=IFWsh0?6`O6V5TjPmDI3P4h000,0*5B"
+        "!AIVDM,2,1,4,,5=IFar000000EP4m33==0D<dhDB0dEA@hD0000163064440008hCSPD3k2Dh,0*52" "!AIVDM,2,2,5,,00000000000,2*60"
+        "!AIVDM,1,1,,B,H=IFWsi=0D<dhDB1@D50u@000000,0*68"
+    } { comes $line\r\n }
+    set names {}
+    foreach c [asked ships] { foreach t [dict get [ztcl::json parse -null "" [lindex $c 1]] targets] { if {[dict exists $t name]} { dict set names [dict get $t mmsi] [dict get $t name] } } }
+    set names
+} -cleanup unplug -result {899000808 {SPECKLED KETTLE} 899000303 {SPECKLED TEAPOT}}
+
+test source-13 {a report with no course and no heading takes the old ones away} -setup nmea_row -body {
+    # 360 for the course and 511 for the heading
+    comes "!AIVDM,1,1,,A,11mg=5@01TP4WqPFD>@>4?v00000,0*2C\r\n"
+    regexp -all -inline {"(?:sog|cog|heading)":[^,\}]+} [lindex [asked ships] 0 1]
+} -cleanup unplug -result {{"sog":5.144444444444445} {"cog":null} {"heading":null}}
+
+test source-14 {the transducers, the water, and the log are in SI units} -setup nmea_row -body {
+    sentences {$IIXDR,C,,C,AIRTEMP,A,3.4,D,HEEL,A,1.9,D,TRIM,P,,B,BARO,A,-2.2,D,RUDDER} {$IIMTW,17.9,C} {$VWVLW,1234.5,N,12.3,N}
+    lmap path {navigation.attitude.roll navigation.attitude.pitch steering.rudderAngle environment.water.temperature navigation.log navigation.trip.log} { format %.2f [gave $path] }
+} -cleanup unplug -result {3.40 1.90 -2.20 291.05 2286294.00 22779.60}
+
+test source-15 {a Signal K server gets one question for all ships, with the end of a line only on a plain connection} -body {
+    lmap websocket {0 1} {
+        signalk_row "" $websocket
+        set text [lindex [asked send] 0 1]
+        set all [lmap part [list {"context":"*"} {"path":"navigation.position"} {"path":""} {"path":"*"} eriod \r\n] { expr {[string first $part $text] >= 0} }]
+        unplug
+        set all
+    }
+} -result {{1 1 1 0 0 1} {1 1 1 0 0 0}}
+
+test source-16 {a value from the memory of a server is as old as its instrument} -setup signalk_row -body {
+    # 22 seconds before the hello
+    delta dev.SD environment.depth.belowTransducer 3.4 11:59:38
+    delta gps.GP navigation.position [sk_place 38.5] 11:59:38
+    sk_ship 899000303 38.97 11:59:38
+    delta dev.HE navigation.speedOverGround 2.5 12:00:00
+    set now [clock milliseconds]
+    lmap c [concat [asked publish] [asked ships]] { regexp {"ts":(\d+)} [lindex $c 1] - ts; expr {($now - $ts + 500) / 1000} }
+} -cleanup unplug -result {22 22 0 22}
+
+# ---- Two connections
+
+test source-17 {two gateways are two sources, and the switch or the end of one leaves the other alone} -setup nmea_row -body {
+    set row {name "" host 10.0.0.5 port 10110 mmsi ""}
+    set choose { guest::Choose org.beetlebug.nmea0183 connections [lmap {id on} $rows { list id $id {*}$row port [dict get {a 10110 b 10111} $id] enabled $on }] }
+    set rows {a 1 b 1}; eval $choose
+    soon 2 { llength [asked tcp] }
+    set handles [lsort -integer [dict keys [dict filter [dict get $guest::watches $source] script {h w} { expr {[dict get $w kind] eq "net"} }]]]
+    set all [llength $handles]
+    guest::Hear $source [lindex $handles 1] opened 0 ""
+    foreach h $handles deg {100 200} { guest::Hear $source $h data 0 [nmea "\$HEHDT,$deg.0,T"] }
+    soon 2 { llength [asked publish] }
+    lappend all [llength [lsort -unique [lmap c [asked publish] { dict get [ztcl::json parse -null "" [lindex $c 1]] source }]]] [bows]
+    # The person switches the second one off, and then it goes.
+    set rows {a 1 b 0}; eval $choose
+    lappend all [soon {waiting {It is off}} { stated b }] [lindex [stated a] 0] [dict exists $guest::watches $source [lindex $handles 1]]
+    set rows {a 1}; eval $choose
+    lappend all [soon "" { stated b }] [dict exists $guest::watches $source [lindex $handles 0]] [llength [asked tcp]]
+} -cleanup unplug -result {2 2 {100.0 200.0} {waiting {It is off}} running 0 {} 1 2}
+
+# ---- A fault
+
+test source-18 {after a fault the plugin comes back with its connections, and the core hears of each fault} -setup {
+    nmea_row 899000808
+    set was $guest::pauses
+    set guest::pauses {50 60 70}
+    set guest::tries {}
+} -body {
+    guest::Fault $source "wasm trap: unreachable"
+    set all [list [lrange [lindex [core::calls {guest close *}] end] 3 end] [dict exists $guest::works $source] [says $source]]
+    # It dials the same gateway, and it has the number of the row.
+    set ::link [dialed 2]
+    own_clock
+    hears opened
+    lappend all [lrange [lindex [asked tcp] end] 1 2]
+    sentences $our_fix
+    ais VDM $us $stranger
+    lappend all [ships]
+} -cleanup { set guest::pauses $was; set guest::tries {}; unplug } -result {1 0 {It had a fault} {10.0.0.5 10110} 303}
+
+test source-19 {the fourth fault in five minutes is the end, and a fault after five good minutes counts as the first} -setup {
+    nmea_row
+    set was $guest::pauses
+    set guest::pauses {50 60 70}
+    set guest::tries {}
+} -body {
+    set all {}
+    foreach n {1 2 3} {
+        guest::Fault $source "wasm trap: unreachable"
+        lappend all [soon 1 { dict exists $guest::works $source }]
+    }
+    # The third one was more than five minutes ago.
+    dict set guest::tries $source [list 3 [expr {[clock milliseconds] - 300001}]]
+    guest::Fault $source "wasm trap: unreachable"
+    lappend all [soon 1 { dict exists $guest::works $source }] [lindex [dict get $guest::tries $source] 0]
+    foreach n {2 3} { guest::Fault $source "wasm trap: unreachable"; soon 1 { dict exists $guest::works $source } }
+    guest::Fault $source "wasm trap: unreachable"
+    after 200 {set ::go 1}; vwait ::go
+    # The core has other words for the last one.
+    lappend all [lmap c [core::calls {guest close *}] { lindex $c end }]
+    lappend all [dict exists $guest::works $source] [regexp {stopped and does not start again} [.note.text cget -text]]
+} -cleanup { set guest::pauses $was; set guest::tries {}; set guest::stopped {}; screen::note ""; unplug } -result {1 1 1 1 1 {1 1 1 1 1 1 2} 0 1}

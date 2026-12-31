@@ -1,0 +1,26 @@
+{
+  "id": "org.beetlebug.nmea0183",
+  "name": "NMEA 0183",
+  "version": "2.0.0",
+  "api": "1.0.0",
+  "rights": ["tcp", "write-boat", "write-ships", "alarm"],
+  "hosts": {"tcp": ["local"]},
+  "work": true,
+  "settings": [
+    {
+      "key": "connections", "label": "Connections", "group": "Connections", "page": "connections", "kind": "list", "max": 8,
+      "add": "Add Connection",
+      "empty": "No connections yet.",
+      "footer": "Give the address of your instrument network's gateway. Most WiFi gateways serve NMEA 0183 on port 10110. Everything turned on here feeds the same chart.",
+      "switch": "enabled",
+      "services": [{"type": "_nmea-0183._tcp", "values": {}}],
+      "fields": [
+        {"key": "name", "label": "Name", "help": "Empty shows the address.", "kind": "text", "optional": true},
+        {"key": "host", "label": "Address", "help": "The name or IP address of your gateway.", "kind": "text"},
+        {"key": "port", "label": "Port", "help": "Often 10110.", "kind": "number", "min": 1, "max": 65535, "default": 10110},
+        {"key": "mmsi", "label": "Your MMSI", "help": "The number of your own AIS. A ship with this number near your boat is not shown.", "kind": "text", "optional": true},
+        {"key": "enabled", "label": "On", "kind": "switch", "default": true}
+      ]
+    }
+  ]
+}

@@ -571,6 +571,17 @@ test "a ship that says that it has no speed gets the one of its places" {
     try t.expectEqual(3, s.get(899000404).?.sog.?);
 }
 
+test "a ship that never sent more than its place gets the speed of its places" {
+    // From Paige, lookout-marine#150: straight to the south with 6 m/s.
+    var s = AisStore.init(t.allocator);
+    defer s.deinit();
+    for (0..8) |i| {
+        const m = 2_000 - 60 * @as(f64, @floatFromInt(i));
+        try s.upsert(.{ .mmsi = 899000404, .lat = 39 + m / 111_195.0, .lon = 1, .ts_ms = 1_000_000 + 10_000 * @as(i64, @intCast(i)) }, 1);
+        if (i >= 3) try t.expectApproxEqAbs(6, s.get(899000404).?.sog.?, 0.05);
+    }
+}
+
 test "a ship at anchor with no speed stands, whatever the error of its GPS" {
     var s = AisStore.init(t.allocator);
     defer s.deinit();

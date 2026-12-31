@@ -28,8 +28,7 @@ env:
   ZIG_VERSION: "0.17.0"
 
 # Two jobs side by side on Linux: the tests of the core, and the app of
-# ztk/ with its tests. The app needs only the plugins of the core, which
-# it builds itself, so the run lasts as long as the longer job. The tests
+# ztk/ with its tests, so the run lasts as long as the longer job. The tests
 # with real charts, and the other systems, run on our own machines.
 #
 # Two caches for each job. The packages (zig-pkg/ and the global cache)
@@ -103,11 +102,8 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sh ztk/test/offline.sh
 
-      # `zig build` does not build the plugins again; `plugins` does.
       - name: Test the core
-        run: |
-          zig build plugins
-          python3 ztk/test/offline.py zig build test
+        run: python3 ztk/test/offline.py zig build test
 
       - name: Save the build cache
         if: always() && github.ref == 'refs/heads/main'
@@ -163,10 +159,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libvulkan-dev libpng-dev libwebp-dev glslc mesa-vulkan-drivers
 
-      # ztk/build.zig installs ../zig-out/plugins, which this makes.
-      - name: Build the plugins
-        run: zig build plugins
-
       # The program `ztk`, which runs the tests of the screens, from the commit
       # that ztk/build.zig.zon names. So the tests and the app have one ztk.
       - name: Build ztk
@@ -185,9 +177,15 @@ jobs:
         working-directory: ztk
         run: |
           export ZTK_HEADLESS=1
-          python3 test/offline.py "$RUNNER_TEMP/ztk/bin/ztk" test test/app/screen.test & a=$!
-          python3 test/offline.py "$RUNNER_TEMP/ztk/bin/ztk" test $(ls test/app/*.test | grep -v screen.test) & b=$!
+          python3 test/offline.py "$RUNNER_TEMP/ztk/bin/ztk" test --allow thread,file,channels,package test/app/screen.test & a=$!
+          python3 test/offline.py "$RUNNER_TEMP/ztk/bin/ztk" test --allow thread,file,channels,package $(ls test/app/*.test | grep -v screen.test) & b=$!
           wait $a && wait $b
+
+      - name: Compare the plugin interface with the last release
+        working-directory: ztk
+        run: |
+          git fetch --quiet --depth 1 origin 'refs/tags/v*:refs/tags/v*'
+          sh plugins/interface.sh
 
       - name: Build the app
         run: |

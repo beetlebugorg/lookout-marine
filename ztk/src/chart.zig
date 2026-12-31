@@ -34,6 +34,7 @@ const c = @import("c.zig");
 const answer = @import("answer.zig");
 const mariner = @import("areas/mariner.zig");
 const state = @import("state.zig");
+const Guests = @import("guests.zig").Guests;
 const Library = @import("library.zig").Library;
 const Noaa = @import("areas/noaa.zig").Noaa;
 const Online = @import("areas/online.zig").Online;
@@ -151,11 +152,11 @@ pub const Chart = struct {
     answers: *answer.Answers,
     shared: state.Shared,
     alerts: state.List,
+    /// The plugins that this app runs
+    guests: Guests,
     library: Library,
     noaa: Noaa,
     online: Online,
-    /// The folder of the plugins that come with the app, or null.
-    plugins: ?[:0]const u8 = null,
     /// The settings file, or null. It ends after `stop`.
     store: ?*c.Store = null,
     /// The settings had a place of the chart when the app started.
@@ -254,6 +255,7 @@ pub const Chart = struct {
         // A job that came after the end, or before a start.
         ch.dropJobs(ch.take(.none).jobs);
         ch.alerts.deinit();
+        ch.guests.deinit();
         ch.library.deinit();
         ch.noaa.state.deinit();
         ch.online.state.deinit();
@@ -311,11 +313,6 @@ pub const Chart = struct {
     /// `command`. The result lies in `arena`, or is static.
     pub fn ask(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype) Allocator.Error!void {
         try ch.question(command, f, args, false);
-    }
-
-    /// As `ask`, for a choice as in `keep`.
-    pub fn askAndKeep(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype) Allocator.Error!void {
-        try ch.question(command, f, args, true);
     }
 
     fn question(ch: *Chart, command: []const u8, comptime f: anytype, args: anytype, kept: bool) Allocator.Error!void {
@@ -459,6 +456,7 @@ pub const Chart = struct {
         // never has to end and start again (lookout-marine#98).
         if (ch.h) |old| ch.shut(old);
         ch.h = new;
+        ch.now.cores += 1;
         ch.forgetFiles();
         // With no memory for the names the next chart opens as a new one.
         for (paths) |p| ch.noteFile(p) catch {
@@ -466,17 +464,8 @@ pub const Chart = struct {
             break;
         };
         ch.alerts_seq = null;
+        ch.guests.forget();
         ch.api.set_wake(new, wake, ch);
-        // Before the plugins load, so each starts with the settings of the person
-        // and not with its defaults.
-        ch.restorePlugins(new);
-        // With none the chart still works, so this is no reason to fail.
-        // The ones of the app come first, so an installed one never takes the
-        // place of one of them.
-        if (ch.plugins) |dir| {
-            _ = ch.api.plugins_load(new, dir.ptr);
-            _ = ch.api.plugins_load_installed(new);
-        }
         ch.resize(ch.size);
         // Before the view: with no other chart, the pictures say where to look.
         ch.pictures.start(ch, new);
@@ -573,21 +562,6 @@ pub const Chart = struct {
         ch.files.clearRetainingCapacity();
     }
 
-    /// Gives each plugin the settings that the person chose before. A plugin
-    /// that is not there keeps its settings in the file.
-    fn restorePlugins(ch: *Chart, h: *c.Handle) void {
-        const store = ch.store orelse return;
-        var n: usize = 0;
-        const ids = ch.api.store_keys(store, c.store_plugins, &n) orelse return;
-        for (ids[0..n]) |id| ch.restorePlugin(h, id orelse continue);
-    }
-
-    /// Gives one plugin its settings of before, also when it loads only later.
-    pub fn restorePlugin(ch: *Chart, h: *c.Handle, id: [*:0]const u8) void {
-        const json = ch.api.store_text(ch.store orelse return, c.store_plugins, id) orelse return;
-        _ = ch.api.config_saved(h, id, json);
-    }
-
     /// Gives the settings to the chart that is open.
     pub fn showMariner(ch: *Chart) void {
         const h = ch.h orelse return;
@@ -655,8 +629,9 @@ pub const Chart = struct {
         ch.h = null;
         ch.forgetFiles();
         ch.alerts_seq = null;
+        ch.guests.forget();
         const pins = ch.now.pin_count;
-        ch.now = .{ .opens = ch.now.opens, .pin_count = pins, .pins = ch.now.pins };
+        ch.now = .{ .opens = ch.now.opens, .cores = ch.now.cores, .pin_count = pins, .pins = ch.now.pins };
     }
 
     pub fn resize(ch: *Chart, size: Size) void {
@@ -950,6 +925,10 @@ pub const Chart = struct {
         const old = ch.shared.get();
         var set = old.changes(s);
         set.LookoutAlerts = ch.readAlerts() catch false;
+        if (ch.h) |h| {
+            set.LookoutGuests = ch.guests.read(ch.api, h);
+            set.LookoutShips = ch.guests.readShips(ch.api, h);
+        }
         // Also with no event: the times of the numbers.
         if (!std.meta.eql(old, s.*)) ch.shared.put(s);
         if (@as(u32, @bitCast(set)) != 0) ch.answers.changed(set);
@@ -1056,6 +1035,7 @@ fn copy(a: Allocator, v: anytype) Allocator.Error!@TypeOf(v) {
 
 test {
     _ = @import("chart_test.zig");
+    _ = @import("areas/setup.zig");
     _ = @import("disk.zig");
     _ = @import("driver.zig");
     _ = @import("heap.zig");

@@ -23,16 +23,13 @@ namespace eval ships {
     variable narrow 0
     # The path with the number of ships and the age of the last report
     variable path ais.reports
-    # {PLUGIN KEY} of the list, its columns, and its rows
-    variable list {org.beetlebug.ais targets}
-    variable keys {name mmsi range brg sog cpa tcpa pass state heard}
+    # The ships, as `table::Read` gives them
     variable rows {}
     # wait before the first answer, then ok, or off
     variable known wait
     variable opened 0
     variable patience 1500
     variable next ""
-    variable turn 0
     variable now {nodata "" "" "" ""}
 }
 
@@ -50,6 +47,7 @@ proc ships::part {w} {
     foreach p [list $w {*}[winfo children $w]] { bindtags $p [linsert [bindtags $p] 1 HudShips]; $p configure -cursor hand2 }
     app::on $w <<LookoutBoat>> ships::Look
     app::on $w <<LookoutPlugins>> ships::Look
+    app::on $w <<LookoutShips>> ships::Look
     Look
 }
 bind HudShips <ButtonRelease-1> { if {%x >= 0 && %y >= 0 && %x < [winfo width %W] && %y < [winfo height %W]} ships::Pressed }
@@ -80,44 +78,35 @@ proc ships::shows {} {
     expr {"noships" ni $marks && ("ships" in $marks || [dict get [Reports] state] ne "none")}
 }
 
-# The plugin sends its rows only while its list is open, and the page of the list closes
-# it. So this asks for both, and only while the part shows.
 proc ships::Look {} {
     variable next
-    variable list
-    variable turn
     variable part
     after cancel $next
     set next ""
-    incr turn
     if {![winfo exists $part]} return
     # The part comes or goes.
     if {[shows] != ([winfo manager $part] ne "")} { set ::screen::form ""; screen::layout }
+    if {[shows] && [dict get [Reports] state] ne "none"} { set next [after 1000 ships::Look]; Ask }
     Write
-    if {![needs]} return
-    set next [after 1000 ships::Look]
-    ::lookout::table open {*}$list 1
-    variable opened
-    if {!$opened} { set opened [clock milliseconds] }
-    ::lookout::table rows {*}$list -command [list ships::Got $turn]
 }
-# 1 while the plugin must keep its list
-proc ships::needs {} { expr {[shows] && [dict get [Reports] state] ne "none"} }
 
-proc ships::Got {mine status value args} {
-    variable turn
+proc ships::Ask {} {
     variable rows
     variable known
     variable opened
     variable patience
-    if {$mine != $turn} return
-    if {$status ne "ok"} { set known off; set rows {}; set opened 0 } else {
-        # A list that opened a moment ago is empty, and that says nothing yet.
-        if {$value eq "" && [clock milliseconds] - $opened < $patience} return
+    set new [table::Read]
+    # The plugin that looks for a collision begins a moment after the app, and so does the
+    # list. Until then nothing is known.
+    if {!$opened} { set opened [clock milliseconds] }
+    set early [expr {[clock milliseconds] - $opened < $patience}]
+    if {![dict size $::guest::judged]} {
+        set rows {}
+        if {!$early} { set known off }
+    } elseif {$new ne "" || !$early} {
         set known ok
-        set rows $value
+        set rows $new
     }
-    Write
 }
 
 # ---- What it says
@@ -127,14 +116,13 @@ proc ships::Got {mine status value args} {
 # on land are none of them.
 proc ships::Ships {} {
     variable rows
-    variable keys
     set out {}
     foreach row $rows {
-        lassign [dict get $row cells] {*}$keys
-        set kind [expr {[string is digit -strict $mmsi] ? [table::Kind $mmsi] : "Ship"}]
+        dict with row {}
+        set kind [table::Kind $id]
         if {$kind in {"Buoy or beacon" "Coast station"}} continue
-        set ahead [expr {$pass eq "ahead" && $cpa ne "" && $state ne "old" && $heard eq "" && ![table::Distress $kind]}]
-        lappend out [list [expr {$ahead ? $cpa : $range}] $ahead $tcpa $state $kind $heard]
+        set ahead [expr {$pass eq "ahead" && $flag ne "Old" && $heard eq ""}]
+        lappend out [list [expr {$ahead ? $cpa : $range}] $ahead $tcpa [string tolower $flag] $kind $heard]
     }
     return $out
 }

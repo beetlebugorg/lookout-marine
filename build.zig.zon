@@ -19,11 +19,6 @@
             .hash = "charttable-0.0.0-dev-3P4mHuCgNwDEHgtHTwJLWZVh9toglcBX9v8FwL0zh1-J",
             .lazy = true,
         },
-        // The WebAssembly engine that runs the plugins: the module `wasm`.
-        .ztcl = .{
-            .url = "git+https://github.com/beetlebugorg/ztcl#8772aead9a14c0135e9232cdf425c2cc4d67062b",
-            .hash = "ztcl-1.0.0-beta.30-WhPN_qQQwQGgVLVHqo4CAR0VQ0MQG3FtOy2oykOuQorP",
-        },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "shaders", "vendor", "include" },
 }

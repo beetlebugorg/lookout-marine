@@ -7,6 +7,8 @@ lassign $argv cell wait folder gone
 set argv {}
 source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
 start::close
+# The picture of the start stands over a chart until its tiles are there.
+splash::End
 
 set failed 0
 proc real {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { after 10 {set ::tick 1}; vwait ::tick } }

@@ -100,8 +100,7 @@ Each page has the commands of one task:
 | [Objects and marks](objects.md) | `pick`, `marker` |
 | [Settings of the chart](settings.md) | `mariner`, `setup` |
 | [Chart files](library.md) | `library`, `online`, `noaa` |
-| [The boat and the ships](boat.md) | `boat`, `alert`, `table` |
-| [Plugins](plugins.md) | `plugin` |
+| [The boat and the ships](boat.md) | `boat`, `alert`, `guest` |
 | [Marine text formatters](formats.md) | `format`, `parse`, `build` |
 
 ## Reading the units of a value
@@ -129,8 +128,7 @@ An event means that something changed. It has no data: read the state again. Sev
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online state`, and a picture that was `pending` |
 | `<<LookoutNoaa>>` | `noaa state` |
-| `<<LookoutPlugins>>` | `plugin list`, `table list` |
-| `<<LookoutTable>>` | `table rows` of each table that is open |
+| `<<LookoutShips>>` | `guest ships` |
 
 ## Handling an error
 

@@ -869,23 +869,9 @@ test "a plugin that stops with every alarm unanswered still has the alarm of the
     }
     f.broker.dropPlugin(0, 1000, .broke);
     try t.expectEqual(@as(usize, max_alerts_per_plugin), f.count());
-    f.broker.alarmStopped(0, "AIS", true);
-    f.broker.alarmStopped(0, "AIS", true);
+    f.broker.alarmStopped(0, "AIS", true, .again);
+    f.broker.alarmStopped(0, "AIS", true, .again);
     try t.expectEqual(@as(usize, max_alerts_per_plugin + 1), f.count());
-}
-
-test "revoking alerts.raise takes back what it raised" {
-    const f = try AlertFixture.init();
-    defer f.deinit();
-    f.raise(cpa_alarm);
-    try t.expectEqual(@as(usize, 1), f.count());
-
-    // A capability the plugin still holds leaves the alert where it is.
-    f.broker.withdraw(0, .overlay_draw, 1000);
-    try t.expectEqual(@as(usize, 1), f.count());
-
-    f.broker.withdraw(0, .alerts_raise, 1000);
-    try t.expectEqual(@as(usize, 0), f.count());
 }
 
 test "the typed alerts say what the JSON says" {

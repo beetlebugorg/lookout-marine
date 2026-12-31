@@ -9,7 +9,7 @@
 //! display, and `LOOKOUT_COPY=1` copies each frame of the chart (`surface.zig`).
 //!
 //! An iPhone or iPad has no command line. The app opens `app/first.pmtiles` when
-//! it has that chart, and `ztk bundle` puts the plugins into `app/plugins`.
+//! it has that chart.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -139,7 +139,6 @@ fn start(init: std.process.Init) !void {
         .settings = dir,
         .charts = try charts(init.environ_map, a),
         .downloads = try downloads(init.environ_map, a),
-        .plugins = try beside(init.io, a, if (ios) "app/plugins" else "plugins"),
     });
     defer end();
 
@@ -155,13 +154,18 @@ fn start(init: std.process.Init) !void {
 fn prepare(gpa: std.mem.Allocator, io: std.Io) !void {
     the.it.output = .{ .ctx = null, .write = write, .err = write };
     the.it.hosts.event = .{ .now = now, .sleep = sleep };
+    // For the key of the record of the plugins (app/guest/record.tcl).
+    the.it.hosts.random = .{ .fill = entropy };
     // The scripts are a part of the app. Text from a chart, a plugin, or the
     // network never runs as one.
     const Can = ztcl.interp.Capability;
-    try the.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.launch) | sound.capability | nearby.capability);
+    try the.it.allow(@backingInt(Can.file) | @backingInt(Can.channels) | @backingInt(Can.package) | @backingInt(Can.socket) | @backingInt(Can.event) | @backingInt(Can.thread) | @backingInt(Can.random) | @backingInt(Can.launch) | sound.capability | nearby.capability);
     // For the thread of a download (app/net.tcl), which has the event loop of
     // ztcl. The window keeps the one of ztk.
     try ztk.loop.register(the.app);
+    // A plugin gets a window of its own with `load {} Tk`. The `load` of ztcl, which
+    // came with the capability `package`, has no Tk.
+    try the.it.register("load", ztk.tkload.cmdLoad);
     the.it.hosts.net = (try ztcl.sock.parsePolicy(the.it.alloc(), net)).?;
     sound.open(the.it, gpa);
     nearby.open(the.it);
@@ -178,12 +182,12 @@ const Folders = struct {
     settings: ?[:0]const u8,
     charts: ?[:0]const u8,
     downloads: ?[:0]const u8,
-    plugins: ?[:0]const u8,
 };
 
 /// Opens the chart with its store and starts its thread, and gives the scripts
 /// the commands of the app.
 fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
+    if (f.settings) |d| try the.it.setVar("folder", .{ .str = d });
     const store: ?*c.Store = if (f.settings) |d| c.lookout_store_open(d) else null;
     ch = .{
         .gpa = gpa,
@@ -193,7 +197,7 @@ fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
         .answers = &answers,
         .shared = .{ .io = io },
         .alerts = .{ .gpa = gpa, .io = io },
-        .plugins = f.plugins,
+        .guests = .{ .gpa = gpa, .io = io },
         .store = store,
         .library = .{
             .gpa = gpa,
@@ -222,12 +226,11 @@ fn open(gpa: std.mem.Allocator, io: std.Io, f: Folders) !void {
     try the.it.register("lookout::marker", @import("areas/marker.zig").run);
     try the.it.register("lookout::boat", @import("areas/boat.zig").run);
     try the.it.register("lookout::alert", @import("areas/alert.zig").run);
+    try the.it.register("lookout::guest", @import("areas/guest.zig").run);
     try the.it.register("lookout::library", @import("areas/library.zig").run);
     try the.it.register("lookout::noaa", @import("areas/noaa.zig").run);
     try the.it.register("lookout::online", @import("areas/online.zig").run);
     try the.it.register("lookout::raster", @import("areas/raster.zig").run);
-    try the.it.register("lookout::plugin", @import("areas/plugin.zig").run);
-    try the.it.register("lookout::table", @import("areas/table.zig").run);
     try the.it.register("lookout::mariner", @import("areas/mariner.zig").run);
     try the.it.register("lookout::setup", @import("areas/setup.zig").run);
     try the.it.register("lookout::build", build);
@@ -272,7 +275,6 @@ pub fn startAndroid(it: *ztcl.Interp) !void {
         .settings = try std.fs.path.joinZ(gpa, &.{ base, "settings" }),
         .charts = try std.fs.path.joinZ(gpa, &.{ base, "charts" }),
         .downloads = try std.fs.path.joinZ(gpa, &.{ base, "downloads" }),
-        .plugins = try std.fs.path.joinZ(gpa, &.{ root, "plugins" }),
     });
 }
 
@@ -293,6 +295,11 @@ fn given(io: std.Io, a: std.mem.Allocator, dir: [:0]const u8) !bool {
     if (std.mem.eql(u8, try the.it.str(first), "0")) return true;
     door = .{ .path = try std.fs.path.joinZ(a, &.{ dir, "window" }), .word = word };
     return false;
+}
+
+fn entropy(_: ?*anyopaque, buf: []u8) bool {
+    ui.app.io.?.randomSecure(buf) catch return false;
+    return true;
 }
 
 /// The file with the port and the word of this app, see single.tcl.

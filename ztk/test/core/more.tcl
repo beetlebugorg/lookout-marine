@@ -5,6 +5,10 @@
 #
 # CHART and OTHER are two prepared charts (.pmtiles).
 lassign $argv chart other
+set argv ""
+# The app has the plugins, and its first page goes away.
+source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+start::close
 proc wait {ms} { after $ms {set ::tick 1}; vwait ::tick }
 proc until {what script} {
     set end [expr {[clock milliseconds] + 20000}]
@@ -36,7 +40,6 @@ proc during {what paths same} {
     puts "ok $what: gone in $lost of $looks looks"
 }
 
-lookout::chart open {}
 until "an alarm" {[llength [alarm]] == 2}
 lookout::alert ack [lindex [alarm] 0]
 until "its answer" {[lindex [alarm] 1] == 1}

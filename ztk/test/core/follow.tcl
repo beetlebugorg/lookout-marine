@@ -1,6 +1,10 @@
 # The chart follows a boat that moves, and turns with it, with the real core and
 # the real plugins:
 #     MOVE=1 QUIET=16 test/core/boat.sh zig-out/bin/lookout test/core/follow.tcl
+set argv ""
+# The app has the plugins, and its first page goes away.
+source [file join [file dirname [file normalize [info script]]] ../../app/main.tcl]
+start::close
 proc wait {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { set ::tick 0; after 20 {set ::tick 1}; vwait ::tick } }
 proc check {what condition} {
     # Real time: with no display the clock of ztk does not run.
@@ -26,13 +30,9 @@ proc at {} {
     list [expr {double($x) / $::width}] [expr {double($y) / $::height}]
 }
 
-lookout::view .chart -width 1024 -height 768
-pack .chart
-update
+check "a boat" {[dict get [lookout::boat position] state] eq "live"}
 set width [winfo width .chart]
 set height [winfo height .chart]
-lookout::chart open {}
-check "a boat" {[dict get [lookout::boat position] state] eq "live"}
 lookout::chart go -76.4767 38.9763 -scale 20000
 lookout::chart follow 1
 check "the chart follows" {[lookout::chart follow] eq "on"}

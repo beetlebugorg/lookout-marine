@@ -1,0 +1,11 @@
+{
+  "id": "org.beetlebug.ownship",
+  "name": "Own ship",
+  "version": "2.0.0",
+  "api": "1.0.0",
+  "rights": ["read-boat", "draw"],
+  "work": true,
+  "settings": [
+    {"key": "vector_min", "label": "Course line", "help": "How far ahead it reaches at your speed now.", "page": "vessels", "group": "Own ship", "kind": "number", "unit": "min", "min": 1, "max": 24, "default": 6}
+  ]
+}

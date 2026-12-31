@@ -8,8 +8,7 @@
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 source [file join $root test/drive.tcl]
 source [file join $root test/core.tcl]
-source [file join $root test/app/plugins.tcl]
-foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/scale hud/picture hud/buttons hud/sides hud/fix hud/ships qr hud/here hud/change hud/choose hud/facts hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins settings/bar boat/nearby boat/tables settings/advanced licenses about window single commands menu screen start nodraw splash glass rest} {
+foreach file {app letters motion net icons chart/gestures chart/ripple chart/menu chart/files chart/goto chart/font hud/cross hud/numbers hud/others hud/scale hud/picture hud/buttons hud/sides hud/fix hud/ships qr hud/here hud/change hud/choose hud/facts hud/work hud/what hud/top hud/strip pick/report pick/aim pick/hold pick/hover alarm/sound alarm/banner library/ready page settings/chart setup/depths setup/flow setup/ready setup/connect library/charts noaa/coast noaa/agreement noaa/waters noaa/look online/links online/kept plugins settings/bar boat/nearby boat/tables settings/advanced guest guest/core guest/layer guest/settings guest/record guest/package licenses about window single commands menu screen start nodraw splash glass rest} {
     source [file join $root app/$file.tcl]
 }
 # With no display a picture comes at another time than a timer, and a test steps the timers. The
@@ -51,20 +50,38 @@ proc lan::server {type name host port} {
 
 proc core::tell {args} { foreach e $args { event generate . <<Lookout$e>> }; update }
 
-# The five plugins. ::core::set has the values that a person changed, ID to
-# {KEY VALUE ...}, and ::core::answer the state of each connection.
-proc core::plugins {} {
-    lmap p $::core::plugins {
-        set id [dict get $p id]
-        set items {}
-        dict set p settings [lmap s [dict get $p settings] {
-            set key [dict get $s key]
-            if {[dict exists $::core::config $id $key]} { dict set s value [dict get $::core::config $id $key] }
-            if {[dict get $s kind] eq "list"} { foreach r [dict get $s value] { lappend items [dict create id [dict get $r id] state $::core::answer detail ""] } }
-            set s
-        }]
-        dict set p items $items
-        set p
+# The plugins of the app, each with its manifest and no module, so nothing of them runs.
+proc bundled {} {
+    foreach v {all chosen allowed statuses stopped silent places} { set ::guest::$v {} }
+    foreach name {ais laylines nmea0183 ownship signalk} {
+        if {![info exists ::manifests($name)]} {
+            set f [open [file join $::root app/guests/$name.json]]
+            fconfigure $f -encoding utf-8
+            set ::manifests($name) [dict replace [ztcl::json parse [read $f]] work 0]
+            close $f
+        }
+        guest::offer $::manifests($name) ""
+    }
+}
+# Every connection in the settings has the state NOW.
+proc linked {now {detail ""}} {
+    dict for {id p} $::guest::all {
+        foreach s [dict get $p settings] {
+            if {[dict get $s kind] eq "list"} { foreach item [guest::Chosen $id [dict get $s key]] { dict set ::guest::statuses $id [dict get $item id] [list $now $detail] } }
+        }
+    }
+}
+# A package with no file: ::core::file is what is in it, or nothing when it is damaged.
+# package.test has the true one.
+proc unpacked {} {
+    proc ::package::offer {path} {
+        lappend ::core::calls [list package offer $path]
+        if {$::core::file eq ""} { return -code error "The file is damaged, or it is no plugin." }
+        return $::core::file
+    }
+    proc ::package::install {path} {
+        lappend ::core::calls [list package install $path]
+        guest::offer [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed] ""
     }
 }
 
@@ -109,8 +126,8 @@ proc core::screen {} {
     nearby::Stop
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
-        variable state open building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
-        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} loading 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins table {} open 0 file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable state open opens 1 cores 1 building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
+        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} loading 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 file {} scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -120,6 +137,8 @@ proc core::screen {} {
             remembered { return $::core::remembered }
             follow - courseup { if {$args eq ""} { return [set ::core::$verb] } }
             place { {*}[lindex $args end] ok $::core::at }
+            opens { return $::core::opens }
+            draw { return }
             pin { dict set ::core::pins [lindex $args 0] $::core::pinned }
             pan {
                 # With a "late" the chart moves with the next picture.
@@ -144,8 +163,13 @@ proc core::screen {} {
         return
     }
     does boat {verb args} {
-        if {$verb eq "position"} { return $::core::fix }
-        lmap path $args { dict getdef $::core::values $path {state none} }
+        # As the core: a lost position has no numbers.
+        if {$verb eq "position"} { return [expr {[dict get $::core::fix state] eq "live" ? $::core::fix : [list state [dict get $::core::fix state]]}] }
+        lmap path $args {
+            if {$path eq "navigation.position" && ![dict exists $::core::values $path]} {
+                dict filter $::core::fix script {k v} { expr {$k in {age state}} }
+            } else { dict getdef $::core::values $path {state none} }
+        }
     }
     does pick {verb args} { {*}[lindex $args end] ok [expr {$verb eq "symbol" ? $::core::symbol : $::core::objects}] }
     # The marks are {id ID name NAME lon LON lat LAT} in ::core::marks. A press at
@@ -202,43 +226,26 @@ proc core::screen {} {
         }
         return
     }
-    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$args ne ""} { set ::core::setup_$verb [lindex $args 0] }; return [set ::core::setup_$verb] }
+    does setup {verb args} { if {$verb eq "damaged"} { return [expr {[info exists ::core::damaged] ? $::core::damaged : ""}] }; if {$verb eq "old"} { return $::core::old }; if {$args ne ""} { set ::core::setup_$verb [lindex $args 0] }; return [set ::core::setup_$verb] }
     does alert {verb args} {
         switch $verb {
             list { return $::core::alerts }
             place { {*}[lindex $args end] ok [expr {[dict exists $::core::danger [lindex $args 0]] ? [dict get $::core::danger [lindex $args 0]] : $::core::danger}] }
         }
     }
-    does plugin {verb args} {
-        if {$verb eq "config" && [llength $args] == 4} {
-            foreach {key value} [lindex $args 1] { dict set ::core::config [lindex $args 0] $key $value }
-        }
-        set id [lindex $args 0]
+    # What a plugin of the app asks the core. ::core::refuses has the calls that fail, and
+    # each connection gets the next number. ::core::news has the events of `take`.
+    does guest {verb args} {
         switch $verb {
-            open { {*}[lindex $args end] {*}[switch [file extension $id] .grib2 { list ok 1 } .two { list error "two plugins read it" } default { list ok 0 }]; return }
-            inspect { if {$::core::file eq ""} { {*}[lindex $args end] error "a.lkplug is not a plugin package this host can read."; return } }
-            install { lappend ::core::plugins [dict create id [dict get $::core::file id] name [dict get $::core::file name] version [dict get $::core::file version] origin installed live 1 state running detail "" items {} rights {} settings {}] }
-            uninstall { set ::core::plugins [lmap p $::core::plugins { if {[dict get $p id] eq $id} continue; set p }] }
-            grant {
-                set ::core::plugins [lmap p $::core::plugins {
-                    if {[dict get $p id] eq $id} { dict set p rights [lmap r [dict get $p rights] { if {[dict get $r id] eq [lindex $args 1]} { dict set r on [lindex $args 2] }; set r }] }
-                    set p
-                }]
+            take { set all $::core::news; set ::core::news {}; return $all }
+            ships { return $::core::ships }
+            cores { return $::core::cores }
+            call {
+                if {[lindex $args 5] ne "-command"} return
+                set what [lindex $args 1]
+                if {$what in $::core::refuses} { {*}[lindex $args end] error "it was refused" } elseif {$what eq "load"} { {*}[lindex $args end] ok $::core::kept } else { {*}[lindex $args end] ok [incr ::core::number] }
             }
         }
-        {*}[lindex $args end] ok [switch $verb list core::plugins inspect { set ::core::file } default { string cat "" }]
-    }
-    # ::core::table has the rows. The stand-in turns them when a page asks for it.
-    does table {verb args} {
-        if {$verb eq "open"} { set ::core::open [lindex $args 2]; return }
-        if {$verb eq "list"} {
-            {*}[lindex $args end] ok [expr {$::core::table eq "none" ? "" : {{plugin org.beetlebug.ais key targets title "AIS Targets" menu Vessels sort cpa down 0 columns {
-                {key name label Ship type text} {key mmsi label MMSI type text} {key range label Range type distance} {key brg label Bearing type bearing}
-                {key sog label SOG type speed} {key cpa label CPA type distance} {key tcpa label TCPA type duration} {key pass label Pass type text} {key state label {} type flag}}}}}]
-            return
-        }
-        set rows [expr {$::core::open ? $::core::table : ""}]
-        {*}[lindex $args end] ok [expr {[dict getdef [lrange $args 0 end-2] -down 0] ? [lreverse $rows] : $rows}]
     }
     # The core gives each key of a set, and a test only those that it is about.
     does library {verb args} {
@@ -341,14 +348,18 @@ proc screen_on {device args} {
     array unset ::app::listeners
     set ::app::listeners {}
     core::screen
-    foreach {name value} $args { set ::core::$name $value }
+    bundled
     after cancel $::plugin::next
     after cancel plugin::Hear
     after cancel $::table::next
     after cancel $::pick::next
     after cancel $::tip::next
-    foreach {name value} {all {} rows {} known 0 at {} next ""} { set ::table::$name $value }
-    foreach {name value} {all {} known 0 next ""} { set ::plugin::$name $value }
+    foreach {name value} {rows {} watched 0 early 1 sort cpa down 0 next ""} { set ::table::$name $value }
+    set ::guest::judged {}
+    foreach {name value} $args {
+        switch $name { table { vessels $value } chosen { set ::guest::chosen $value } default { set ::core::$name $value } }
+    }
+    foreach {name value} {all {} next ""} { set ::plugin::$name $value }
     set ::noaa::aim ""
     set ::noaa::seen {0 0}
     proc ::screen::insets {} { tk insets . }
@@ -360,6 +371,9 @@ proc screen_on {device args} {
     if {[tk windowingsystem] eq "aqua"} { . configure -menu {} }
     drive::device $device
 }
+
+# The bytes of a plugin of test/app/guest
+proc module {name} { set f [open [file join $::root [expr {$name eq "bad" ? "test/app/guest" : "app/guests"}] $name.wasm]]; fconfigure $f -translation binary; set b [read $f]; close $f; return $b }
 
 # 1 for a part that stands in the bar of a wide window
 proc inbar {w} { expr {[winfo manager $w] in {grid pack}} }
@@ -393,3 +407,48 @@ set ::buoy {
     source {} footnote "" raw {}
 }
 set ::area { title "Depth area" subtitle "3.6 to 5.4 m" chip "" class DEPARE cell US5MD1MC empty attributes notes {} rows {} source {} footnote "" raw {} }
+
+# The ships around the boat, and what the plugin says of them: {MMSI NAME LON LAT SPEED CPA
+# TCPA STATE} for each one, with NaN for what nobody knows. With `watched` 0 no plugin looks.
+proc sea {ships {watched 1}} {
+    set fields {}
+    set names {}
+    set judged {}
+    foreach ship $ships {
+        lassign $ship mmsi name lon lat speed cpa tcpa state
+        lappend fields $mmsi $lat $lon $speed NaN NaN 1 -1 0 0 0 0 0
+        dict set names $mmsi $name
+        lappend judged $mmsi $cpa $tcpa $state
+    }
+    set ::core::ships [list $fields $names]
+    set ::guest::judged [expr {$watched ? [list org.beetlebug.ais $judged] : {}}]
+}
+
+# The same with the words that a row has: {id N at {LON LAT} cells {NAME MMSI RANGE BEARING
+# SPEED CPA TCPA PASS STATE HEARD}}. The place is RANGE and BEARING from the boat.
+proc vessels {rows} {
+    set fields {}
+    set names {}
+    set judged {}
+    foreach row $rows {
+        lassign [dict get $row cells] name mmsi range bearing speed cpa tcpa pass state heard
+        lassign {NaN NaN} lon lat
+        if {$speed eq ""} { set speed NaN }
+        if {$range ne ""} { lassign [away $range $bearing] lon lat }
+        set need [regexp {^97[024]} $mmsi]
+        lappend fields $mmsi $lat $lon $speed NaN NaN [expr {$heard eq "" ? 1 : $heard}] -1 [string match 99* $mmsi] 0 0 $need [expr {$need && $state ne "alarm"}]
+        if {$name ne ""} { dict set names $mmsi $name }
+        lappend judged $mmsi {*}[switch $pass { ahead { list $cpa $tcpa } away { list 100 -60 } steady { list 100 NaN } default { list NaN NaN } }] [lsearch {"" old warning alarm} $state]
+    }
+    set ::core::ships [list $fields $names]
+    set ::guest::judged [list org.beetlebug.ais $judged]
+}
+# {LON LAT} so many meters from the boat
+proc away {range bearing} {
+    set r [expr {acos(-1) / 180}]
+    set d [expr {$range / 6371008.8}]
+    set a [expr {38.9671 * $r}]
+    set b [expr {$bearing * $r}]
+    set lat [expr {asin(sin($a) * cos($d) + cos($a) * sin($d) * cos($b))}]
+    list [expr {-76.4596 + atan2(sin($b) * sin($d) * cos($a), cos($d) - sin($a) * sin($lat)) / $r}] [expr {$lat / $r}]
+}

@@ -5,85 +5,6 @@
 
 const std = @import("std");
 
-const vstore = @import("../store.zig");
-const ais_store = @import("../aisstore.zig");
-
-/// `{"values":[{"path":..,"value":..,"ts":..,"age_ms":..}]}`.
-///
-/// A path with no value left — its only source was cleared, or the plugin that
-/// owned it was disabled — is emitted as `{"path":..,"value":null}` with no
-/// timestamp. A null value IS the removal; there is no separate "del" list, and
-/// a timestamp on a value that no longer exists would be a lie.
-pub fn writeStoreChanged(out: *std.ArrayList(u8), alloc: std.mem.Allocator, changes: []const vstore.Change) !void {
-    try out.appendSlice(alloc, "{\"values\":[");
-    var first = true;
-    var vbuf: [vstore.max_value_json]u8 = undefined;
-    for (changes) |ch| {
-        if (!first) try out.append(alloc, ',');
-        first = false;
-        try out.appendSlice(alloc, "{\"path\":");
-        try writeJsonString(out, alloc, ch.path);
-        const pv = ch.value orelse {
-            try out.appendSlice(alloc, ",\"value\":null}");
-            continue;
-        };
-        const text = pv.value.toJson(&vbuf) catch "null";
-        try out.print(alloc, ",\"value\":{s},\"ts\":{d},\"age_ms\":{d}}}", .{ text, pv.ts_ms, pv.age_ms });
-    }
-    try out.appendSlice(alloc, "]}");
-}
-
-/// `{"targets":[{"mmsi":..,...,"age_ms":..}]}` — the full snapshot, absent
-/// fields omitted rather than sent as null, so a plugin can tell "never heard"
-/// from "heard as zero".
-pub fn writeAisChanged(out: *std.ArrayList(u8), alloc: std.mem.Allocator, targets: []const ais_store.Target, now: i64) !void {
-    try out.appendSlice(alloc, "{\"targets\":[");
-    for (targets, 0..) |tg, i| {
-        if (i > 0) try out.append(alloc, ',');
-        try out.print(alloc, "{{\"mmsi\":{d}", .{tg.mmsi});
-        if (tg.lat) |v| try out.print(alloc, ",\"lat\":{d}", .{v});
-        if (tg.lon) |v| try out.print(alloc, ",\"lon\":{d}", .{v});
-        if (tg.sog) |v| try out.print(alloc, ",\"sog\":{d}", .{v});
-        if (tg.cog) |v| try out.print(alloc, ",\"cog\":{d}", .{v});
-        if (tg.heading) |v| try out.print(alloc, ",\"heading\":{d}", .{v});
-        if (tg.name()) |n| {
-            try out.appendSlice(alloc, ",\"name\":");
-            try writeJsonString(out, alloc, n);
-        }
-        if (tg.aton) {
-            try out.appendSlice(alloc, ",\"aton\":true");
-            if (tg.aton_type) |v| try out.print(alloc, ",\"aton_type\":{d}", .{v});
-            if (tg.virtual_aton) try out.appendSlice(alloc, ",\"virtual\":true");
-            if (tg.off_position) |v| try out.print(alloc, ",\"off_position\":{s}", .{if (v) "true" else "false"});
-        }
-        if (tg.under_test) |v| try out.print(alloc, ",\"under_test\":{s}", .{if (v) "true" else "false"});
-        try out.print(alloc, ",\"ts\":{d},\"age_ms\":{d}}}", .{ tg.ts_ms, now - tg.ts_ms });
-    }
-    try out.appendSlice(alloc, "]}");
-}
-
-/// The chart camera's ground footprint, degrees WGS-84. `min_lon`/`max_lon`
-/// stay a continuous span, so a view across the antimeridian keeps
-/// `min_lon <= max_lon` with values outside ±180; the consumer normalizes.
-pub const ViewBox = struct {
-    min_lat: f64,
-    min_lon: f64,
-    max_lat: f64,
-    max_lon: f64,
-
-    pub fn eql(a: ViewBox, b: ViewBox) bool {
-        return a.min_lat == b.min_lat and a.min_lon == b.min_lon and
-            a.max_lat == b.max_lat and a.max_lon == b.max_lon;
-    }
-};
-
-/// `{"min_lat":..,"min_lon":..,"max_lat":..,"max_lon":..}` — the VIEW_CHANGED
-/// payload. Into a fixed writer: the broker serializes this with the render
-/// thread possibly waiting on its lock, so no allocator.
-pub fn writeViewChanged(w: *std.Io.Writer, v: ViewBox) !void {
-    try w.print("{{\"min_lat\":{d},\"min_lon\":{d},\"max_lat\":{d},\"max_lon\":{d}}}", .{ v.min_lat, v.min_lon, v.max_lat, v.max_lon });
-}
-
 /// The same escaping, into a fixed writer. Overflow is dropped: every caller
 /// here is building a one-line envelope into a stack buffer.
 pub fn writeJsonStringTo(w: *std.Io.Writer, s: []const u8) void {
@@ -170,53 +91,6 @@ pub fn writeJsonValue(out: *std.ArrayList(u8), alloc: std.mem.Allocator, v: std.
 }
 
 const t = std.testing;
-
-test "STORE_CHANGED carries values, and a cleared path as a bare null" {
-    const a = t.allocator;
-    var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(a);
-    const changes = [_]vstore.Change{
-        .{ .path = "navigation.position", .value = .{
-            .value = .{ .position = .{ .lat = 38.9763, .lon = -76.4767 } },
-            .ts_ms = 1_000,
-            .age_ms = 120,
-            .source = 1,
-            .stale = false,
-        } },
-        .{ .path = "environment.depth.belowTransducer", .value = null },
-    };
-    try writeStoreChanged(&out, a, &changes);
-    try t.expectEqualStrings(
-        "{\"values\":[" ++
-            "{\"path\":\"navigation.position\",\"value\":{\"lat\":38.9763,\"lon\":-76.4767},\"ts\":1000,\"age_ms\":120}," ++
-            "{\"path\":\"environment.depth.belowTransducer\",\"value\":null}]}",
-        out.items,
-    );
-}
-
-test "AIS_CHANGED omits fields never heard and always carries age" {
-    const a = t.allocator;
-    var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(a);
-    var named = ais_store.Target{ .mmsi = 899000404, .lat = 38.98, .lon = -76.47, .sog = 2.6, .ts_ms = 1_000 };
-    @memcpy(named.name_buf[0..15], "TANGERINE OTTER");
-    named.name_len = 15;
-    const targets = [_]ais_store.Target{ named, .{ .mmsi = 7, .ts_ms = 500 } };
-    try writeAisChanged(&out, a, &targets, 2_000);
-    try t.expectEqualStrings(
-        "{\"targets\":[" ++
-            "{\"mmsi\":899000404,\"lat\":38.98,\"lon\":-76.47,\"sog\":2.6,\"name\":\"TANGERINE OTTER\",\"ts\":1000,\"age_ms\":1000}," ++
-            "{\"mmsi\":7,\"ts\":500,\"age_ms\":1500}]}",
-        out.items,
-    );
-}
-
-test "VIEW_CHANGED is the four corners, nothing more" {
-    var buf: [192]u8 = undefined;
-    var w = std.Io.Writer.fixed(&buf);
-    try writeViewChanged(&w, .{ .min_lat = 38.5, .min_lon = -76.9, .max_lat = 39.1, .max_lon = -76.1 });
-    try t.expectEqualStrings("{\"min_lat\":38.5,\"min_lon\":-76.9,\"max_lat\":39.1,\"max_lon\":-76.1}", w.buffered());
-}
 
 test "a JSON string is escaped, not pasted" {
     const a = t.allocator;

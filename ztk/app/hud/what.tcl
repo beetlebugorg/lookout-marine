@@ -18,9 +18,9 @@
 #   hud::status WHO TEXT ?COMMAND?
 #                                such as "Finding your charts…". A press runs
 #                                COMMAND. "" ends the words of WHO. The first of
-#                                "old", "ready", "chart", "editions", and "notice"
-#                                has the line. "old" is about safety, and no count
-#                                hides it
+#                                "silent", "old", "ready", "chart", "editions", and
+#                                "notice" has the line. "silent" and "old" are about
+#                                safety, and no count hides them
 #
 # The arrow points down: the report opens there, out of this line, and the line is
 # the first line of it (pick/report.tcl). It stands at the top, where the hand that
@@ -96,13 +96,13 @@ proc hud::called {} {
 # The words of the app now, as {TEXT COMMAND}
 proc hud::Status {} {
     variable statuses
-    foreach who {old ready chart editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
+    foreach who {silent old ready chart editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
 }
 
 # 1 when the words of the app now are about safety
 proc hud::Dangerous {} {
     variable statuses
-    dict exists $statuses old
+    expr {[dict exists $statuses silent] || [dict exists $statuses old]}
 }
 
 proc hud::Press {} {

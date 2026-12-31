@@ -4,9 +4,44 @@ title: The boat and the ships
 
 # The boat and the ships
 
-`lookout::boat` has the numbers of the boat, `lookout::alert` has the alarms, and `lookout::table` has the lists of the plugins, such as the ships around you.
+`lookout::boat` has the numbers of the boat, `lookout::alert` has the alarms, and `lookout::guest` has the ships around you.
 
-The examples show a boat that is simulated, and a ship that comes toward it. To get the numbers of your own boat, connect the instruments in the app, or give the address of a Signal K server to its [plugin](plugins.md#changing-the-settings-of-a-plugin). Your script has the same settings as the app.
+In the app, the plugins bring these numbers from the instruments. A script of its own runs no plugins, so it gives the numbers itself.
+
+## Giving the boat its numbers
+
+| Verb of `lookout::guest` | Kind | What it does |
+|---|---|---|
+| `open ID GRANTS` | Action | Makes a place for a source with this ID. `GRANTS` is JSON: a `name`, and the rights in `caps` |
+| `call ID WHAT HANDLE TEXT MORE ?-command CMD?` | Action, Question | Gives something to Lookout, as below |
+| `close ID FAULT` | Action | Ends the source. Its values, ships, and alarms go away. `FAULT` is 0 |
+| `take` | State | The events of the connections of all sources, after `<<LookoutGuests>>` |
+| `cores` | State | How many times the chart core started. After a new start, open each source again |
+
+`HANDLE` is 0 and `MORE` is empty for these four:
+
+| `WHAT` | Its right in `caps` | What it gives |
+|---|---|---|
+| `publish` | `vessel.publish` | Values of the boat |
+| `ships` | `ais.publish` | Ships |
+| `alarm` | `alerts.raise` | An alarm |
+| `alarm-over` | `alerts.raise` | The end of the reason for an alarm |
+
+`TEXT` is JSON, with the time `ts` in milliseconds since 1970. This gives the boat a place, a speed, a depth, and a ship that comes toward it:
+
+```tcl
+% set at [clock milliseconds]
+...
+% lookout::guest open org.example.script {{"name":"My script","caps":["vessel.publish","ais.publish","alerts.raise"]}}
+% lookout::guest call org.example.script publish 0 [string map [list NOW $at] {{"source":0,"updates":[
+    {"path":"navigation.position","value":{"lat":38.9763,"lon":-76.4767},"ts":NOW},
+    {"path":"navigation.speedOverGround","value":3.09,"ts":NOW},
+    {"path":"environment.depth.belowTransducer","value":4.2,"ts":NOW}]}}] ""
+% lookout::guest call org.example.script ships 0 [string map [list NOW $at] {{"source":0,"targets":[
+    {"mmsi":899000001,"lat":38.98575,"lon":-76.46451,"sog":4.11,"cog":225,"heading":225,"ts":NOW}]}}] ""
+```
+
+Give each value again when a new one comes. A value that nobody repeats gets old, and a boat with old numbers must not look like one with good ones.
 
 ## Reading the numbers of the boat
 
@@ -44,9 +79,13 @@ state live lon -76.4767 lat 38.9763
 | `place ID -command CMD` | Question | Where the ship of the alert and the boat are on the screen |
 | `show ID X0 Y0 X1 Y1` | Action | Moves the chart so that the ship and the boat are both in the box |
 
+A key that ends in `:` and an MMSI belongs to that ship.
+
 ```tcl
+% lookout::guest call org.example.script alarm 0 {{"key":"near:899000001","severity":"alarm","title":"A ship comes near","body":"899000001 is ahead of you"}} "" -command answer
+ok ...
 % lookout::alert list
-{id 1 severity alarm title {AIS CPA alarm} body {899000001 is closing inside your CPA limit} plugin org.beetlebug.ais raised ... acknowledged 0 place 1}
+{id 1 severity alarm title {A ship comes near} body {899000001 is ahead of you} plugin org.example.script raised ... ended 0 acknowledged 0 place 1}
 % lookout::alert place 1 -command answer
 ok {vessel {... ...} ...}
 % lookout::alert ack 1
@@ -54,7 +93,7 @@ ok {vessel {... ...} ...}
 {id 1 ... acknowledged 1 place 1}
 ```
 
-`severity` is `notice`, `warning`, or `alarm`. `raised` is in seconds since 1970. An alert stays in the list after `ack` and goes when the danger is over.
+`severity` is `notice`, `warning`, or `alarm`. `raised` is in seconds since 1970. `ended` is 1 when the danger is over, and `place` is 1 when the alert has a ship on the chart. An alert stays in the list after `ack` and goes when the danger is over.
 
 `place` gives a dict with `vessel` and `boat`, each with x and y in points of the widget. One that nobody knows is not in the dict. A place can be outside of the widget. Use the places to keep your message away from the danger that it is about.
 
@@ -64,21 +103,20 @@ Your script must show an alarm and sound it. The commands do neither.
 
 ## Listing the ships
 
-| Verb of `lookout::table` | Kind | What it does |
+| Verb of `lookout::guest` | Kind | What it does |
 |---|---|---|
-| `list -command CMD` | Question | The tables of the plugins with their columns |
-| `open PLUGIN KEY BOOL` | Action | Marks the table as on the screen, or not |
-| `rows PLUGIN KEY ?-sort COLUMN? ?-down BOOL? -command CMD` | Question | The rows in their order |
+| `ships` | State | The ships that the boat hears, in two parts: their numbers and their names |
 
-`PLUGIN` and `KEY` are the values `plugin` and `key` of the table in `list`. A plugin sends rows only while its table is open, so open it before you ask, and close it when the page goes.
+The first part has 13 numbers for each ship, one ship after the other: the MMSI, the latitude, the longitude, the speed, the course, the heading, the age, the number of the kind of an aid, and five that are 1 or 0. Those five say that it is an aid, a virtual aid, an aid that left its place, a beacon of distress, and a beacon that somebody only tests. The speed is in meters per second and the age in seconds. `NaN` is a value that nobody sent, and it is never 0. The second part is a dict from the MMSI to the name.
 
 ```tcl
-% lookout::table list -command answer
-ok {{plugin org.beetlebug.ais key targets title {AIS Targets} ... columns {{key name label Ship type text} {key mmsi label MMSI type text} {key range label Range type distance} ...
-% lookout::table open org.beetlebug.ais targets 1
-% lookout::table rows org.beetlebug.ais targets -sort range -command answer
-ok {{id t899000001 at {... ...} cells {{} 899000001 ... alarm {}}}}
-% lookout::table open org.beetlebug.ais targets 0
+% lookout::guest ships
+...
+% lookout::guest ships
+{899000001 38.98575 -76.46451 4.11 225.0 225.0 ... -1 0 0 0 0 0} {}
+% lookout::guest close org.example.script 0
 ```
 
-A row is a dict: `id`, `at` with `LON LAT` or nothing, and `cells`, one for each column. A value that nobody sent is empty, and never 0. A row with an alarm stays at the top in each order.
+The first call starts the list, and it is empty. Ask again after `<<LookoutShips>>`.
+
+How near a ship comes is not in this list. In the app, the plugin of the ships finds that out and raises the alarm. **A script of its own has no collision alarm.**

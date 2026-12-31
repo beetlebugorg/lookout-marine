@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Many boats at once, each with its own Lookout and its own judge (one.py).
 
-    LOOKOUT_PLUGINS=DIR test/sim/fleet.py APP CHART BOATS [SECONDS]
+    test/sim/fleet.py APP CHART BOATS [SECONDS]
 
 The boats sail in real time off Annapolis, as chance has it (SEED=N), and each
 one hears the next HEAR boats by AIS (all others without it). So each Lookout must have the place, the nearest
 pass, and the alarm right for each other boat. APP is the app, with
-ZTK_HEADLESS=1, for about eight boats, or lookout-deck, with no window, for many.
+ZTK_HEADLESS=1, for about eight boats.
 JUDGED=N runs only the
 first N, and the others are only heard. KEEP=DIR keeps the lines of each app. The numbers of the boats begin with 899, which no real vessel has.
 """

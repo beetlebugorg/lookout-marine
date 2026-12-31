@@ -1,0 +1,917 @@
+#: allow thread
+# The panels of plugins (app/guest.tcl): one that behaves, and one that does not.
+source [file join [file dirname [file normalize [info script]]] screen.tcl]
+source [file join [file dirname [file normalize [info script]]] plugin.tcl]
+
+proc wind {speed from {state live}} {
+    dict set ::core::values environment.wind.speedTrue [list value $speed age 0.4 state $state]
+    dict set ::core::values environment.wind.directionTrue [list value $from age 0.4 state $state]
+    if {![dict exists $::core::values navigation.headingTrue]} { dict set ::core::values navigation.headingTrue {state none} }
+    core::tell Boat
+}
+# Opens the plugin NAME with these rights.
+proc plugged {device name rights} {
+    core::screen
+    set ::screen::opened 1
+    set ::screen::stay 1
+    screen::open
+    drive::device $device
+    foreach id [dict keys $::guest::works] { guest::Rest $id }
+    foreach v {running watches bars stopped allowed chosen statuses read items sends places stores} { set ::guest::$v {} }
+    wind 5 245
+    guest::Listen
+    # The wind and the bad one have a panel.
+    set plugin [dict create id org.example.$name name [string totitle $name] rights $rights work true origin developer]
+    if {$name eq "laylines"} { dict set plugin settings {{key upwind_deg label "Upwind angle" kind number unit deg min 25 max 60 default 45}} } else { dict set plugin panel {height 330} }
+    guest::offer $plugin [module $name]
+    foreach r $rights { guest::allow org.example.$name $r }
+    guest::Work org.example.$name
+    guest::open org.example.$name
+    drive::Settle
+}
+# What the labels of the open plugin say, from top to bottom
+proc says {} {
+    set p [lindex $::guest::running 1]
+    if {$p eq ""} return
+    $p eval { lmap w [winfo children .] { if {[winfo class $w] ne "Label"} continue; $w cget -text } }
+}
+# Taps the button TEXT in the panel, as a person does.
+proc tap {text} {
+    set p [lindex $::guest::running 1]
+    set at [$p eval [list apply {{text} {
+        foreach w [winfo children .] {
+            if {[winfo class $w] eq "Button" && [$w cget -text] eq $text} { return [list [expr {[winfo x $w] + 5}] [expr {[winfo y $w] + 5}]] }
+        }
+    }} $text]]
+    set f [lindex [dict values $::page::rows] 0].in
+    set x [expr {[lindex $at 0] + [winfo rootx $f] - [winfo rootx .]}]
+    set y [expr {[lindex $at 1] + [winfo rooty $f] - [winfo rooty .]}]
+    foreach what {motion press release} { ztk::inject . $what {*}[expr {$what eq "motion" ? "" : 1}] $x $y }
+    drive::Settle
+}
+
+test guest-1 {a plugin shows the wind in its panel, below its name, and gives the bar a number} -setup {
+    plugged phone wind {read-boat panel}
+} -body {
+    list [drive::sees Wind] [says] [soon {Wind {9.7 kn} good} { guest::bar org.example.wind }]
+} -cleanup { page::close; drive::reset } -result {1 {{9.7 kn} {from 245°}} {Wind {9.7 kn} good}}
+
+test guest-2 {it follows the wind, and an old wind looks old} -setup {
+    plugged phone wind {read-boat panel}
+} -body {
+    set all {}
+    wind 10 62; lappend all [soon {{19.4 kn} {from 062°}} says]
+    wind 10 62 lost; lappend all [soon {{19.4 kn} {An old wind}} says] [soon old { lindex [guest::bar org.example.wind] end }]
+    set all
+} -cleanup { page::close; drive::reset } -result {{{19.4 kn} {from 062°}} {{19.4 kn} {An old wind}} old}
+
+test guest-3 {the plugin ends with its page} -setup { plugged phone wind {read-boat panel} } -body {
+    set p [lindex $::guest::running 1]
+    page::close
+    after 1500
+    drive::Settle
+    list $::guest::running [interp exists $p]
+} -cleanup { drive::reset } -result {{} 0}
+
+test guest-4 {a loop with no end stops the plugin, and the person can start it again} -setup {
+    plugged phone bad {read-boat panel}
+} -body {
+    set all [list [says]]
+    tap Loop
+    lappend all [drive::sees "Bad had a fault"] [drive::sees Close]
+    drive::click "Start it again"
+    drive::Settle
+    lappend all [says]
+} -cleanup { page::close; drive::reset } -result {Ready 1 1 Ready}
+
+# Presses the button TEXT, also below the end of the page, and gives the longest time in
+# milliseconds that the window did nothing else, until the plugin stopped: 10 seconds at most.
+proc press {text} {
+    set p [lindex $::guest::running 1]
+    $p eval [list apply {{text} {
+        foreach w [winfo children .] { if {[winfo class $w] eq "Button" && [$w cget -text] eq $text} { after 0 [list $w invoke] } }
+    }} $text]
+    set start [clock milliseconds]
+    set last $start
+    set longest 0
+    while {[clock milliseconds] - $start < 10000 && ![dict exists $::guest::stopped org.example.bad]} {
+        after 5
+        update
+        set longest [expr {max($longest, [clock milliseconds] - $last)}]
+        set last [clock milliseconds]
+    }
+    return $longest
+}
+
+test guest-48 {a panel that works without an end holds the window for a moment only, and then it is gone} -setup { set was $::guest::saved; set ::guest::saved 1000 } -body {
+    lmap {button parts} {Flood 2000 Redraw 2000 Often 2000 Grow 2000 Grow 1000000} {
+        set ::guest::parts $parts
+        set ::guest::room [expr {$parts > 2000 ? 10000000 : 16000000}]
+        plugged phone bad read-boat
+        # The time is not what ends this one.
+        set ::guest::saved [expr {$button eq "Grow" ? 1e9 : 1000}]
+        set ::guest::longest [expr {$button eq "Grow" ? 2000 : 250}]
+        if {$button eq "Grow"} { dict set ::guest::time org.example.bad {1e9 0 0 0} }
+        set longest [press $button]
+        drive::Settle
+        set all [list $button [expr {$longest < 1000 ? "a moment" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]]
+        page::close
+        after 100
+        update
+        set ::guest::parts 2000
+        set ::guest::room 16000000
+        lappend all [interp children]
+        drive::reset
+        set all
+    }
+} -cleanup { set ::guest::saved $was; set ::guest::longest 250 } -result {{Flood {a moment} {it took too much time} 1 {}} {Redraw {a moment} {it took too much time} 1 {}} {Often {a moment} {it took too much time} 1 {}} {Grow {a moment} {it has more than 2000 widgets} 1 {}} {Grow {a moment} {it took too much memory} 1 {}}}
+
+# The module calls nothing, so only the limit of time ends it.
+test guest-53 {a loop in the module of a panel ends after 250 ms, and no sooner} -setup { set was $::guest::saved; set ::guest::saved 1000 } -body {
+    plugged phone bad read-boat
+    after 1000
+    update
+    set longest [press Loop]
+    drive::Settle
+    list [expr {$longest >= 200}] [expr {$longest < 600 ? "a moment" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]
+} -cleanup { set ::guest::saved $was; page::close; drive::reset } -result {1 {a moment} {it took too much time} 1}
+
+# A clock that goes back in the middle of a call moves the end of its time away. The count of
+# the steps ends it then.
+test guest-54 {a loop in the module of a panel ends also when its time does not come} -setup { set was [list $::guest::saved $::guest::longest] } -body {
+    lassign {1e9 1e9} ::guest::saved ::guest::longest
+    plugged phone bad read-boat
+    dict set ::guest::time org.example.bad {1e9 0 0 0}
+    set longest [press Loop]
+    drive::Settle
+    list [expr {$longest < 10000 ? "it ends" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]
+} -cleanup { lassign $was ::guest::saved ::guest::longest; page::close; drive::reset } -result {{it ends} {it took too much time} 1}
+
+test guest-55 {a panel has the functions of the two interfaces, and no others} -setup { plugged phone bad read-boat } -body {
+    set all [[lindex $::guest::running 1] eval { ztk::wasm::Window "" }]
+    list [dict keys $all] [expr {[dict size [dict get $all tk]] > 80}] [dict get $all native]
+} -cleanup { page::close; drive::reset } -result {{tk native} 1 {}}
+
+test guest-49 {a panel has its time again after a rest} -setup { set was $::guest::time } -body {
+    interp create tester
+    set ::guest::time {p {1000 0 0 0}}
+    set all {}
+    foreach {now left} {5000 -400 5000 0 7000 0 90000 0} {
+        dict set ::guest::time p [list $left [expr {[clock clicks -milliseconds] - $now}] 0 0]
+        guest::Enter p tester
+        lappend all [expr {round([lindex [dict get $::guest::time p] 0] / 10.) * 10}]
+    }
+    set all
+} -cleanup { interp delete tester; set ::guest::time $was } -result {850 1000 1000 1000}
+
+test guest-5 {with no right it reads nothing, and it hears why} -setup { plugged phone bad read-boat; guest::allow org.example.bad read-boat 0 } -body {
+    tap Speed
+    set all [says]
+    guest::allow org.example.bad read-boat
+    tap Speed
+    lappend all {*}[says]
+} -cleanup { page::close; drive::reset } -result {{it has no right to read-boat} {It has the speed}}
+
+test guest-6 {it opens no file} -setup { plugged phone bad {read-boat} } -body {
+    tap File
+    says
+} -cleanup { page::close; drive::reset } -result {{No file}}
+
+test guest-7 {the plugins page asks for its rights one time, and then it opens} -setup {
+    plugged phone wind {}
+    page::close
+    foreach v {all allowed} { set ::guest::$v {} }
+    guest::offer {id org.beetlebug.wind name Wind rights {read-boat panel} work true panel {height 330} origin installed} [module wind]
+} -body {
+    page::open Plugins
+    drive::Settle
+    drive::click Wind -role button
+    set asked [drive::sees "Read your instruments: position, heading, depth, wind"]
+    drive::click Allow
+    set all [list $asked [page::at] [says] [dict get $::core::setup_guests rights org.beetlebug.wind]]
+    drive::click Back
+    drive::click Wind -role button
+    lappend all [page::at]
+} -cleanup { page::close; drive::reset } -result {1 Panel {{9.7 kn} {from 245°}} {read-boat 1 panel 1} Panel}
+
+test guest-8 {a switch takes a right away, and the next start knows it} -setup {
+    plugged tablet wind {read-boat panel}
+} -body {
+    drive::click "Settings, and what it may do" -role button
+    drive::click "Read your instruments: position, heading, depth, wind." -role "check box"
+    set all [list [dict get $::core::setup_guests rights org.example.wind read-boat]]
+    drive::click Back
+    drive::Settle
+    lappend all [soon {{– –} {No wind yet}} says] [soon {Wind {} none} { guest::bar org.example.wind }]
+    set ::guest::allowed {}
+    guest::Begin
+    lappend all [dict get $::guest::allowed org.example.wind read-boat]
+} -cleanup { page::close; drive::reset } -result {0 {{– –} {No wind yet}} {Wind {} none} 0}
+
+test guest-9 {a plugin reads 32 values, and not the places of the others} -setup {
+    screen::open
+    set was $::core::values
+    set ::guest::read {}
+    foreach p {b a.32} { dict set ::core::values $p {state none} }
+    for {set i 0} {$i < 32} {incr i} { dict set ::core::values a.$i {state none} }
+} -body {
+    for {set i 0} {$i < 32} {incr i} { guest::Value greedy a.$i }
+    list [catch {guest::Value greedy a.32} why] $why [dict get [guest::Value greedy a.3] state] [dict get [guest::Value other b] state]
+} -cleanup { set ::guest::read {}; set ::core::values $was; page::close; drive::reset } -result {1 {a plugin reads 32 values at most} none none}
+
+test guest-10 {the part in the thread works with no panel, and it calls the bar 10 times each second at most} -setup {
+    plugged phone wind {read-boat panel}
+    page::close
+} -body {
+    set all [list [soon {Wind {9.7 kn} good} { guest::bar org.example.wind }]]
+    rename guest::do::bar guest::do::bar0
+    proc guest::do::bar args { incr ::bars; guest::do::bar0 {*}$args }
+    set ::bars 0
+    set end [expr {[clock milliseconds] + 500}]
+    for {set i 0} {[clock milliseconds] < $end} {incr i} { wind [expr {5 + $i % 7}] 245; after 5; update }
+    wind 3 245
+    # Each `after 5` moves the clock of a headless run by 5 ms, also when it took less.
+    set most [expr {max(500, 5 * $i) / 100 + 3}]
+    lappend all [soon {Wind {5.8 kn} good} { guest::bar org.example.wind }] [expr {$::bars >= 3 && $::bars <= $most}]
+} -cleanup {
+    rename guest::do::bar ""
+    rename guest::do::bar0 guest::do::bar
+    drive::reset
+} -result {{Wind {9.7 kn} good} {Wind {5.8 kn} good} 1}
+
+test guest-57 {the last words of a thread that ended reach nothing} -setup {
+    plugged phone wind {read-boat panel}
+    page::close
+} -body {
+    set old [dict get $::guest::works org.example.wind]
+    guest::Rest org.example.wind
+    set all [list [catch { guest::Asked org.example.wind $old timer 1 1 7 } why] $why [dict getdef $::guest::watches org.example.wind {}]]
+    guest::Work org.example.wind
+    guest::Told org.example.wind $old guest::Fault "it took too much time"
+    lappend all [dict exists $::guest::stopped org.example.wind]
+    guest::Told org.example.wind [dict get $::guest::works org.example.wind] guest::Fault "it took too much time"
+    lappend all [dict exists $::guest::stopped org.example.wind]
+} -cleanup { drive::reset } -result {1 {this part of the plugin ended} {} 0 1}
+
+test guest-11 {the two parts talk, and the page of the plugins says what the plugin waits for} -setup {
+    plugged tablet bad {read-boat panel}
+} -body {
+    tap Talk
+    set all [list [soon {{I heard you, and I have no window}} says]]
+    tap Time
+    lappend all [soon Three says] [guest::Says org.example.bad]
+} -cleanup { page::close; drive::reset } -result {{{I heard you, and I have no window}} Three {It looks for the masthead}}
+
+test guest-12 {a loop in the thread stops the plugin, and the window never waits} -setup {
+    plugged tablet bad {read-boat panel}
+    set ::guest::pauses {}
+} -body {
+    tap Stick
+    set worst 0
+    set last [clock milliseconds]
+    soon 1 {
+        set now [clock milliseconds]
+        set worst [expr {max($worst, $now - $last)}]
+        set last $now
+        dict exists $::guest::stopped org.example.bad
+    }
+    list [dict get $::guest::stopped org.example.bad] $::guest::works [expr {$worst < 100}]
+} -cleanup { set ::guest::pauses {1000 5000 30000}; screen::note ""; page::close; drive::reset } -result {{it took too much time} {} 1}
+
+# The words of the numbers of the plugins in the bar, and the edges of the last one
+proc others {} { lmap f [dict values $::hud::places] { list [$f.name cget -text] [$f.value cget -text] [$f.unit cget -text] [winfo ismapped $f.dash] } }
+
+test guest-13 {a wide bar shows the number of a plugin like the others, and a press opens the panel} -setup {
+    plugged computer wind {read-boat panel}
+    page::close
+    wm geometry . 1280x800
+    drive::Settle
+} -body {
+    set all [list [soon {{Wind 9.7 kn 0}} others]]
+    set f [lindex [dict values $::hud::places] 0]
+    lappend all [expr {[winfo rooty $f.value] == [winfo rooty .bar.numbers.depth.value]}] \
+        [expr {[winfo rootx $f] >= [winfo rootx .bar.numbers.depth] + [winfo reqwidth .bar.numbers.depth]}] \
+        [expr {[winfo rootx $f.unit] + [winfo reqwidth $f.unit] <= [winfo rootx .bar.numbers] + [winfo width .bar.numbers]}]
+    wind 10 62 lost
+    lappend all [soon {{Wind 19.4 kn 1}} others] [dict get [ztk::accessible $f.value] -name]
+    wind 0 0 none
+    lappend all [soon {{Wind {– –} {} 0}} others]
+    event generate $f.value <ButtonRelease-1> -x 3 -y 3
+    drive::Settle
+    lappend all [page::at]
+    wm geometry . 800x800
+    drive::Settle
+    lappend all [others]
+} -cleanup { page::close; drive::reset } -result {{{{Wind: Wind} 9.7 kn 0}} 1 1 1 {{{Wind: Wind} 19.4 kn 1}} {Wind: Wind 19.4 kn, old} {{{Wind: Wind} {– –} {} 0}} Panel {}}
+
+test guest-14 {the laylines come and go with the wind, and a setting moves them} -setup {
+    plugged tablet laylines {read-boat draw}
+} -body {
+    # The wind from 245, and 45 on each side of it
+    set all [list [soon "Upwind: 290° and 200°" { guest::Says org.example.laylines }]]
+    soon 1 { string match *layline_stbd* [drawn] }
+    set json [ztcl::json parse [drawn]]
+    lappend all [lmap o [dict get $json set] { list [dict get $o kind] [dict get $o color] [llength [dict get $o pts]] }]
+    # One mile to 290 is 0.34 miles to the north.
+    lassign [dict get [lindex [dict get $json set] 0] pts] a b
+    lappend all [format %.2f [expr {([lindex $b 1] - [lindex $a 1]) * 60}]]
+    lappend all [soon 1 { drive::sees "A copy of a developer. Upwind: 290° and 200°." }] [drive::sees 45°]
+    plugin::Step org.example.laylines upwind_deg -1
+    lappend all [soon "Upwind: 289° and 201°" { guest::Says org.example.laylines }] [soon 1 { drive::sees 44° }]
+    wind 5 245 lost
+    lappend all [soon "It waits for the wind" { guest::Says org.example.laylines }]
+    # Both lines go.
+    lappend all [soon 1 { regexp {^\{"set":\[\],"del":\["\d+","\d+"\]\}$} [drawn] }]
+} -cleanup { page::close; drive::reset } -result {{Upwind: 290° and 200°} {{polyline layline_port 2} {polyline layline_stbd 2}} 0.34 1 1 {Upwind: 289° and 201°} 1 {It waits for the wind} 1}
+
+# 1 when a label or a button of the open page has this text
+proc shows {text {w .page}} {
+    if {[winfo class $w] in {Label Button} && [$w cget -text] eq $text} { return 1 }
+    foreach c [winfo children $w] { if {[shows $text $c]} { return 1 } }
+    return 0
+}
+
+test guest-15 {the page Boat data has each number, in the order in which they were allowed} -setup {
+    core::screen
+    set ::screen::opened 1
+    screen::open
+    drive::device phone
+    foreach v {bars allowed} { set ::guest::$v {} }
+    foreach id [dict keys [hud::given]] { hud::other $id }
+    guest::allow a panel
+    guest::allow b panel
+} -body {
+    hud::other b Depth "4.1 m" old
+    hud::other a Wind "12.4 kn" good
+    set all [list [dict keys [hud::given]]]
+    page::open "Boat data"
+    drive::Settle
+    lappend all [shows "4.1 m, old"] [shows "12.4 kn"]
+    guest::do::bar a Wind 9 none none
+    lappend all [soon 1 { shows "– –" }]
+} -cleanup { foreach id {a b} { hud::other $id }; page::close; drive::reset } -result {{a b} 1 1 1}
+
+test guest-16 {each function has its right in the table, and nothing else runs} -body {
+    set all [lsort [lmap p [info procs ::guest::do::*] { namespace tail $p }]]
+    list [expr {$all eq [lsort [dict keys $::guest::rights]]}] [catch { guest::Call a work Item } why] $why
+} -result {1 1 {this version of the app has no Item}}
+
+test guest-17 {a plugin does not call its number Speed} -setup {
+    core::screen
+    guest::offer {id c name C rights panel} ""
+} -body {
+    set out [list [catch { guest::Call c work bar " speed" 3 none good } why] $why [guest::bar c]]
+    lappend out {*}[lmap name [list Speed: "S peed" "S\u0440eed" "Speed\u200b" "\uff33\uff50\uff45\uff45\uff44" SOG "Speed 2" "Depth\u00b0" "" [string repeat a 25] "Current speed" "Gezeitenh\u00f6he" "\u041f\u0440\u0438\u043b\u0438\u0432"] {
+        expr {[catch { guest::Call c work bar $name 3 none good }] ? "no" : "yes"}
+    }]
+} -cleanup { hud::other c; foreach v {all given bars} { dict unset ::guest::$v c } } -result {1 { speed is a number of the boat} {} no no no no no no no no no no yes yes yes}
+
+# A plugin of the manifest PLUGIN with no module, and what it calls back
+proc bare {plugin} {
+    core::screen
+    dict for {id thread} $::guest::works { guest::Rest $id }
+    foreach v {all watches allowed chosen places stores sources alarms stopped} { set ::guest::$v {} }
+    guest::offer [dict merge {id p name P origin bundled} $plugin] ""
+    guest::Listen
+    set ::heard {}
+    set ::guest::part panel
+    dict set ::guest::running p tester
+    # An interpreter takes the limits of its calls, and its command only notes them.
+    if {![interp exists tester]} { interp create tester; rename tester Tester }
+    proc ::tester {verb script} {
+        # What the app itself looks at after a call
+        if {[string match "update *" $script] || [string match "llength *" $script]} { return 0 }
+        lappend ::heard [list [lindex $script end] [guest::do::event-net p] [guest::do::event-status p] [guest::do::event-data p]]
+    }
+}
+proc unbare {} { interp delete tester; guest::Leave p 0; foreach v {all watches running} { set ::guest::$v {} } }
+
+test guest-18 {the core gives a plugin its place with the rights and the hosts of the manifest, and no more} -setup {
+    bare {rights {read-boat write-boat tcp udp} hosts {tcp local udp 10110}}
+} -body {
+    guest::allow p write-boat 0
+    list [guest::Place p list] [lindex [core::calls {guest open *}] end 3] [guest::Words tcp p] [guest::Words udp p]
+} -cleanup unbare -result {1 {{"name":"P","caps":["net.tcp-client","net.udp"],"tcp":["local"],"http":[],"ws":[],"udp":[10110]}} {Connect to instruments on the network of your boat} {Hear what comes on port 10110}}
+
+test guest-19 {a connection opens, hears, and ends, and its last words come once} -setup {
+    bare {rights tcp hosts {tcp local}}
+    guest::Place p list
+} -body {
+    set h [guest::Call p panel tcp 192.168.1.4 10110 77]
+    set all [list [lindex [asked tcp] 0]]
+    set n $::core::number
+    set ::core::news [list [list p $n opened 0 ""] [list p $n data 0 \xff\x00] [list p 999 data 0 lost] [list p $n closed 0 ""] [list p $n data 0 late]]
+    core::tell Guests
+    lappend all $::heard [catch { guest::Call p panel send $h x } why] $why
+    set h [guest::Call p panel tcp 192.168.1.4 10110 78]
+    guest::Call p panel send $h hello
+    guest::Call p panel end $h
+    lappend all [lindex [asked send] end] [lindex [asked end] end 0]
+} -cleanup unbare -result [list {0 192.168.1.4 10110} [list {77 opened 0 {}} [list 77 data 0 \xff\x00] {77 closed 0 {}}] 1 {this connection is not open} {2 hello {}} 2]
+
+test guest-20 {a connection that the core refuses closes with the reason} -setup {
+    bare {rights {tcp http} hosts {tcp local http example.com}}
+    guest::Place p list
+    set ::core::refuses http
+} -body {
+    guest::Call p panel http-get https://elsewhere.example/ 5
+    list [asked http] $::heard [dict size [dict getdef $::guest::watches p {}]]
+} -cleanup unbare -result {{{0 {{"url":"https://elsewhere.example/"}} {}}} {{5 closed 0 {it was refused}}} 0}
+
+test guest-21 {a slow thread gets the pieces of a stream in one, and one that never comes back stops} -setup {
+    bare {rights tcp hosts {tcp local}}
+    guest::Place p list
+} -body {
+    set h [guest::Call p panel tcp ship.local 10110 7]
+    dict set ::guest::watches p $h busy 1
+    foreach text {one two three} { guest::Hear p $h data 0 $text }
+    guest::Hear p $h closed 0 ""
+    set all [list [dict get $::guest::watches p $h news]]
+    guest::Hear p $h data 0 [string repeat x 4000001]
+    lappend all [dict getdef $::guest::stopped p ""]
+} -cleanup { set ::guest::stopped {}; unbare } -result {{{data 0 onetwothree} {closed 0 {}}} {it does not keep up with its connection}}
+
+test guest-22 {what a plugin gives the boat: numbers, nothing for NaN, and each connection is a source} -setup {
+    bare {rights {write-boat write-ships} settings {{key gates kind list fields {}}}}
+    guest::Place p list
+    dict set ::guest::chosen p gates {{id b host x} {id a host y}}
+    rename guest::Since guest::Since0
+    proc guest::Since {age} { return 1000 }
+} -body {
+    guest::Call p work publish a {navigation.speedOverGround environment.depth.belowKeel} {3.5 NaN} 0
+    guest::Call p work publish-position own 38.9 -76.4 0
+    guest::Call p work ship-publish b "AN\"NE" {123456789 38.9 -76.4 NaN 90 NaN 0 -1 0 0 0 NaN NaN}
+    set all [list [catch { guest::Call p work publish a {{"x} } 1 0 } why] $why [catch { guest::Call p work publish-position own 91 0 0 } why] $why]
+    list [lmap c [asked publish] { lindex $c 1 }] [lindex [asked ships] 0 1] $all
+} -cleanup { rename guest::Since ""; rename guest::Since0 guest::Since; unbare } -result {{{{"source":2,"updates":[{"path":"navigation.speedOverGround","value":3.5,"ts":1000},{"path":"environment.depth.belowKeel","value":null,"ts":1000}]}} {{"source":13,"updates":[{"path":"navigation.position","value":{"lat":38.9,"lon":-76.4},"ts":1000}]}}} {{"source":1,"targets":[{"mmsi":123456789,"ts":1000,"lat":38.9,"lon":-76.4,"cog":90,"aton":false,"virtual":false,"off_position":false,"name":"AN\"NE"}]}} {1 {"x is no path} 1 {91 is not from -90 to 90}}}
+
+test guest-23 {an alarm names its ship by its key, and it ends with the same one} -setup {
+    bare {rights alarm}
+    guest::Place p list
+} -body {
+    guest::Call p work alarm close alarm "Ship close" "ANNE, 0.2 nm" 123456789
+    guest::Call p work alarm-over close "It passed at 0.4 nm"
+    guest::Call p work alarm-over close ""
+    list [lmap c [asked alarm] { lindex $c 1 }] [lmap c [asked alarm-over] { lindex $c 1 }] [catch { guest::Call p work alarm "" alarm x y 0 } why] $why
+} -cleanup unbare -result {{{{"key":"close:123456789","severity":"alarm","title":"Ship close","body":"ANNE, 0.2 nm"}}} {{{"key":"close:123456789","body":"It passed at 0.4 nm"}}} 1 {an alarm has a key and a title}}
+
+test guest-24 {a plugin starts when its own data are here, and it keeps what it writes} -setup {
+    bare {rights store}
+    set ::core::kept [binary format iia1a3 1 3 k one]
+} -body {
+    set ::began {}
+    set all [list [guest::Place p {lappend ::began 1}] $::began [guest::Call p work store-get k] [guest::Call p work store-get none]]
+    guest::Call p work store-set k two
+    lappend all [guest::Call p work store-get k] [asked save]
+    guest::Call p work store-set k ""
+    lappend all [guest::Call p work store-get k] [catch { guest::Call p work store-set "a b" 1 }] [catch { guest::Call p work store-set k [string repeat x 65537] }]
+} -cleanup { set ::core::kept ""; unbare } -result {0 1 one {} two {{0 k two}} {} 1 1}
+
+test guest-25 {another chart starts the core again, and each plugin has its place there} -setup {
+    bare {rights write-boat}
+    guest::Place p list
+    set ::guest::cores 1
+} -body {
+    set ::core::calls {}
+    set ::core::cores 2
+    core::tell Chart
+    set all [list [lmap c [core::calls {guest open *}] { lindex $c 2 }] [guest::Place p list]]
+    # More files come to the same core, and the plugin goes on.
+    set ::core::calls {}
+    incr ::core::opens
+    core::tell Chart
+    lappend all [core::calls {guest open *}]
+} -cleanup { set ::core::cores 1; set ::core::opens 1; unbare } -result {p 1 {}}
+
+test guest-26 {the settings of a list are the rows of the page Boat data, and the plugin reads each field} -setup {
+    bare {rights tcp hosts {tcp local} settings {{key gates kind list page connections group Gates empty "No gate yet." add "Add gate" switch on fields {
+        {key name label Name kind text optional 1} {key host label Address kind text} {key port label Port kind number min 1 max 65535 default 10110} {key on label On kind switch default 1}}}}}
+    set ::screen::opened 1
+    screen::open
+    drive::device phone
+} -body {
+    plugin::Ask
+    page::open "Boat data"
+    drive::Settle
+    set all [list [drive::sees "No gate yet."]]
+    plugin::Save p gates "" {name "" host 10.0.0.5 port 10110 on 1}
+    drive::Settle
+    set item [guest::Call p work setting-items gates]
+    lappend all [guest::Call p work setting gates/$item/host] [guest::Call p work setting gates/$item/port] [shows Connecting…]
+    guest::do::status p $item running "42 msg/s"
+    lappend all [soon 1 { shows Connected }] [catch { guest::Call p work setting gates/none/host }]
+} -cleanup { page::close; drive::reset; unbare } -result {1 10.0.0.5 10110 1 1 1}
+
+test guest-27 {a plugin that moved to this interface has its settings of before} -setup {
+    bare {rights {} settings {{key far kind number default 1} {key near kind number default 2} {key gates kind list fields {
+        {key name kind text} {key host kind text} {key port kind number default 10110} {key enabled kind switch default 1}}}}}
+    set ::core::old {{"gates":[{"id":"a","host":"10.0.0.5","port":2000,"enabled":true},{"id":"b","host":"gps","enabled":false}],"far":3,"gone":1}}
+} -body {
+    guest::Inherit p
+    set all [list [guest::Call p work setting far] [guest::Call p work setting near]]
+    foreach field {gates/a/port gates/a/enabled gates/a/name gates/b/port gates/b/enabled} { lappend all [guest::Call p work setting $field] }
+    # What the person chose in the new version stays.
+    dict set ::guest::chosen p far 9
+    guest::Inherit p
+    lappend all [guest::Call p work setting far]
+} -cleanup { set ::core::old {}; unbare } -result {3 2 2000 1 {} 10110 0 9}
+
+test guest-33 {a plugin with a fault starts again three times, and then the person hears of it} -setup {
+    bare {work true rights {}}
+    set ::guest::tries {}
+} -body {
+    # It has no module, so each start ends with a fault.
+    guest::Work p
+    set all [list [soon 1 { expr {[winfo exists .note.text] && [string match "P stopped*" [.note.text cget -text]]} }] [lindex [dict get $::guest::tries p] 0] [dict exists $::guest::stopped p]]
+    # The person starts it again, and it has its three times once more.
+    screen::note ""
+    guest::Again p
+    lappend all [soon 4 { lindex [dict getdef $::guest::tries p 0] 0 }]
+} -cleanup { set ::guest::tries {}; set ::guest::stopped {}; screen::note ""; unbare } -result {1 4 1 4}
+
+# ---- NMEA 0183
+
+test guest-28 {a gateway of NMEA 0183: the plugin dials it, and gives its values and ships to the boat} -setup { gateway } -body {
+    set all [list [lrange [lindex [asked tcp] 0] 1 2]]
+    hears opened
+    # The first sentence comes in two pieces.
+    set text [nmea {$GPRMC,120000.00,A,3858.578,N,07628.602,W,4.9,57.0,251226,,,A} {$SDDPT,4.2,0.0}]
+    hears data [string range $text 0 20]
+    hears data [string range $text 21 end]
+    soon 2 { llength [asked publish] }
+    lappend all [regsub -all {"ts":\d+} [lmap c [asked publish] { lindex $c 1 }] T]
+    hears data "!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C\r\n"
+    soon 1 { llength [asked ships] }
+    lappend all [regsub {"ts":\d+} [lindex [asked ships] 0 1] T]
+} -cleanup unplug -result {{10.0.0.5 10110} {{{"source":1,"updates":[{"path":"navigation.position","value":{"lat":38.9763,"lon":-76.4767},T}]}} {{"source":1,"updates":[{"path":"navigation.speedOverGround","value":2.520777777777778,T},{"path":"navigation.courseOverGroundTrue","value":57.0,T},{"path":"environment.depth.belowTransducer","value":4.2,T}]}}} {{"source":1,"targets":[{"mmsi":477553000,T,"lat":47.58283333333333,"lon":-122.34583333333333,"sog":0.0,"cog":51.0,"heading":181.0}]}}}
+
+test guest-29 {it dials again after the end, and a new name leaves the connection alone} -setup { gateway } -body {
+    hears opened
+    set all [list [soon running { lindex [stated a] 0 }]]
+    guest::Choose org.beetlebug.nmea0183 connections {{id a name Mast host 10.0.0.5 port 10110 mmsi 12 enabled 1}}
+    lappend all [soon {running {0 msg/s, your MMSI is not nine digits}} { stated a }] [llength [asked tcp]]
+    hears closed
+    lappend all [soon waiting { lindex [stated a] 0 }]
+    set ::link [dialed 2]
+    guest::Choose org.beetlebug.nmea0183 connections {{id a name Mast host 10.0.0.6 port 10110 mmsi "" enabled 1}}
+    dialed 3
+    lappend all [lindex [asked tcp] end 1]
+    guest::Choose org.beetlebug.nmea0183 connections {{id a name Mast host 10.0.0.6 port 10110 mmsi "" enabled 0}}
+    lappend all [soon {waiting {It is off}} { stated a }]
+    guest::Choose org.beetlebug.nmea0183 connections {}
+    lappend all [soon {waiting {It has no connection yet}} { stated main }] [stated a] [llength [asked tcp]]
+} -cleanup unplug -result {running {running {0 msg/s, your MMSI is not nine digits}} 1 waiting 10.0.0.6 {waiting {It is off}} {waiting {It has no connection yet}} {} 3}
+
+test guest-45 {a GPS on another datum warns by its connection, and only good positions or its end put that away} -setup { gateway } -body {
+    set tokyo {$GPDTM,TOY,,0.19,S,0.25,E,0.0,W84}
+    set good {$GPDTM,W84,,0.0,N,0.0,E,0.0,W84}
+    proc warned {} { lmap {key text} [dict getdef $::guest::alarms $::source {}] { set key } }
+    hears opened
+    proc fix {second} { return "\$GPRMC,1200$second.00,A,3858.578,N,07628.602,W,4.9,57.0,251226,,,A" }
+    hears data [nmea $tokyo [fix 00]]
+    set all [list [soon datum-a warned] [regexp {is about 500 m from its true place} [asked alarm]]]
+    # The other receiver of the boat is a good one, and says nothing about this one.
+    hears data [nmea [string map {GP GN} $good] [fix 01]]
+    lappend all [warned]
+    hears data [nmea $good [fix 02]]
+    lappend all [soon {} warned]
+    # A connection that breaks keeps the warning, and one that the person switches off does not.
+    hears data [nmea $tokyo [fix 03]]
+    soon datum-a warned
+    hears closed
+    set ::link [dialed 2]
+    lappend all [warned]
+    guest::Choose org.beetlebug.nmea0183 connections {{id a name "" host 10.0.0.5 port 10110 mmsi "" enabled 0}}
+    lappend all [soon {} warned]
+} -cleanup unplug -result {datum-a 1 datum-a {} datum-a {}}
+
+# ---- Own ship
+
+proc says_boat {} { guest::Says org.beetlebug.ownship }
+
+test guest-32 {own ship has its hull, two lines, and a track, and an open hull with no lines when the position is lost} -setup {
+    source_on ownship none {} tcp
+} -body {
+    boat {state live lon -76.4767 lat 38.9763} headingTrue 40 courseOverGroundTrue 90 speedOverGround 5
+    set all [list [soon "tracking, heading from the compass" says_boat]]
+    soon 4 { llength [scene] }
+    lappend all [scene]
+    # At anchor the course says nothing, and the hull stays as it was.
+    boat {state live lon -76.4767 lat 38.9763} courseOverGroundTrue 200 speedOverGround 0.02 headingMagnetic 51
+    lappend all [soon "tracking, no heading, too slow for the GPS course, magnetic compass, no variation" says_boat]
+    soon 1 { llength [scene] }
+    lappend all [scene]
+    boat {state lost}
+    lappend all [soon "no position" says_boat] [soon {{symbol fixed {ownship_old 40.0}}} scene]
+    # The person switched off what gave the position.
+    boat {state none}
+    lappend all [soon {} scene]
+} -cleanup unplug -result {{tracking, heading from the compass} {{canvas fixed {-76.45587720995985 38.97629814978119}} {polyline ownship {ownship 1.5 2}} {polyline ownship {ownship 2.0 2}} {symbol ownship {ownship 40.0}}} {tracking, no heading, too slow for the GPS course, magnetic compass, no variation} {{symbol ownship {ownship 40.0}}} {no position} {{symbol fixed {ownship_old 40.0}}} {}}
+
+# ---- Signal K
+
+test guest-30 {a Signal K server: the plugin asks for the stream, and gives its values and ships to the boat} -setup {
+    source_on signalk servers {id a name "" host 10.0.0.5 port 3000 websocket 1 mmsi "" enabled 1} web-socket
+} -body {
+    set all [list [lindex [asked web-socket] 0 1]]
+    hears opened
+    lappend all [soon 1 { llength [asked send] }]
+    hears data {{"self":"vessels.urn:mrn:imo:mmsi:899000001"}}
+    hears data {{"context":"vessels.self","updates":[{"$source":"gps","values":[{"path":"navigation.speedOverGround","value":2.5},{"path":"navigation.position","value":{"latitude":38.9763,"longitude":-76.4767}}]}]}}
+    soon 2 { llength [asked publish] }
+    hears data {{"context":"vessels.urn:mrn:imo:mmsi:899000002","updates":[{"values":[{"path":"navigation.position","value":{"latitude":38.9,"longitude":-76.4}},{"path":"navigation.speedOverGround","value":5}]}]}}
+    soon 1 { llength [asked ships] }
+    foreach what {publish ships} { lappend all [lsort [lmap c [asked $what] { regsub -all {,"ts":\d+|"source":\d+,} [lindex $c 1] "" }]] }
+    set all
+} -cleanup unplug -result {{{"url":"ws://10.0.0.5:3000/signalk/v1/stream"}} 1 {{{"updates":[{"path":"navigation.position","value":{"lat":38.9763,"lon":-76.4767}}]}} {{"updates":[{"path":"navigation.speedOverGround","value":2.5}]}}} {{{"targets":[{"mmsi":899000002,"lat":38.9,"lon":-76.4,"sog":5.0}]}}}}
+
+test guest-31 {a ship that says that it has no speed or course is not one that says nothing about it} -setup { bare {rights {write-ships}} } -body {
+    foreach v {90 Inf NaN} { guest::Call p work ship-publish main "" [list 899000001 NaN NaN $v $v NaN 0 -1 NaN NaN NaN NaN NaN] }
+    lmap c [asked ships] { regexp -all -inline {"(?:sog|cog)":\w+} [lindex $c 1] }
+} -cleanup unbare -result {{{"sog":90} {"cog":90}} {{"sog":null} {"cog":null}} {}}
+
+# ---- The ships and the collision alarm
+
+test guest-34 {a ship on a collision course is red and rings one time, and one that goes away does not} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    hear_ships $::comes {899000002 "" 39.02 -76.01 5 0 NaN 1}
+    set all [list [soon "2 targets, 1 in CPA alarm" says_ships] [rang] [found]]
+    soon 5 { llength [scene] }
+    lappend all [lmap s [scene] { lindex $s 2 }]
+    # The same news once more is no new alarm.
+    hear_ships $::comes
+    lappend all [soon "1 targets, 1 in CPA alarm" says_ships] [llength [rang]] [soon 3 { llength [scene] }]
+    # The list and the alarm find its sign.
+    lappend all [string match plugin:org.beetlebug.ais/* [guest::Ship 899000001]] [guest::Ship 899000002]
+} -cleanup unplug -result {{2 targets, 1 in CPA alarm} {{cpa:899000001:899000001 alarm {ANNE is closing inside your CPA limit}}} {{899000001 3} {899000002 0}} {{target 1.7 2} {target_danger 1.7 2} {target_danger 1.7 2} {target 0.0} {target 180.0}} {1 targets, 1 in CPA alarm} 1 3 1 {}}
+
+test guest-35 {an old ship that was dangerous stays red with no lines, and its card has the words of the ruling} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    hear_ships $::comes
+    soon 3 { llength [scene] }
+    hear_ships [lreplace $::comes 7 7 70]
+    set all [list [soon {{symbol fixed {target_old 180.0}}} scene] [found] [llength [rang]]]
+    set o [lindex [dict get [ztcl::json parse [drawn]] set] end]
+    lappend all [dict get $o color] [dict get $o pick title] [lmap row [dict get $o pick rows] { lindex $row 0 }]
+    hear_ships
+    lappend all [soon {} scene] [soon {} found]
+} -cleanup unplug -result {{{symbol fixed {target_old 180.0}}} {{899000001 3}} 1 target_danger ANNE {MMSI SOG COG HDG CPA TCPA Age} {} {}}
+
+test guest-36 {what makes the alarm silent stands on the chart: no course of the boat, no position, and the switch of the person} -setup {
+    source_on ais none {} alarm
+} -body {
+    boat {state none}
+    hear_ships $::comes
+    set all [list [soon "1 targets, no own position: no CPA" says_ships]]
+    # A GPS that sends each 9 seconds: its place counts for 10, and no longer. The core gives
+    # no place with "lost", so it is the last good one, and never that of an older report.
+    foreach {age came want} {8 8 "1 targets, 0 in CPA alarm" 11 11 "1 targets, no own position: no CPA" 8 8 "1 targets, 0 in CPA alarm" 8 60 "1 targets, no own position: no CPA"} {
+        set ::guest::place [list [expr {[clock milliseconds] - 1000 * $came}] -76 39]
+        boat [list state lost age $age] speedOverGround 5 courseOverGroundTrue 90
+        lappend all [soon $want says_ships]
+    }
+    boat {state live age 0 lon -76 lat 39} speedOverGround 5
+    lappend all [soon "No own course: no collision alarm" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang]
+    guest::Choose org.beetlebug.ais cpa_alarm 0
+    under_way
+    lappend all [soon "1 targets, alarms off" says_ships] [rang]
+    guest::Choose org.beetlebug.ais cpa_alarm 1
+    lappend all [soon "1 targets, 1 in CPA alarm" says_ships] [llength [rang]]
+} -cleanup unplug -result {{1 targets, no own position: no CPA} {1 targets, 0 in CPA alarm} {1 targets, no own position: no CPA} {1 targets, 0 in CPA alarm} {1 targets, no own position: no CPA} {No own course: no collision alarm} notice {} {1 targets, alarms off} {} {1 targets, 1 in CPA alarm} 1}
+
+test guest-56 {the page says how each ship passes, and a number that nobody sent makes no pass} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    proc how {} { lsort [lmap row [table::Read] { list [string range [dict get $row id] end-2 end] [dict get $row pass] [expr {[dict get $row cpa] ne ""}] }] }
+    set all {}
+    # It comes, goes away, keeps its distance, sends no course, sends no speed, is old, is a
+    # buoy, a coast station, and a person in the water.
+    hear_ships $::comes {899000002 "" 38.98 -76 5 180 NaN 1} {899000003 "" 39.02 -76.01 5 0 NaN 1} {899000004 "" 39.02 -76.02 5 NaN NaN 1} {899000005 "" 39.02 -76.03 NaN 180 NaN 1} \
+        {899000006 "" 39.02 -76.04 5 180 NaN 90} {993899007 "" 39.1 -76 NaN NaN NaN 5 aid 1 kind 14} {3669008 "" 39.1 -76.1 NaN NaN NaN 5} {972899009 "" 39.02 -76 1 180 NaN 5 distress 1}
+    soon 9 { llength [found] }
+    lappend all [how]
+    boat {state live age 0 lon -76 lat 39} speedOverGround 5
+    soon 0 { llength [lsearch -all -regexp [how] ahead|away|steady] }
+    # The alarm that rang keeps its words until its ship is gone, and no other has a pass.
+    lappend all [lsort -unique [lmap h [how] { lindex $h 1 }]]
+} -cleanup { rename how ""; unplug } -result {{{001 ahead 1} {002 away 0} {003 steady 0} {004 unknown 0} {005 unknown 0} {006 unknown 0} {007 {} 0} {008 {} 0} {009 {} 0}} {{} unknown}}
+
+test guest-37 {a person in the water, a buoy that left its place, and one that is only on the radio} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    hear_ships {972899001 "" 39.5 -76 NaN NaN NaN 5 distress 1} {993899001 "" 39.1 -76 NaN NaN NaN 5 aid 1 kind 14 off 1} {993899002 "" 39.1 -76.1 NaN NaN NaN 5 aid 1 kind 14 virtual 1}
+    set all [list [soon 3 { llength [scene] }] [lmap s [scene] { lindex $s 2 0 }] [found]]
+    lappend all [lmap r [rang] { lrange $r 0 1 }]
+} -cleanup unplug -result {3 {aton aton_virtual distress} {{972899001 3} {993899001 2} {993899002 0}} {{distress:972899001:972899001 alarm} {aton:993899001:993899001 warning}}}
+
+test guest-38 {with more ships than the chart takes, the person in need and the nearest are there, and the chart says that some are missing} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    # The far ones first, so the order of the core does not help.
+    for {set i 1} {$i <= 299} {incr i} { lappend many [list [expr {899001000 - $i}] "" [expr {39 + (300 - $i) * .01}] -76 0 0 0 5] }
+    hear_ships {*}$many {972899001 "" 45 -76 NaN NaN NaN 5 distress 1}
+    set all [list [soon "Only 256 of 300 ships shown" says_ships]]
+    set there [lmap f [found] { lindex $f 0 }]
+    lappend all [llength $there] [expr {972899001 in $there}] [expr {899000701 in $there}] [expr {899000999 in $there}]
+} -cleanup unplug -result {{Only 256 of 300 ships shown} 256 1 1 0}
+
+test guest-42 {among 256 nearer boats the one that comes is judged, and rings} -setup {
+    source_on ais none {} alarm
+    under_way
+} -body {
+    # They go north beside the boat, with its speed.
+    set many {}
+    for {set i 0} {$i < 256} {incr i} { lappend many [list [expr {899001000 + $i}] "" 39 [expr {-75.985 + $i * .00002}] 5 0 0 1] }
+    hear_ships {*}$many $::comes
+    list [soon "Only 256 of 257 ships shown" says_ships] [lmap r [rang] { lindex $r 0 }] [expr {{899000001 3} in [found]}]
+} -cleanup unplug -result {{Only 256 of 257 ships shown} cpa:899000001:899000001 1}
+
+test guest-46 {behind boats at their moorings that the boat passed a moment ago, the one that comes rings} -body {
+    lmap count {255 256 2000 4095} {
+        source_on ais none {} alarm
+        under_way
+        set many {}
+        for {set i 0} {$i < $count} {incr i} {
+            lappend many [list [expr {899100000 + $i}] "" [expr {39 - (25 + 12 * ($i / 16)) / 111132.}] [expr {-76 + (25 + 12 * ($i % 16)) / 86400.}] 0 0 NaN 1]
+        }
+        hear_ships {*}$many $::comes
+        soon cpa:899000001:899000001 { lmap r [rang] { lindex $r 0 } }
+        set rung [lmap r [rang] { lindex $r 0 }]
+        unplug
+        set rung
+    }
+} -result {cpa:899000001:899000001 cpa:899000001:899000001 cpa:899000001:899000001 cpa:899000001:899000001}
+
+test guest-47 {an alarm of a plugin that does not come with the app says who raised it, also when it is over} -body {
+    lmap origin {bundled installed} {
+        bare [list rights alarm origin $origin id org.example.fire name Fire]
+        set ::core::calls {}
+        guest::allow org.example.fire alarm
+        guest::Call org.example.fire work alarm k alarm Fire "In the engine" 0
+        guest::Call org.example.fire work alarm-over k "It is out"
+        guest::allow org.example.fire alarm
+        guest::Call org.example.fire work alarm k alarm Fire "In the engine" 0
+        guest::Call org.example.fire work alarm-over k ""
+        lmap c [concat [asked alarm] [asked alarm-over]] { dict get [ztcl::json parse [lindex $c 1]] body }
+    }
+} -cleanup unbare -result {{{In the engine} {In the engine} {It is out} {}} {{Plugin Fire (org.example.fire): In the engine} {Plugin Fire (org.example.fire): In the engine} {Plugin Fire (org.example.fire): It is out} {}}}
+
+test guest-43 {a late answer to an alarm that is over does not end the tries of the next one with the same words} -setup {
+    bare {rights alarm}
+    set was [info body guest::Rang]
+    proc guest::Rang {id key number status args} [string map {5000 50} $was]
+    rename ::lookout::guest ::lookout::guest0
+    set ::later {}
+    proc ::lookout::guest {verb args} {
+        if {$verb eq "call" && [lindex $args 1] eq "alarm"} { lappend ::later [lindex $args end]; return }
+        uplevel 1 [list ::lookout::guest0 $verb {*}$args]
+    }
+} -body {
+    guest::Call p panel alarm near alarm "A ship comes near" "" 0
+    guest::Call p panel alarm-over near ""
+    guest::Call p panel alarm near alarm "A ship comes near" "" 0
+    lassign $::later one two
+    {*}$one ok 1
+    {*}$two error "it was refused"
+    set all [soon 3 { llength $::later }]
+    {*}[lindex $::later 2] ok 2
+    lappend all [dict getdef $::guest::rings p {}]
+} -cleanup {
+    proc guest::Rang {id key number status args} $was
+    rename ::lookout::guest ""
+    rename ::lookout::guest0 ::lookout::guest
+    unbare
+} -result {3 {}}
+
+test guest-44 {the first fault of the ships stands on the chart before all other words, until they work again} -setup {
+    source_on ais none {} alarm
+    under_way
+    hud::status old "Old charts can miss a danger"
+    set ::guest::pauses {300}
+    # The timers of a test jump, and the word of the plugin itself is what counts here.
+    set was [info body guest::Works]
+    proc guest::Works {id} {}
+} -body {
+    hear_ships $::comes
+    set all [list [soon "1 targets, 1 in CPA alarm" says_ships] [lindex [hud::Status] 0]]
+    guest::Fault org.beetlebug.ais "wasm trap: unreachable"
+    update
+    lappend all [lindex [hud::Status] 0]
+    lappend all [soon "Old charts can miss a danger" { lindex [hud::Status] 0 }] [says_ships]
+    boat {state live age 0 lon -76 lat 39} speedOverGround 5
+    soon "No own course: no collision alarm" says_ships
+    plugin::Hear; update
+    lappend all [lindex [hud::Status] 0]
+} -cleanup { proc guest::Works {id} $was; set ::guest::pauses {1000 5000 30000}; hud::status old ""; hud::status silent ""; unplug } -result {{1 targets, 1 in CPA alarm} {Old charts can miss a danger} {Ships (AIS) stopped: no alarm from it now} {Old charts can miss a danger} {1 targets, 1 in CPA alarm} {No own course: no collision alarm}}
+
+test guest-39 {an alarm that the core has no room for tries again, and the end of its reason ends that} -setup {
+    bare {rights alarm}
+    set was [info body guest::Rang]
+    proc guest::Rang {id key number status args} [string map {5000 50} $was]
+} -body {
+    set ::core::refuses alarm
+    guest::Call p panel alarm drags alarm "The anchor drags" "" 0
+    set all [list [soon 3 { expr {min(3, [llength [asked alarm]])} }]]
+    set ::core::refuses {}
+    soon {} { set ::guest::rings }
+    lappend all [dict getdef $::guest::rings p {}]
+    set ::core::refuses alarm
+    guest::Call p panel alarm drags alarm "The anchor drags" "" 0
+    guest::Call p panel alarm-over drags ""
+    after 200 {set ::go 1}; vwait ::go
+    set n [llength [asked alarm]]
+    after 200 {set ::go 1}; vwait ::go
+    lappend all [expr {[llength [asked alarm]] - $n}]
+} -cleanup { proc guest::Rang {id key number status args} $was; set ::core::refuses {}; unbare } -result {3 {} 0}
+
+test guest-40 {a plugin with no right to raise an alarm says so on the chart} -setup {
+    source_on ais none {} alarm
+    guest::allow org.beetlebug.ais alarm 0
+    guest::Rest org.beetlebug.ais
+    guest::Work org.beetlebug.ais
+    under_way
+} -body {
+    hear_ships $::comes
+    list [soon "Ships cannot raise an alarm" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang] [found]
+} -cleanup unplug -result {{Ships cannot raise an alarm} notice {} {}}
+
+test guest-41 {what a plugin did, and what it was not allowed, goes into the record} -setup {
+    set ::record::counts {}
+    plugged phone wind {read-boat panel}
+    guest::allow org.example.wind panel 0
+    guest::Rest org.example.wind
+    guest::Work org.example.wind
+} -body {
+    wind 6 200
+    list [soon 1 { dict exists $::record::counts org.example.wind {refused panel bar} }] \
+        [dict exists $::record::counts org.example.wind {did read-boat environment.wind.speedTrue}]
+} -cleanup { page::close; drive::reset } -result {1 1}
+
+test guest-50 {a panel cannot stop the clock of the app, and no text of it holds the window} -setup { set was $::guest::saved; set ::guest::saved 1000 } -body {
+    # A command of Tcl, a variable of the app, and many labels of 2,000 letters: these end.
+    # One text of 900,000 letters is refused, so "Ready" (5) stays the longest, and one out of
+    # many short ones ends at 2,000. These two go on.
+    lmap button {Clock Variable Many Long Longer} {
+        plugged phone bad read-boat
+        set longest [press $button]
+        set all [list $button [expr {$longest < 1500 ? "a moment" : $longest}] [dict getdef $::guest::stopped org.example.bad "it goes on"]]
+        if {$button in {Long Longer}} {
+            lappend all [[lindex $::guest::running 1] eval {tcl::mathfunc::max 0 {*}[lmap w [winfo children .] { if {[winfo class $w] ne "Label"} continue; string length [$w cget -text] }] {*}[lmap v [array names ::ztk::wasm::var] { string length $::ztk::wasm::var($v) }]}]
+        }
+        page::close
+        after 100
+        update
+        drive::reset
+        set all
+    }
+} -cleanup { set ::guest::saved $was } -result {{Clock {a moment} {it took too much time}} {Variable {a moment} {it took too much time}} {Many {a moment} {it took too much time}} {Long {a moment} {it goes on} 5} {Longer {a moment} {it goes on} 2000}}
+
+test guest-51 {each number of a plugin has the name of its plugin in front, also two of the same name} -setup {
+    core::screen
+    set ::screen::opened 1
+    screen::open
+    drive::device computer
+    wm geometry . 1900x800
+    foreach v {bars allowed} { set ::guest::$v {} }
+    foreach id [dict keys [hud::given]] { hud::other $id }
+    set was [info body plugin::Name]
+    proc plugin::Name {id args} { dict get {a Tides b "Weather of the coast" c Wind} $id }
+    foreach id {a b c} { guest::allow $id panel }
+    set all $::guest::all
+    guest::offer {id c name Wind} x
+} -body {
+    hud::other a Height "2.1 m" good
+    hud::other b Height "2.4 m" good
+    hud::other c Wind "12.4 kn" old
+    drive::Settle
+    set out [lmap f [dict values $::hud::places] { list [$f.name cget -text] [dict get [ztk::accessible $f.value] -name] [expr {[winfo reqwidth $f.name] <= 160}] [expr {[winfo rootx $f.unit] - [winfo rootx $f.value] - [winfo reqwidth $f.value] < 6}] }]
+    page::open "Boat data"
+    drive::Settle
+    lappend out [lmap name {"Tides: Height" "Weather of the coast: Height" Wind Height} { shows $name }]
+    # One that a person installed chose both names, so both show.
+    page::close
+    dict set ::guest::all c origin installed
+    hud::other c Wind "12.4 kn" good
+    drive::Settle
+    lappend out [[dict get $::hud::places c].name cget -text]
+} -cleanup {
+    foreach id {a b c} { hud::other $id }
+    proc plugin::Name {id args} $was
+    set ::guest::all $all
+    page::close
+    drive::reset
+} -result {{{Tides: Height} {Tides: Height 2.1 m} 1 1} {{Weather o…: Height} {Weather of the coast: Height 2.4 m} 1 1} {Wind {Wind 12.4 kn, old} 1 1} {1 1 1 0} {Wind: Wind}}
+
+test guest-52 {a panel gets no more memory than its room, and it hears that there is none} -setup { plugged phone bad read-boat } -body {
+    # Each press of the clock takes 32 MB more. Its room is 16 MB.
+    [lindex $::guest::running 1] eval {foreach w [winfo children .] { if {[winfo class $w] eq "Button" && [$w cget -text] eq "Eat"} { after 0 [list $w invoke] } }}
+    list [soon 1 { [lindex $::guest::running 1] eval {expr {"It has all of it" in [lmap w [winfo children .] { if {[winfo class $w] ne "Label"} continue; $w cget -text }]}} }] \
+        [dict exists $::guest::stopped org.example.bad]
+} -cleanup { page::close; drive::reset } -result {1 0}

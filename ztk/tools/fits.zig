@@ -19,7 +19,7 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print(
         \\The core in zig-out/lib is from other sources than these. Build it again, in the folder above:
         \\
-        \\    zig build lib plugins -Doptimize=fast
+        \\    zig build lib -Doptimize=fast
         \\
         \\
     , .{});

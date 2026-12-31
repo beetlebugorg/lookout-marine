@@ -13,19 +13,16 @@
 # that is half written is a wrong one.
 
 namespace eval plugin {
-    # What `lookout::plugin list` said last
+    # Each plugin with its state and its settings, as `guest::Listed` gave them last
     variable all {}
-    # 1 after the first answer
-    variable known 0
-    # The number of the question whose answer counts, and the timer of the next
-    variable turn 0
+    # The timer of the next look
     variable next ""
     # The connection that a person changes: its fields, what is wrong with each
     # one, and 1 when "Remove" was pressed one time
     variable draft {}
     variable wrong {}
     variable sure 0
-    # What the file of a new plugin says, as `lookout::plugin inspect` gives it
+    # What the file of a new plugin says, as `package::offer` gives it
     variable offer {}
     # What a person can add with one press when a list is empty: ID KEY TEXT ITEM
     variable first {
@@ -35,7 +32,7 @@ namespace eval plugin {
     variable live {Settings "Boat data" Ships Alarms Plugins Plugin Display}
 }
 
-page::define "Boat data" {plugin::Section connections} {expr {[setup::on] ? "Connect" : "Boat data"}}
+page::define "Boat data" plugin::Boat {expr {[setup::on] ? "Connect" : "Boat data"}}
 page::define Ships plugin::Ships
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
@@ -52,28 +49,24 @@ page::section Plugins plugin::Count plug
 # ---- What a plugin says for the mariner
 #
 # A plugin in the state `notice` has words that belong on the chart, such as
-# "No ships heard for 3 min". The line at the top shows them after the words of
-# the app, and a press opens the plugins. The core has no event for it, so the
-# app asks each 5 seconds. A plugin of somebody else can write there too: the
-# line has one row, so the words end at 60 letters.
+# "No ships heard for 3 min". The line at the top shows them, and a press
+# opens the plugins. Those of the app come before "Old charts can miss a danger",
+# which stands there all the time, and those of another plugin come last. The app
+# looks each 5 seconds. The line has one row, so
+# the words end at 60 letters. Before the words of a plugin that does not come with the
+# app stands its name: "Plugin Tides: High water at 14:20".
 
 proc plugin::Hear {} {
     after cancel plugin::Hear
     after 5000 plugin::Hear
-    variable turn
-    ::lookout::plugin list -command [list plugin::Heard $turn]
-}
-
-proc plugin::Heard {mine status value args} {
-    if {$status ne "ok"} return
-    # The next page opens with this answer. One that is open waits for its own, and
-    # an answer from before a change does not count.
-    variable all
-    variable known
-    variable live
-    variable turn
-    if {[page::at] ni $live && $mine == $turn} { set known 1; set all $value }
-    hud::status notice [Notice $value] {page::open Plugins}
+    set own {}
+    set others {}
+    foreach p [guest::Listed] { if {[dict get $p origin] eq "bundled"} { lappend own $p } else { lappend others $p } }
+    # A mariner who trusts an alarm must read first that it cannot come. Another plugin
+    # covers no words of the app.
+    set text [guest::Silence]
+    hud::status silent [expr {$text ne "" ? $text : [Notice $own]}] {page::open Plugins}
+    hud::status notice [Notice $others] {page::open Plugins}
 }
 
 # The words of the first plugin that has some, or ""
@@ -81,78 +74,57 @@ proc plugin::Notice {all} {
     foreach p $all {
         if {![dict get $p live] || [dict get $p state] ne "notice"} continue
         set text [string trim [regsub -all {\s+} [dict get $p detail] " "]]
+        if {$text ne "" && [dict get $p origin] ne "bundled"} { set text "Plugin [string range [dict get $p name] 0 23]: $text" }
         if {$text ne ""} { return [string range $text 0 59] }
     }
 }
 
-# ---- What the core says
+# ---- What a page shows
 
-# A plugin does not say when its state changes, so an open page asks each second.
-proc plugin::Watch {} { variable next; if {$next eq ""} { set next [after idle plugin::Ask] } }
+# An open page looks each second if something changed.
+proc plugin::Watch {} {
+    variable next
+    variable all [guest::Listed]
+    if {$next eq ""} { set next [after 1000 plugin::Ask] }
+}
 
 proc plugin::Ask {} {
     variable live
-    variable turn
     variable next
+    variable all
     after cancel $next
     set next ""
+    # A page whose fields a person fills in is not in `live`.
     if {[page::at] ni $live} return
     set next [after 1000 plugin::Ask]
-    ::lookout::plugin list -command [list plugin::Got [incr turn]]
+    set now [guest::Listed]
+    if {$now eq $all} return
+    set all $now
+    page::refresh
 }
 
-proc plugin::Got {mine status value args} {
-    variable all
-    variable known
-    variable turn
-    if {$mine != $turn} return
-    # The core is not ready yet. The next question comes in a second.
-    if {$status ne "ok"} return
-    if {$known && $value eq $all} return
-    set known 1
-    set all $value
-    # A page whose fields a person fills in is not in `live`.
-    if {[page::at] in $::plugin::live} page::refresh
-}
-
-proc plugin::Find {id} { variable all; foreach p $all { if {[dict get $p id] eq $id} { return $p } } }
+proc plugin::Find {id} { foreach p [guest::Listed] { if {[dict get $p id] eq $id} { return $p } } }
 proc plugin::Setting {id key} {
     set p [Find $id]
     if {$p ne ""} { foreach s [dict get $p settings] { if {[dict get $s key] eq $key} { return $s } } }
 }
 
-# Sets one value. The page shows it at once, and an older answer does not count.
-proc plugin::Set {id key value} {
-    variable all
-    variable turn
-    incr turn
-    set all [lmap p $all {
-        if {[dict get $p id] eq $id} {
-            dict set p settings [lmap s [dict get $p settings] {
-                if {[dict get $s key] eq $key} { dict set s value $value }
-                set s
-            }]
-        }
-        set p
-    }]
-    ::lookout::plugin config $id [dict create $key $value] -command plugin::Did
-    page::refresh
-}
-proc plugin::Did {status value args} {
-    if {$status ne "ok"} { screen::note "This was not saved: $value" 1 }
-    Ask
-}
+proc plugin::Set {id key value} { guest::Choose $id $key $value; page::refresh }
 
 # ---- The rows of a page
 
+proc plugin::Boat {} {
+    if {![setup::on]} guest::Numbers
+    Section connections
+}
+
 proc plugin::Ships {} {
-    page::to "Ships around you" "The closest pass first" "" {page::go Table "" ""}
+    page::to "Ships around you" "The closest pass first" "" {page::go Table}
     Section vessels
 }
 
 proc plugin::Section {section} {
     variable all
-    variable known
     Watch
     if {$section eq "connections" && [setup::on]} { connect::Page; return }
     set ::nearby::told 0
@@ -168,15 +140,16 @@ proc plugin::Section {section} {
                 Reset $id $changed
                 set changed {}
                 set group [dict get $s group]
-                # A switch with the name of its group needs no heading above it.
-                if {$group ne [dict get $s label]} { page::head $group }
+                # A switch with the name of its group needs no heading above it. A list
+                # shows no name of its own.
+                if {[dict get $s kind] eq "list" || $group ne [dict get $s label]} { page::head $group }
             }
             Row $p $s
             if {[dict get $s kind] in {number toggle} && [dict get $s value] != [dict get $s default]} { lappend changed [dict get $s key] }
         }
         Reset $id $changed
     }
-    if {!$any && $known && $section ne "display"} { page::say "Nothing to set here." }
+    if {!$any && $section ne "display"} { page::say "Nothing to set here." }
 }
 
 proc plugin::Row {p s} {
@@ -282,14 +255,12 @@ proc plugin::State {p item on} {
 # For the list of the settings
 proc plugin::Linked {} {
     variable all
-    variable known
     Watch
-    if {!$known} return
     foreach p $all { foreach i [dict get $p items] { if {[dict get $i state] eq "connected"} { return Connected } } }
     return "No data"
 }
 
-proc plugin::Count {} { variable all; variable known; Watch; expr {$known ? [llength $all] : ""} }
+proc plugin::Count {} { variable all; Watch; llength $all }
 # "On" when an alarm of a plugin is on
 proc plugin::Alarm {} {
     variable all
@@ -357,6 +328,8 @@ proc plugin::Save {id key old {item ""}} {
     set new [expr {$item eq "" ? $draft : $item}]
     foreach f [dict get $s fields] {
         set name [dict get $f key]
+        # An item of `first` has not each field.
+        if {![dict exists $new $name]} { dict set new $name [dict get $f default] }
         set value [string trim [dict get $new $name]]
         switch [dict get $f kind] {
             text { if {$value eq "" && ![dict get $f optional]} { dict set wrong $name "Write the [string tolower [dict get $f label]] first." } }
@@ -396,23 +369,23 @@ proc plugin::Remove {id key item} {
 
 proc plugin::List {} {
     variable all
-    variable known
     Watch
     page::say "Plugins add things to the chart or read your instruments."
-    if {$known && $all eq ""} { page::say "This app has no plugins." }
+    if {$all eq ""} { page::say "This app has no plugins." }
     foreach p $all {
         lassign [Works $p] word sign why
-        page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Look [dict get $p id]]
+        page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Opens [dict get $p id]]
     }
-    if {$known} { page::buttons [list [list "Install a plugin…" plugin::Choose]] }
+    page::buttons [list [list "Install a plugin…" plugin::Choose]]
 }
 
 proc plugin::From {p} {
     # The plugins of the app have no version of their own.
-    set version [expr {[dict get $p version] eq "" ? "" : "Version [dict get $p version]. "}]
+    set version [expr {[dict get $p version] eq "" || [dict get $p origin] eq "bundled" ? "" : "Version [dict get $p version]. "}]
     return "$version[dict get {bundled "Part of Lookout." installed "You installed it." developer "A copy of a developer."} [dict get $p origin]]"
 }
 
+proc plugin::Opens {id} { page::go [guest::Where $id] $id }
 proc plugin::Look {id} { variable sure 0; page::go Plugin $id }
 proc plugin::Name {id args} { set p [Find $id]; expr {$p eq "" ? "Plugin" : [dict get $p name]} }
 
@@ -424,6 +397,14 @@ proc plugin::One {id} {
     if {$p eq ""} { page::say "This plugin is not there any more."; return }
     lassign [Works $p] word sign why
     page::state State [string trim "[From $p] $why"] $word $sign
+    if {![dict get $p live]} { page::buttons [list [list "Start it again" [list guest::Again $id] main]] }
+    # Each one is on its page too, beside those of the other plugins.
+    set group ""
+    foreach s [dict get $p settings] {
+        set head [expr {[dict get $s group] eq "" ? "Settings" : [dict get $s group]}]
+        if {$head ne $group} { page::head $head; set group $head }
+        Row $p $s
+    }
     set rights [dict get $p rights]
     page::head "Permissions"
     if {$rights eq ""} { page::say "None needed." }
@@ -431,23 +412,15 @@ proc plugin::One {id} {
         page::on [Line [dict get $r about]] "" [dict get $r on] [list plugin::Grant $id [dict get $r id]]
     }
     if {$rights ne "" && [dict get $p origin] eq "bundled"} { page::say "Your boat, the ships, and the alarms need these. Turn one off only if you know why." }
-    if {[dict get $p origin] eq "installed"} {
+    page::to "What it did" "" "" [list record::look $id]
+    if {[dict get $p origin] ne "bundled"} {
         page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Uninstall $id]]]
         page::say "Its drawings and settings go too."
     }
 }
 
 proc plugin::Grant {id right on} {
-    variable all
-    variable turn
-    incr turn
-    set all [lmap p $all {
-        if {[dict get $p id] eq $id} {
-            dict set p rights [lmap r [dict get $p rights] { if {[dict get $r id] eq $right} { dict set r on $on }; set r }]
-        }
-        set p
-    }]
-    ::lookout::plugin grant $id $right $on -command plugin::Did
+    guest::Switch $id $right $on
     page::refresh
 }
 
@@ -456,12 +429,9 @@ proc plugin::Uninstall {id} {
     variable sure
     if {!$sure} { set sure 1; page::refresh; return }
     set sure 0
-    ::lookout::plugin uninstall $id -command [list plugin::Gone [Name $id]]
-}
-proc plugin::Gone {name status value args} {
-    if {$status ne "ok"} { screen::note "$name is still there: $value" 1; return }
+    set name [Name $id]
+    if {[catch { package::remove $id } why]} { screen::note "$name is still there: $why" 1; return }
     if {[page::at] eq "Plugin"} page::back
-    Ask
 }
 
 # ---- A plugin from a file: first what it is, and then the question
@@ -470,13 +440,12 @@ proc plugin::Choose {} {
     set path [tk_getOpenFile -title "Install a plugin" -filetypes {{"Plugins" .lkplug} {"All files" *}}]
     if {$path ne ""} { Offer $path }
 }
-proc plugin::Is {path} { expr {[string tolower [file extension $path]] eq ".lkplug"} }
+proc plugin::Is {path} { expr {[string tolower [file extension $path]] eq ".lkplug" || [file tail $path] eq "manifest.json"} }
 
 # Shows what is in the file. Nothing is installed before the person says so.
-proc plugin::Offer {path} { ::lookout::plugin inspect $path -command [list plugin::Offered $path] }
-proc plugin::Offered {path status value args} {
+proc plugin::Offer {path} {
     variable offer
-    if {$status ne "ok"} { screen::note $value 1; return }
+    if {[catch { package::offer $path } value]} { screen::note $value 1; return }
     set offer $value
     page::close
     page::open Plugins
@@ -490,7 +459,8 @@ proc plugin::Question {path} {
     set old [expr {$update ? [dict get $offer installed] : ""}]
     # A package can have no version.
     set text [expr {$version eq "" ? "" : $update && [dict get $old version] ne "" ? "Version $version, in place of version [dict get $old version]." : "Version $version."}]
-    page::state $name $text "" none
+    # A plugin chooses its own name, so its id stands there too.
+    page::state $name [string trim "Plugin [dict getdef $offer id ""]"][expr {$text eq "" ? "" : ". $text"}] "" none
     if {$update && [dict get $old older]} { page::say "You have a newer version." }
     if {$update} {
         set adds [dict get $old adds]
@@ -509,11 +479,9 @@ proc plugin::Question {path} {
 }
 proc plugin::Asks {path} { variable offer; expr {[dict exists $offer installed] ? "Update" : "Install"} }
 
-proc plugin::Install {path name} { ::lookout::plugin install $path -command [list plugin::Installed $name] }
-proc plugin::Installed {name status value args} {
-    if {$status ne "ok"} { screen::note "$name was not installed. [Line $value]" 1; return }
+proc plugin::Install {path name} {
+    if {[catch { package::install $path } why]} { screen::note "$name was not installed. [Line $why]" 1; return }
     if {[page::at] eq "Install"} page::back
-    Ask
 }
 
 # {WORD SIGN WHY} for the state of a plugin
@@ -521,12 +489,10 @@ proc plugin::Works {p} {
     dict with p {}
     set why [Line $detail]
     if {!$live} { return [list Stopped bad $why] }
-    # A plugin that runs has numbers in its detail that change each second.
     switch $state {
-        running - "" { list On good "" }
-        notice { list On good $why }
-        degraded - starting { list Waiting none $why }
-        disabled - stopped { list Off off $why }
+        running - notice { list On good $why }
+        starting { list Waiting none $why }
+        stopped { list Off off $why }
         default { list [string totitle $state] none $why }
     }
 }

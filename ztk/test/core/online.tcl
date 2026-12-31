@@ -69,16 +69,17 @@ if {$start eq "first"} {
     check "nobody needs them: no answer, and the queue is empty" {[until {$net::queue eq ""}] && $n == 0 && $net::queue eq "" && $net::wants eq ""}
 
     # A service that does not answer
-    turn slow 1
+    turn stuck 1
     for {set i 0} {$i < 30} {incr i} { net::small $i $server/t/9/$i/1.png {apply {{args} {}}} }
     until 0 200
     set other [string map {127.0.0.1 localhost} $server]
-    # The start of a worker takes up to 3 seconds in a debug build. A slow tile takes 5.
-    proc soon {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::end $status }}}; expr {[until {$::end ne ""} 4000] && $::end == 200} }
+    # The start of a worker takes 2.5 seconds in a debug build, and 9 on a busy computer. The
+    # dead service gives no answer in all that time.
+    proc soon {url} { set ::end ""; net::small x $url {apply {{bytes status} { set ::end $status }}}; expr {[until {$::end ne ""} 30000] && $::end == 200} }
     check "a dead service does not stop another one" {[soon $other/satellite/tiles.json] && [llength $net::queue] == 24}
     net::drop
     check "nobody needs its files: it can load others at once" {[soon $server/satellite/tiles.json]}
-    turn slow 0
+    turn stuck 0
 
     source [file join [file dirname [info script]] kept.tcl]
 

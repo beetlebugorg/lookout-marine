@@ -11,7 +11,7 @@
 //! metres per second like everything else crossing the API.
 
 const std = @import("std");
-const lk = @import("lk2");
+const lk = @import("nav");
 const parser = @import("parser.zig");
 
 const knot_mps = 1852.0 / 3600.0;

@@ -807,8 +807,11 @@ proc screen::Bar {width h} {
         set ids [lmap id $ids { if {$id in $::hud::moves} continue; set id }]
         if {$mine ne "" && "zoom" ni $ids && ("l-zoom" in [hud::marks] || "r-zoom" in [hud::marks])} { lappend ids zoom }
     }
+    # The numbers of plugins get the room that those of the boat leave, and more of it each,
+    # as the name of the plugin stands there too.
+    set others [hud::others [expr {$one ? int($rest / (145 * $grown)) - [llength [hud::Counted $ids]] : 0}]]
     # A drag of the chart with an open report lays out the screen at each step.
-    set is [list $width $one $low $slim $ids $grown $wide $fix $upper $left $right [hud::words] $tight]
+    set is [list $width $one $low $slim $ids $grown $wide $fix $upper $others $left $right [hud::words] $tight]
     if {$is eq $form} return
     set form $is
     set bare [hud::bare]
@@ -824,6 +827,10 @@ proc screen::Bar {width h} {
     hud::Narrows [expr {!$one}]
     foreach w [winfo children $n] { if {[string match $n.rule* $w]} { destroy $w } }
     for {set i 0} {$i < 60} {incr i} { grid columnconfigure $n $i -weight 0 -uniform "" -minsize 0 }
+    # Before the buttons at the end
+    set last [llength $ids]
+    while {$last && [lindex $ids $last-1] in $::hud::others} { incr last -1 }
+    set ids [linsert $ids $last {*}$others]
     set numbers [hud::Counted $ids]
     # In one line the parts with no number have their own width, and in more lines they
     # stand in a cell as the others do.

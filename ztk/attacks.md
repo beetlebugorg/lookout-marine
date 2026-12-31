@@ -60,7 +60,7 @@ A wrong picture is worse than a crash here: a person steers by it.
 
 | ID | Attack | State | What must happen |
 |---|---|---|---|
-| `plugin.loop` | A plugin that never returns | open | The core ends it after about 1 second. The chart does not stop, and the page says why |
+| `plugin.loop` | A plugin that never returns | open | The app ends it after 250 ms. The chart does not stop, and the page says why |
 | `plugin.text` | A title, a table cell, or an alarm with Tcl code or a very long word | open | It shows as text, cut off in its place |
 | `plugin.fake` | An alarm of a plugin that looks like one of the app | open | The banner names the plugin |
 | `plugin.rights` | An update of a plugin that asks for more rights | open | The new right does not count before a person says yes |
