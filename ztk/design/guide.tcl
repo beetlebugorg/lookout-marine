@@ -8,7 +8,7 @@
 #     lookout design/guide.tcl FOLDER SCENE ?CELLS?
 lassign $argv folder scene cells
 # These two start with a folder of cells that are not ready yet.
-set argv [expr {$scene in {coming prepare} ? [list $cells] : {}}]
+set argv [expr {$scene in {loading prepare} ? [list $cells] : {}}]
 source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 set sizes {desktop {1000 700} phone {390 844} share {1000 500} tall {1000 1440}}
 
@@ -82,8 +82,8 @@ if {$scene eq "prepare"} {
 }
 # A computer with no sound says so in each alarm. The one of a reader has sound.
 proc siren::works {} { return 1 }
-if {$scene eq "coming"} { catch {start::over} }
-if {$scene ni {first coming}} {
+if {$scene eq "loading"} { catch {start::over} }
+if {$scene ni {first loading}} {
     catch {start::over}
     need {[lookout::library charts] ne ""} "HOME has no charts. The scene prepare makes them"
     need {[lookout::chart state] eq "open"} "the chart did not open"
