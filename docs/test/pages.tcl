@@ -276,7 +276,7 @@ proc app_text {} {
             # The words at the outline of a better chart are in the core.
             if {$f eq "src/waiting.zig"} { append ::app [read_file $f] \n }
             # The core has the words of its own alarms.
-            if {$f eq "src/root.zig"} { append ::app [join [regexp -all -inline {\.title = "[^"]*"} [read_file $f]] \n] \n }
+            if {$f in {src/root.zig src/lookahead.zig}} { append ::app [join [regexp -all -inline {\.title = "[^"]*"} [read_file $f]] \n] \n }
         }
         # The app puts a count and its noun together: "Get [Count $n {new edition}]"
         # is "Get 3 new editions" on the screen.
