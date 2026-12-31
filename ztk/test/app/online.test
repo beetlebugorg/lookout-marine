@@ -267,6 +267,32 @@ test setup.online-1 {the first screen leads to the online charts} -body {
 } -result {0 Shown Chosen}
 
 # The tests have no folder, so no thread counts the room.
+# No place is free, so each request waits in the queue.
+test online.network-3 {a new rest drops the request that asks first, and a later one asks again} -setup {
+    screen_on computer
+    set saved $::net::room
+    set ::net::room 0
+    set host http://127.0.0.1:16000
+    set ::received {}
+    dict set ::kept::resting $host 1
+} -body {
+    kept::get one $host/a {lappend ::received one}
+    kept::get two $host/b {lappend ::received two}
+    set out [list [net::waits one] [net::waits two]]
+    kept::Rest $host 10
+    update idletasks
+    lappend out $::received
+    dict set ::kept::resting $host 1
+    kept::get three $host/c {lappend ::received three}
+    lappend out [net::waits three]
+} -cleanup {
+    after cancel [list kept::Back $host]
+    kept::drop one two three
+    dict unset ::kept::resting $host
+    set ::net::room $saved
+    unset ::received
+} -result {1 0 {one {} 429 two {} 429} 1}
+
 test online.kept-1 {the page "Charts" shows the room of the online charts, and leads to a button that empties it} -body {
     screen_on phone
     set ::kept::room 0

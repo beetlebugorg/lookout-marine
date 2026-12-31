@@ -290,6 +290,7 @@ proc kept::Rest {url for} {
     variable rest
     variable longest
     variable wants
+    variable first
     if {![string is digit -strict $for]} {
         if {[catch { clock scan $for -format "%a, %d %b %Y %H:%M:%S GMT" -gmt 1 } at] || $for eq ""} { set for $rest } else { set for [expr {$at - [clock seconds]}] }
     }
@@ -305,6 +306,8 @@ proc kept::Rest {url for} {
         lassign [dict get $wants $id] other - bytes status
         if {[net::Host $other] ne $host} continue
         net::drop $id
+        # The one that asks first is gone too. The files that wait for it would wait for good.
+        if {[dict getdef $first $host ""] eq $id} { dict unset first $host; after idle [list kept::Held $host] }
         Give $id $bytes [expr {$status eq "" ? 429 : $status}]
     }
 }
