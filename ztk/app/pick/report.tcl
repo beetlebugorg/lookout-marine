@@ -595,6 +595,9 @@ proc pick::arrow {part} {
 proc pick::form {aside} {
     variable card
     variable form
+    # Beside the buttons the first column is narrow. The name has the whole width there, but for
+    # the cross.
+    grid configure $card.title -columnspan [expr {$aside ? 4 : 1}] -padx [list 20 [expr {$aside ? 60 : 0}]]
     if {$form == $aside} return
     set form $aside
     if {$aside} {
@@ -662,7 +665,10 @@ proc pick::Source {t source} {
     variable fold
     variable form
     variable wide
-    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Chart data"}] -font [letters 16 bold] -padx 16 -wraplength [expr {max(120, ($form ? 520 - 168 : $wide) - 80)}] -command pick::Fold
+    variable card
+    # Beside the rows stand the buttons, which are wider with larger text.
+    set room [expr {$form ? 520 - 79 - max(140, [winfo reqwidth $card.buttons]) - 36 : $wide - 80}]
+    button $t.fold -text [expr {$fold ? "Hide the data of the chart" : "Chart data"}] -font [letters 16 bold] -padx 16 -wraplength [expr {max(90, $room)}] -command pick::Fold
     ztk::class $t.fold add press
     $t insert end \n
     $t window create end -window $t.fold -pady 10

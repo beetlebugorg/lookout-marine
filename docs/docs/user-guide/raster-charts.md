@@ -46,8 +46,8 @@ picture or a sign. Press one, and it shows. The place of the chart stays the sam
 - **Seamap** and **Seascape** are online charts from others. The first press opens a page that
   says what they are. Nothing loads before you press **Show this chart** there.
 - A picture shows alone. Turn on **Your charts on top** to see the ENC on it.
-- **All charts** opens the page **Charts**. There, press **Favorites** to put a chart on the
-  card, or to take it out.
+- **All charts** opens the page **Charts**. There, press **Favorites**, then the star of a
+  chart. It puts the chart on the card or takes it off.
 
 The chart in the bar also has a button for the picture:
 
