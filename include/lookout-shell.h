@@ -231,7 +231,7 @@ void lookout_set_store(lookout *h, lookout_store *s);
 
 typedef enum {
     LOOKOUT_FRAME_RENDER = 0,
-    /* Nothing to draw yet, and something is coming: ask again in `wait_ms`. */
+    /* Nothing to draw yet, and something is loading: ask again in `wait_ms`. */
     LOOKOUT_FRAME_WAIT   = 1,
     /* Nothing is moving. Stop the loop; lookout_frame_kick starts it again. */
     LOOKOUT_FRAME_IDLE   = 2

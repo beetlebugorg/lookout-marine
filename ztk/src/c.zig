@@ -185,7 +185,7 @@ pub const File = extern struct {
 /// `lookout_area`
 pub const Area = extern struct { west: f64, south: f64, east: f64, north: f64 };
 /// `lookout_better`
-pub const Better = extern struct { area: Area, coming: u8 };
+pub const Better = extern struct { area: Area, on_its_way: u8 };
 /// `lookout_bake`
 pub const Bake = opaque {};
 /// `lookout_bake_progress`
@@ -209,7 +209,7 @@ pub const Noaa = opaque {};
 /// `lookout_noaa_region`
 pub const NoaaRegion = extern struct { id: Text, name: Text, blurb: Text = null, district: c_int = 0, west: f64, south: f64, east: f64, north: f64, panel: c_int = 0 };
 /// `lookout_noaa_region_info`
-pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, coming: u8 = 0, ordered: u8 = 0, newer: u32 = 0, waiting: u32 = 0, older_engine: u32 = 0, ahead: u32 = 0, unknown: u32 = 0, same_at: i64 = 0 };
+pub const NoaaHeld = extern struct { cells: u32 = 0, held: u32 = 0, bytes: u64 = 0, held_bytes: u64 = 0, all_held: u8 = 0, recorded: u8 = 0, on_its_way: u8 = 0, ordered: u8 = 0, newer: u32 = 0, waiting: u32 = 0, older_engine: u32 = 0, ahead: u32 = 0, unknown: u32 = 0, same_at: i64 = 0 };
 /// `LOOKOUT_NOAA_BEHIND` and the others
 pub const NoaaNames = enum(c_int) { behind = 0, absent = 1, unloaded = 2, cancelled = 3 };
 pub const NoaaName = extern struct { text: [12]u8 = @splat(0) };
@@ -455,7 +455,7 @@ pub const Api = struct {
     charts_add_behind: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
     charts_refused: *const fn (*Handle) callconv(.c) u32,
     charts_sooner: *const fn (*Handle, [*]const [*:0]const u8, usize) callconv(.c) c_int,
-    charts_coming: *const fn (*Handle) callconv(.c) c_int,
+    charts_loading: *const fn (*Handle) callconv(.c) c_int,
     charts_waiting: *const fn (*Handle) callconv(.c) u32,
     chart_refused: *const fn (*Handle, u32, *[*:0]const u8) callconv(.c) ?[*:0]const u8,
     chart_lacking: *const fn (*Handle, u32) callconv(.c) ?[*:0]const u8,
@@ -622,7 +622,7 @@ pub const core: Api = .{
     .charts_add_behind = lookout_charts_add_behind,
     .charts_refused = lookout_charts_refused,
     .charts_sooner = lookout_charts_sooner,
-    .charts_coming = lookout_charts_coming,
+    .charts_loading = lookout_charts_loading,
     .charts_waiting = lookout_charts_waiting,
     .chart_refused = lookout_chart_refused,
     .chart_lacking = lookout_chart_lacking,
@@ -745,7 +745,7 @@ pub const library: LibraryApi = .{
 /// `lookout_noaa_box`: degrees.
 pub const NoaaBox = extern struct { west: f64, south: f64, east: f64, north: f64 };
 /// `lookout_noaa_missing`
-pub const NoaaMissing = extern struct { box: NoaaBox, scale: u32, coming: u8 };
+pub const NoaaMissing = extern struct { box: NoaaBox, scale: u32, on_its_way: u8 };
 
 pub const NoaaApi = struct {
     open: *const fn (?*Store, ?*Sets) callconv(.c) ?*Noaa,
@@ -931,7 +931,7 @@ extern fn lookout_charts_add(h: *Handle, paths: [*]const [*:0]const u8, n: usize
 extern fn lookout_charts_add_behind(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
 extern fn lookout_charts_refused(h: *Handle) u32;
 extern fn lookout_charts_sooner(h: *Handle, paths: [*]const [*:0]const u8, n: usize) c_int;
-extern fn lookout_charts_coming(h: *Handle) c_int;
+extern fn lookout_charts_loading(h: *Handle) c_int;
 extern fn lookout_charts_waiting(h: *Handle) u32;
 extern fn lookout_chart_refused(h: *Handle, i: u32, reason: *[*:0]const u8) ?[*:0]const u8;
 extern fn lookout_chart_lacking(h: *Handle, i: u32) ?[*:0]const u8;

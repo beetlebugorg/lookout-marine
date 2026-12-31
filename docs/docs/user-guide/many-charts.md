@@ -59,7 +59,7 @@ The sizes of the charts are from the list of NOAA of 25 December 2026. For the f
 we counted five harbors, from Seattle to Miami, on the screen of a phone.
 
 On a mobile network, or when your device saves data, Lookout says **Paused: this network may
-cost money**, and waits: no chart and no list comes by itself. **Use it until I close
+cost money**, and waits: no chart and no list loads by itself. **Use it until I close
 Lookout** gets them all the same, for each place that you look at. For the list alone, press
 **Get the list, 1 MB** when you have no charts of NOAA yet, or **Check now, 1 MB**.
 

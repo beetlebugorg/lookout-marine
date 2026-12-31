@@ -19,7 +19,7 @@
 //!
 //! The targets dialog is on the deciding path too. A row is the ruling in
 //! `gates` written out, so `evaluate` fills it and the mariner reads the same
-//! set the chart is coloured from. The rows keep coming while the chart grant
+//! set the chart is coloured from. The rows keep arriving while the chart grant
 //! is off, because a table is data and filling one is not something a plugin
 //! asks permission for.
 //!

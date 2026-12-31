@@ -3897,9 +3897,9 @@ test library.near-6 {the charts of a new place come before the others, and each 
     core::tell Chart
     set out [list [core::calls {chart open *}]]
     # The third step has fewer that wait, but the others came first.
-    foreach {lon waiting coming} {-74 4 1 -74 4 1 -74 2 1 -74 2 0 -71 2 1 -71 1 0 -74 1 0 -76.5 1 0 -68 1 1 -68 0 1 -68 0 0} {
+    foreach {lon waiting loading} {-74 4 1 -74 4 1 -74 2 1 -74 2 0 -71 2 1 -71 1 0 -74 1 0 -76.5 1 0 -68 1 1 -68 0 1 -68 0 0} {
         set ::core::waiting $waiting
-        set ::core::coming $coming
+        set ::core::loading $loading
         set ::core::view [list $lon 38.95 14 0]
         core::tell Chart
         core::tell View
@@ -3951,8 +3951,8 @@ test library.near-9 {a place whose charts are there stays known when a person as
     set out {}
     # At the first place, at another one, back again, and then the charts of the other
     # one come while the last ones still open.
-    foreach {lon waiting coming} {-76.5 2 0 -71 2 1 -76.5 2 1 -76.5 1 0 -71 1 0 -60 1 1 -71 1 1} {
-        foreach what {waiting coming} { set ::core::$what [set $what] }
+    foreach {lon waiting loading} {-76.5 2 0 -71 2 1 -76.5 2 1 -76.5 1 0 -71 1 0 -60 1 1 -71 1 1} {
+        foreach what {waiting loading} { set ::core::$what [set $what] }
         set ::core::view [list $lon 38.95 14 0]
         core::tell Chart
         core::tell View
