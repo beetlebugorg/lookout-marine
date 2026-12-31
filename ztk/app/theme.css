@@ -105,8 +105,9 @@ Button.way.on, Button.way.on:hover { background: var(--go); color: var(--goink);
 /* The name of the picture under the chart (app/hud/picture.tcl) */
 Button.picture { min-height: 44px; font-size: 14px; border-radius: 6px; padding: 0 14px; }
 Button.off { color: var(--warn); }
-/* "Later" in the place of the cross, in the steps of the first start */
-Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
+/* "Later" in the place of the cross, in the steps of the first start, and "All charts". No
+   word of the app looks like a link: what a person can press has an edge, or a row. */
+Button.word { padding: 0 14px; min-height: 44px; font-size: 16px; border: 1px solid var(--line); }
 /* The ends of the bar: the menu, the boat, and the compass. A press colors all of the end. */
 Button.end { font-size: 12px; font-weight: 600; border: 0; border-radius: 0; min-width: 44px; min-height: 56px; }
 /* In the line at the foot of a narrow window */
@@ -122,7 +123,6 @@ Label.place.foot.tight { font-size: 12px; }
 Label.place.low { font-size: 16px; }
 Label.place.small { font-size: 15px; }
 Label.place.lost { color: var(--warn); }
-Label.place.none { color: var(--go); }
 /* The ships beside it (app/hud/ships.tcl) */
 Label.danger { color: var(--badtext); }
 Label.place.words { font-size: 17px; }
@@ -256,7 +256,7 @@ Button.chosen { color: var(--go); }
 Frame.tile { background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 Frame.tile.chosen { border: 3px solid var(--go); }
 Button.name { min-height: 48px; border-radius: 0; }
-Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; }
+Button.to.do { font-weight: 600; color: var(--ink); padding: 0 14px; border: 1px solid var(--line); }
 Frame.side { background: var(--press); border: 0; }
 Frame.rows.beside { max-width: 640px; }
 Label.sign, Button.section { color: var(--soft); }

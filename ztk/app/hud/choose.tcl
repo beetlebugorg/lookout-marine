@@ -354,8 +354,7 @@ proc choose::show {} {
     button $w.close -image icon-close -width 44 -height 44 -command goto::close
     ztk::accessible $w.close -name "Close the choice of the chart"
     frame $w.row
-    foreach {part class} {title title all to row across} { ztk::class $w.$part add $class }
-    ztk::class $w.all add chosen
+    foreach {part class} {title title all word row across} { ztk::class $w.$part add $class }
     grid $w.title -row 0 -column 0 -sticky w -padx {20 8} -pady {12 8}
     grid $w.all -row 0 -column 1 -sticky e -padx {0 12} -pady {12 8}
     grid $w.close -row 0 -column 2 -sticky e -padx {0 20} -pady {12 8}
