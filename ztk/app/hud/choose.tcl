@@ -344,6 +344,7 @@ proc choose::show {} {
     goto::close
     motion::end .goto
     set ::goto::kind chart
+    set ::choose::low {}
     set w .goto
     frame $w
     foreach class {card docked} { ztk::class $w add $class }
@@ -369,9 +370,15 @@ proc choose::show {} {
 }
 # With very large text on a small screen the tiles keep their words and lose their pictures.
 # Where that is not enough (2), the line of the chart has only its number: the rest is behind it.
+# `low` has the picture of each tile that lost it.
+namespace eval choose { variable low {} }
 proc choose::Low {step} {
     if {[winfo exists .goto.set.sub]} { if {$step < 2} { grid .goto.set.sub } else { grid remove .goto.set.sub } }
-    foreach t [winfo children .goto.row] { $t configure -compound [expr {$step ? "none" : "top"}] }
+    variable low
+    foreach t [winfo children .goto.row] {
+        if {$step && ![dict exists $low $t]} { dict set low $t [$t cget -image]; $t configure -image "" }
+        if {!$step && [dict exists $low $t]} { $t configure -image [dict get $low $t]; dict unset low $t }
+    }
     if {[winfo exists .goto.chart]} { .goto.chart configure -text [facts::Words [expr {$step < 2}]] }
 }
 proc choose::Open {} { goto::close; page::open Charts }
@@ -393,7 +400,8 @@ proc choose::Tiles {w on} {
             flex $t
         }
         if {$image in {"" icon-charts}} { set image icon-tilecharts }
-        $t configure -image $image -text "[hud::Short [dict get $c name] 14]\n[dict get $c about]"
+        if {[dict exists $::choose::low $t]} { dict set ::choose::low $t $image } else { $t configure -image $image }
+        $t configure -text "[hud::Short [dict get $c name] 14]\n[dict get $c about]"
         ztk::class $t [expr {[dict get $c on] ? "add" : "remove"}] chosen
         ztk::accessible $t -name [dict get $c name] -description [expr {[dict get $c on] ? "Chosen" : [dict get $c about]}]
     }
@@ -476,7 +484,7 @@ proc choose::Set {} {
         grid $w.c -row 0 -column 1 -rowspan 2 -sticky e -padx [list 0 [expr {$one eq "" ? 8 : 20}]]
         grid rowconfigure $w {0 1} -weight 1
         grid columnconfigure $w 0 -weight 1
-        grid $w -row 4 -column 0 -columnspan 3 -sticky ew
+        grid $w -row 4 -column 0 -columnspan 3 -sticky ew -pady {0 8}
         # The words are a part of the control.
         foreach l [list $w $w.name $w.sub] { bindtags $l [linsert [bindtags $l] 1 ChartSet]; $l configure -cursor hand2 }
     }
