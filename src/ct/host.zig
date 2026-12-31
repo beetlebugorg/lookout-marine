@@ -1158,6 +1158,58 @@ pub const Host = struct {
         return self.m.tileVariant(cstyle.source_name);
     }
 
+    /// The tile of the charts that the screen shows at this place of the world, whose sides
+    /// go from 0 to 1. Null when no tile is there yet. The finer of two lies on top.
+    pub fn tileAt(self: *const Host, x: f64, y: f64) ?ct.coord.TileId {
+        const source = for (self.m.bound.items) |b| {
+            if (std.mem.eql(u8, b.name, cstyle.source_name)) break b.index;
+        } else return null;
+        return topTile(self.m.resident.items, source, x, y);
+    }
+
+    fn topTile(keys: []const u64, source: anytype, x: f64, y: f64) ?ct.coord.TileId {
+        var best: ?ct.coord.TileId = null;
+        for (keys) |k| {
+            const key: ct.cache.Key = @bitCast(k);
+            if (key.source != source) continue;
+            const t = key.tileId();
+            if (best != null and best.?.z >= t.z) continue;
+            if (holds(t, x, y)) best = t;
+        }
+        return best;
+    }
+
+    fn holds(t: ct.coord.TileId, x: f64, y: f64) bool {
+        const n = std.math.exp2(@as(f64, @floatFromInt(t.z)));
+        // East of the date line the world begins again.
+        return @floor((x - @floor(x)) * n) == @as(f64, @floatFromInt(t.x)) and @floor(y * n) == @as(f64, @floatFromInt(t.y));
+    }
+
+    // While the chart moves, the tile in the middle still has the chart of before, and the one beside it
+    // the next chart. A tap must read the one that a person sees there.
+    test topTile {
+        const old = ct.cache.Key.of(1, .{ .z = 12, .x = 1178, .y = 1564, .variant = 0 });
+        const new = ct.cache.Key.of(1, .{ .z = 12, .x = 1179, .y = 1564, .variant = 7 });
+        const other = ct.cache.Key.of(2, .{ .z = 14, .x = 4712, .y = 6256, .variant = 3 });
+        const keys = [_]u64{ old.pack(), new.pack(), other.pack() };
+        const n = 4096.0;
+        try std.testing.expectEqual(0, topTile(&keys, 1, 1178.01 / n, 1564.01 / n).?.variant);
+        try std.testing.expectEqual(0, topTile(&keys, 1, 1178.99 / n, 1564.5 / n).?.variant);
+        try std.testing.expectEqual(7, topTile(&keys, 1, 1179.01 / n, 1564.5 / n).?.variant);
+        try std.testing.expectEqual(null, topTile(&keys, 1, 1180.5 / n, 1564.5 / n));
+        // The finer one of two lies on top.
+        const finer = ct.cache.Key.of(1, .{ .z = 13, .x = 2356, .y = 3128, .variant = 7 });
+        const both = [_]u64{ finer.pack(), old.pack() };
+        try std.testing.expectEqual(7, topTile(&both, 1, 1178.2 / n, 1564.2 / n).?.variant);
+        try std.testing.expectEqual(0, topTile(&both, 1, 1178.7 / n, 1564.2 / n).?.variant);
+    }
+
+    test holds {
+        const t: ct.coord.TileId = .{ .z = 2, .x = 1, .y = 3 };
+        try std.testing.expect(holds(t, 0.25, 0.75) and holds(t, 0.49, 0.99) and holds(t, 1.3, 0.8) and holds(t, -0.7, 0.8));
+        try std.testing.expect(!holds(t, 0.5, 0.75) and !holds(t, 0.25, 0.74));
+    }
+
     pub fn pendingTiles(self: *const Host) usize {
         return self.m.pendingWanted();
     }
