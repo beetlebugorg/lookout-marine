@@ -30,10 +30,19 @@ proc size {name} { wm geometry . [join [dict get $::sizes $name] x]; update; wai
 proc go {lat lon scale} {
     ::lookout::chart follow off
     ::lookout::chart glide 0
+    # A window with no screen has a clock that runs ahead. So the warning about the
+    # scale would judge a chart that is still coarse. It looks when the chart is whole.
+    set was $::hud::patience
+    set ::hud::patience 600000
     ::lookout::chart go $lon $lat -scale $scale -rotation 0
     update
     wait 0 700
     need {![lookout::chart building]} "the chart did not end"
+    set ::hud::patience $was
+    after cancel $::hud::soon
+    set ::hud::soon ""
+    hud::Scale
+    wait 0 1200
 }
 proc take {name} {
     wait 0 900
