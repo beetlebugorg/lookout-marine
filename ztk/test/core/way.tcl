@@ -8,7 +8,9 @@
 # way comes in from the sea: red marks to starboard and green ones to port, and
 # no mark nearer than 25 meters.
 #
-# CHART has the waters of all demos (US5MD1MC).
+# CHART has the waters of the demos to look at: US5MD1MC for Annapolis, and the
+# charts of San Francisco for the film. A demo with its whole way in other waters is
+# left out, and the test says so. A way that only leaves the chart fails.
 
 set here [file dirname [file normalize [info script]]]
 set argv [list [file join $here ../../demo/annapolis.demo] {*}$argv]
@@ -20,12 +22,15 @@ eval [string range $text 0 [string first "\n# ---- The start" $text]]
 source [file join $here ../../app/main.tcl]
 
 set failed 0
+set looked 0
+set annapolis 0
 proc check {what ok} { puts "[expr {$ok ? "ok" : "FAILED"}] $what"; if {!$ok} { set ::failed 1 } }
 proc W {ms} { set end [expr {[clock milliseconds] + $ms}]; while {[clock milliseconds] < $end} { after 5 {set ::q 1}; vwait ::q } }
 
 set asked 0
 proc Ask {lat lon back} { incr ::asked; lookout::pick at $lon $lat -command [list Came $back]; while {$::asked > 150} { W 2 } }
 proc Came {back status value args} { incr ::asked -1; {*}$back [expr {$status eq "ok" ? $value : ""}] }
+proc Deeps {things} { lappend ::depths [lindex [demo::Depth $things] 0] }
 proc All {} { while {$::asked > 0} { W 5 } }
 
 # The place D meters to starboard of LAT LON on this course
@@ -89,10 +94,19 @@ foreach path [lsort [glob [file join $here ../../demo/*.demo]]] {
         set points [lrange $step 3 end]
         lookout::chart go [lindex $points 1] [lindex $points 0] -zoom 19 -rotation 0
         W 1500
+        set ::depths {}
+        foreach {lat lon} $points { Ask $lat $lon Deeps }
+        All
+        if {[join $::depths ""] eq ""} { puts "left out: [file tail $path]: its water isn't on this chart"; continue }
+        incr ::looked
+        if {[file tail $path] eq "annapolis.demo"} { set annapolis 1 }
         set bad [Problems [file tail $path] $points]
         check "[file tail $path]: a boat can sail this way[expr {$bad eq "" ? "" : ". [llength $bad] problems: [join [lrange $bad 0 7] {; }]"}]" [expr {$bad eq ""}]
     }
 }
+check "the chart has the water of a demo" [expr {$looked > 0}]
+# These three are of Annapolis.
+if {!$annapolis} { exit $failed }
 # Over the Naval Academy
 check "a way over land fails" [string match "*LNDARE*" [Problems wall {38.9790 -76.4745 38.9790 -76.4800}]]
 check "a buoy on the wrong side fails" [string match "*is to*" [Problems wrong {38.9700 -76.4630 38.9735 -76.4630}]]
