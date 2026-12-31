@@ -22,6 +22,7 @@ A path of a chart (`.pmtiles`) at the end opens this chart too. A touch, a click
 | `cross.demo` | The cross on a touch screen: a finger moves the chart, the cross names what lies under it, and a press opens the report |
 | `night.demo` | The harbor by day and by night |
 | `film.demo` | The film at the top of the website, on a computer. `scripts/film.sh` films it |
+| `film-phone.demo` | The end of that film, on a phone: a finger moves the chart, and the cross says the depth under it |
 | `depth.demo` | A safety line of 3 meters in place of 10, and the water that is deep enough shows. |
 
 ## A demo is a text

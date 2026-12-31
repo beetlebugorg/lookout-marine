@@ -18,8 +18,10 @@
 #                                      out of the pictures in IN. A PNG becomes
 #                                      NAME.webp for the site and NAME.jpg for the
 #                                      book, each at most 200 KB; a WebP or JPEG
-#                                      goes in as it is. CELLS=FILE names the
-#                                      charts in the new list
+#                                      goes in as it is. An SVG with a PNG inside
+#                                      gets a JPEG inside: the book reads no WebP,
+#                                      and so one file serves both. CELLS=FILE
+#                                      names the charts in the new list
 #
 # A file whose sha256 differs from the list stops the script, and it changes
 # no file in docs/docs/img then. A fetched set stays in the cache, at
@@ -104,7 +106,7 @@ noaa_() {
 }
 
 # The smallest change that keeps a picture at most 200 KB: the size of the
-# pictures of Faye (1500 wide), then a lower quality until it fits.
+# pictures (1500 wide, or 1870 high), then a lower quality until it fits.
 convert_() {
   # Names of its own: a function of sh shares the names of its caller.
   cv_png=$1 cv_dir=$2
@@ -112,10 +114,33 @@ convert_() {
   command -v "$im" > /dev/null || die "no ImageMagick: install it (apt install imagemagick)"
   cv_name=$(basename "$cv_png" .png)
   for q in 90 85 80 75 70 65 60 55 50; do
-    "$im" "$cv_png" -resize '1500x1500>' -strip -quality "$q" "$cv_dir/$cv_name.webp"
+    "$im" "$cv_png" -resize '1500x1870>' -strip -quality "$q" "$cv_dir/$cv_name.webp"
     [ "$(size "$cv_dir/$cv_name.webp")" -gt "$most" ] || break
   done
   "$im" "$cv_png" -resize '1500x1500>' -strip -background white -flatten -define jpeg:extent=195kb "$cv_dir/$cv_name.jpg"
+}
+
+# share_ PNG DIR: share.jpg, the picture of a shared link, in the size that
+# GitHub wants, 1280 x 640. A JPEG only, as each app reads it.
+share_() {
+  im=magick; command -v magick > /dev/null || im=convert
+  command -v "$im" > /dev/null || die "no ImageMagick: install it (apt install imagemagick)"
+  "$im" "$1" -resize '1280x640!' -strip -background white -flatten -define jpeg:extent=195kb "$2/share.jpg"
+}
+
+# svg_ SVG DIR: the SVG into DIR, with a JPEG in place of the one PNG inside.
+# Base64 makes a file a third larger, so the JPEG has 140 KB at most.
+svg_() {
+  sv_in=$1 sv_dir=$2
+  im=magick; command -v magick > /dev/null || im=convert
+  command -v "$im" > /dev/null || die "no ImageMagick: install it (apt install imagemagick)"
+  [ "$(grep -c 'href="data:image/png;base64,' "$sv_in")" = 1 ] || die "$(basename "$sv_in") needs one PNG inside"
+  awk '{ p = index($0, "data:image/png;base64,"); if (p) { r = substr($0, p + 22); print substr(r, 1, index(r, "\"") - 1) } }' "$sv_in" | base64 -d > "$t/inner.png"
+  "$im" "$t/inner.png" -resize '1500x1500>' -strip -background white -flatten -define jpeg:extent=140kb "$t/inner.jpg"
+  base64 < "$t/inner.jpg" | tr -d '\n' > "$t/inner.b64"; echo >> "$t/inner.b64"
+  awk -v f="$t/inner.b64" 'BEGIN { getline b < f }
+    { p = index($0, "data:image/png;base64,"); if (p) { r = substr($0, p + 22); $0 = substr($0, 1, p - 1) "data:image/jpeg;base64," b substr(r, index(r, "\"")) } print }' \
+    "$sv_in" > "$sv_dir/$(basename "$sv_in")"
 }
 
 pack() {
@@ -129,14 +154,16 @@ pack() {
   for f in "$in"/*; do
     [ -f "$f" ] || continue
     case $f in
+      */share.png) share_ "$f" "$t/set";;
       *.png) convert_ "$f" "$t/set";;
+      *.svg) svg_ "$f" "$t/set";;
       *.webp|*.jpg) cp "$f" "$t/set/";;
       *) die "no picture: $f";;
     esac
   done
   ls "$t/set" | grep -q . || die "no picture in $in"
   # The book uses the JPEG of each WebP (docs/README.md).
-  for f in "$t/set"/*.webp; do [ -f "${f%.webp}.jpg" ] || die "$(basename "$f") has no JPEG beside it"; done
+  for f in "$t/set"/*.webp; do [ ! -f "$f" ] || [ -f "${f%.webp}.jpg" ] || die "$(basename "$f") has no JPEG beside it"; done
   for f in "$t/set"/*; do [ "$(size "$f")" -le "$most" ] || die "$(basename "$f") has $(size "$f") bytes, more than 200 KB"; done
   name=pictures-$id.tar
   # The same pictures give the same file.

@@ -13,26 +13,29 @@ always there. Everything else on the chart is small and stays at the edges.
 
 ![The chart window, with a number at each part](../img/window-parts.svg)
 
-1. **Scale.** The line is as long as the distance beside it.
-2. **Back to boat.** Shows your boat, and keeps it on the screen.
-3. **Position.** Where your boat is. Press it to go to another place, to copy the position, or
-   to send it. With no boat it shows **Connect a GPS**.
-4. **Speed.** Over the ground, in knots.
-5. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
-   not under the keel.
-6. **Course.** Over the ground, in degrees from true north. When your boat sends the wind,
-   the wind stands beside it.
-7. **Settings.** Your charts, your instruments, the colors for the night, and all else that
+1. **Go to.** The button with the pin. Type a position, and the chart shows that place.
+2. **Scale.** The line is as long as the distance beside it.
+3. **Status line.** One thing that Lookout tells you, such as **Old charts may be missing a danger**.
+4. **Settings.** Your charts, your instruments, the colors for the night, and all else that
    you can change.
-8. **Compass.** The needle points north. Press it, and north is up again.
-9. **Zoom buttons.** One step closer, or one step away. A narrow window begins without
-   them: use two fingers. You can [put them into the bar](#choosing-the-numbers-in-the-bar),
-   and also take them out.
+5. **Position.** Where your boat is. Press it to go to another place, to copy the position, or
+   to send it. With no boat it shows **Connect a GPS**.
+6. **Ships.** The ship that comes closest, and how many there are. It comes with the
+   [first ship that your boat hears](#seeing-the-ships-in-the-bar).
+7. **Speed.** Over the ground, in knots.
+8. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
+   not under the keel.
+9. **Course.** Over the ground, in degrees from true north. When your boat sends the wind,
+   the wind stands beside it.
+10. **Zoom buttons.** One step away, or one step closer. A narrow window begins without
+    them: use two fingers. You can [put them into the bar](#choosing-the-numbers-in-the-bar),
+    and also take them out.
+11. **Boat.** Shows your boat, and keeps it on the screen.
+12. **North.** The needle points north. Press it, and north is up again.
 
-**Back to boat** is blue when a press brings the chart back to your boat. While the chart
-follows your boat, the button is quiet. The status line, at the foot of the bar, shows
-one thing that Lookout tells you, such as **Old charts may be missing a danger**. On a Mac, the menu bar
-of the system has the commands too.
+**Boat** is blue when a press brings the chart back to your boat. While the chart
+follows your boat, the button is quiet. The status line stands at the top of the bar. On a Mac, the
+menu bar of the system has the commands too.
 
 ## Reading a number that is old
 
@@ -118,20 +121,24 @@ as a whole. Do not take gray ground for free water.
 
 ## Using a small window or a phone
 
-A narrow window has the button **Back to boat**, the position, and the settings in one line at
-the foot of the bar. The ships and the chart have a line at the top of it. The position of the cross has the
+A narrow window has the settings, the position, and the buttons for your boat and for north
+in one line at the foot of the bar. There they are signs with no word. The ships and the chart
+have a line at the top of it. The position of the cross has the
 sign of the cross. In each window a warning has a line of its own at the top of the bar.
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)
 
-1. **Lookout line.** Names what lies under the cross. Press it for the report.
-2. **Cross.** Move the chart until a thing is under it, or tap the thing.
-3. **Scale.** The line is as long as the distance beside it.
-4. **Numbers.** What your boat sends, or the numbers that you choose.
-5. **Position.** Of the cross or of your boat. The word before it shows which.
-6. **Settings.** Charts, Boat data, the colors, and more.
-7. **Compass.** The needle points north. Press it, and north is up again.
-8. **Back to boat.** Shows your boat, and keeps it on the screen.
+1. **Go to.** The button with the pin. Type a position, and the chart shows that place.
+2. **Lookout line.** Names what lies under the cross. Press it for the report.
+3. **Cross.** Move the chart until a thing is under it, or tap the thing.
+4. **Scale.** The line is as long as the distance beside it.
+5. **Status line.** One thing that Lookout tells you.
+6. **Ships.** The ship that comes closest, and how many there are.
+7. **Numbers.** What your boat sends, or the numbers that you choose.
+8. **Settings.** Charts, Boat data, the colors, and more.
+9. **Position.** Of the cross or of your boat. The sign before it shows which.
+10. **Boat.** Shows your boat, and keeps it on the screen.
+11. **North.** The needle points north. Press it, and north is up again.
 
 Each page fills a small screen down to the bar. The cross at the top closes it.
 

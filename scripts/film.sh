@@ -38,7 +38,7 @@ if [ ! -e "$out/ready" ]; then
   kill $app; wait $app 2>/dev/null || :; touch "$out/ready"
 fi
 zig-out/bin/lookout demo/play.tcl "$demo" -mouse > "$out/app.log" 2>&1 & app=$!
-ffmpeg -y -loglevel error -f x11grab -framerate 30 -video_size 1280x800 -i "$screen" -t "$seconds" \
+ffmpeg -y -loglevel error -f x11grab -draw_mouse 0 -framerate 30 -video_size 1280x800 -i "$screen" -t "$seconds" \
   -c:v libx264 -preset ultrafast -crf 6 "$out/take.mkv"
 kill $app; wait $app 2>/dev/null || :
 # START and LENGTH cut the take, in seconds. Look at take.mkv first: the film begins
