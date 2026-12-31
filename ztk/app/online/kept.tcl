@@ -343,9 +343,10 @@ proc kept::Late {id} {
     variable first
     lassign [dict get $wants $id] url - bytes status
     set host [net::Host $url]
+    # Rest answers each file that still waits in the queue, and this one gets its answer below.
+    net::drop $id
     if {[dict getdef $first $host ""] eq $id} { dict unset first $host; Rest $url ""; after idle [list kept::Held $host] }
     Down $url
-    net::drop $id
     Give $id $bytes $status
 }
 proc kept::Down {url} {

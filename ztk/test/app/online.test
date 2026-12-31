@@ -318,6 +318,29 @@ test online.kept-1 {the page "Charts" shows the room of the online charts, and l
     set out
 } -result {0 1 Kept 1 1 empty 1 0}
 
+test online.network-4 {the request that asks first is late in the queue: the kept file comes once, and no fault} -setup {
+    screen_on computer
+    set saved $::net::room
+    set ::net::room 0
+    set host http://127.0.0.1:16000
+    set ::received {}
+    dict set ::kept::resting $host 1
+} -body {
+    dict set ::kept::wants one [list $host/a {lappend ::received one} "" "" ""]
+    kept::Looked one old bytes 200
+    kept::get two $host/b {lappend ::received two}
+    kept::Late one
+    update idletasks
+    list $::received $::kept::wants $::net::wants $::kept::first
+} -cleanup {
+    after cancel [list kept::Back $host]
+    kept::drop one two
+    dict unset ::kept::resting $host
+    dict unset ::kept::down $host
+    set ::net::room $saved
+    unset ::received
+} -result {{one bytes 200 two {} 429} {} {} {}}
+
 test online.network-1 {a file is read only when the core says so, and nothing else than http goes out} -body {
     screen_on computer
     set small [info body ::net::small]
