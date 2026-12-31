@@ -65,11 +65,12 @@ proc hud::Scale {} {
         [expr {$meters >= 1000 ? "[expr {round($meters / 1000)}] km" : $meters < 1 ? "$meters m" : "[expr {round($meters)}] m"}]]
     set by [::lookout::chart overscale]
     # It comes and goes at two numbers, so fingers that rest on a pinch near one
-    # of them do not make it blink.
+    # of them do not make it blink. That is for the line about the survey only: who
+    # zoomed in because the line said so is at the right scale, and it goes.
     variable over
     variable soon
     set zooms [expr {$from != 0 && abs($n / double($from) - 1) > 0.01}]
-    set now [expr {$by <= ($over ne "" ? 1.0 : 1.05) ? "" : $by < 1.05 ? "Zoomed in past the survey" : [format "Zoomed in ×%.1f past the survey" $by]}]
+    set now [expr {$by <= ([string match Zoomed* $over] ? 1.0 : 1.05) ? "" : $by < 1.05 ? "Zoomed in past the survey" : [format "Zoomed in ×%.1f past the survey" $by]}]
     # A zoom goes through many scales, and a chart that glides has a coarse one for a
     # moment. The line comes when it was true for a second with no zoom, and goes at once.
     if {$now eq "" || $over ne ""} {

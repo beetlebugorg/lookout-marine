@@ -551,6 +551,19 @@ test hud.overscale-2 {with a more detailed chart closer in, the warning says wha
     set out
 } -result {{{} {Zoomed in ×1.8 past the survey}} {{Zoom in for a more detailed chart} {Zoom in for a more detailed chart}} {{} {}} {{} {Zoom in for a more detailed chart}} {{Zoomed in ×1.8 past the survey} {Zoomed in ×1.8 past the survey}}}
 
+test hud.overscale-5 {who zooms in to the more detailed chart gets no new warning} -body {
+    screen_on phone
+    set out {}
+    foreach {over finer} {1.8 14.35 1.02 0 1.8 0 1.02 0} {
+        set ::core::overscale $over
+        set ::core::finer $finer
+        core::tell View
+        drive::Wait [expr {$hud::patience + 100}]
+        lappend out [strip]
+    }
+    set out
+} -result {{Zoom in for a more detailed chart} {} {Zoomed in ×1.8 past the survey} {Zoomed in past the survey}}
+
 test hud.overscale-4 {fingers that rest near the limit do not make the warning blink} -body {
     screen_on phone
     set out {}
