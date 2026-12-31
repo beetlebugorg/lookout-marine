@@ -88,6 +88,7 @@ for name in depths fromfiles full level library names noaa scamin sets; do sh_ $
 sh_ online "$made"
 sh_ setup "$cell"
 sh_ ahead "$made"
+sh_ danger "$made"
 sh_ plugins "$(dirname "$program")/plugins/org.beetlebug.ownship.wasm"
 for name in signalk nmea0183; do run "odd-$name" sh "$here/odd.sh" "$program" $name; done
 tcl water "$made" -76.47 38.97
