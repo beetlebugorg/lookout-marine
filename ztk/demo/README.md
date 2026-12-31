@@ -6,13 +6,14 @@ The app uses itself as a person does: each finger and each click goes through th
 zig-out/bin/lookout demo/play.tcl demo/annapolis.demo           # one time
 zig-out/bin/lookout demo/play.tcl demo/annapolis.demo -again    # again and again with no seam, for a table
 zig-out/bin/lookout demo/play.tcl demo/annapolis.demo -finger   # or -mouse, whatever the window is
+zig-out/bin/lookout demo/play.tcl demo/film-phone.demo -size 390x844    # a window of this size
 ```
 
 The demo begins when its chart is there: before the first step it waits until the chart has something in the middle of the first `start`, for up to three minutes. When none comes, it stops with a line that names the place, and with `-again` it waits anew.
 
 A path of a chart (`.pmtiles`) at the end opens this chart too. A touch, a click, or a key stops the demo, and the app goes on from there, with the settings that the person had before.
 
-**The boat of a demo is not real.** So no file of the app itself can start it, "Demo" stands at the top for as long as a demo plays, and the boat ends with it. Do not play a demo on a boat that is under way.
+**The boat and the ship of a demo are not real.** So no file of the app itself can start them, and "Demo" stands at the top for as long as a demo plays. The app keeps a ship for three minutes after its last report, so "Demo" stays at the top until then. Do not play a demo on a boat that is under way.
 
 | Demo | What it shows |
 |---|---|
@@ -35,11 +36,12 @@ One step in each line, and `#` begins a comment. Places are degrees, latitude fi
 | `way LAT LON LAT LON ...` | The way of the boat. It turns in a bow at each corner, inside the line |
 | `boat METERS KNOTS` | The boat is on the way, this far from its start, and sails at its true speed. In a new round it sails on. Near the end of the way it begins anew at the next `boat` that finds it off the screen. It sends NMEA 0183 on port 10110 of this device, where the app looks by itself, with the depth of the chart |
 | `speed KNOTS SECONDS` | The boat goes to this speed in this time |
+| `ship METERS DEGREES SECONDS ?NAME?` | A made-up ship comes from this far away, so many degrees to the right of the bow, and crosses 100 meters behind the boat after this time. So the app warns of it, and `tap "OK, *"` answers. Its way is straight: look on the chart that it crosses no land |
 | `back SECONDS` | A press on "Back to boat", and the wait until the chart is there |
 | `move LAT LON SECONDS` | Drags until this place is in the middle, with as many strokes as it needs. A short way is quicker than `SECONDS`, because a finger that begins so slowly is a long press |
 | `zoom LEVELS SECONDS` | Two fingers, or the wheel. 1 is twice as large, -1 is half |
 | `tap LAT LON` | Opens the report of what is there. A finger taps the place, the chart brings it under the cross, and the finger presses its name in the line at the top. A mouse uses the menu of the chart, "What is here?" |
-| `tap NAME` | A press on the control that has this name for a person. `*` stands for any text. Charts, Boat data, Night, Day, and Settings are in the menu of the bar, and it opens that first |
+| `tap NAME` | A press on the control that has this name for a person. `*` stands for any text. Day, Dusk, and Night stand in the settings: it opens them first, and closes them |
 | `try NAME` | The same, and nothing when no such control shows. For a step that only one size of window has |
 | `swipe NAME POINTS` | A finger goes this far down from the control NAME, or up with a minus. A mouse does nothing |
 | `wait SECONDS` | |
