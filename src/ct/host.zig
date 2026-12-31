@@ -1111,8 +1111,9 @@ pub const Host = struct {
     }
 
     /// Asks for the signs that the view lacks, once it rests. The answer is the time
-    /// in which this wants to be called again, or null.
-    pub fn stepSigns(self: *Host, ship: ?[2]f64, mariner: cc.tile57_mariner) ?c_int {
+    /// in which this wants to be called again, or null. Something covers the foot of the
+    /// view, `foot` points high.
+    pub fn stepSigns(self: *Host, ship: ?[2]f64, foot: f64, mariner: cc.tile57_mariner) ?c_int {
         const st = self.m.style orelse return null;
         if (self.bound != .compositor or !st.sources.contains(csigns.source_name)) return null;
         const v = self.view();
@@ -1120,7 +1121,7 @@ pub const Host = struct {
         // those of before belong to it.
         const step = self.tiles.stepAt(v.lat, self.m.cam.zoom);
         if (self.tileStep()) |on_screen| if (on_screen != step) return csigns.look_ms;
-        const s = self.signs.step(&self.tiles, .{
+        const all: csigns.View = .{
             .lon = v.lon,
             .lat = v.lat,
             .zoom = v.zoom,
@@ -1128,7 +1129,8 @@ pub const Host = struct {
             .w = @intFromFloat(@max(1, self.m.cam.vw)),
             .h = @intFromFloat(@max(1, self.m.cam.vh)),
             .step = step,
-        }, ship, mariner, clock.ticksMs());
+        };
+        const s = self.signs.step(&self.tiles, all.uncovered(foot, &self.tiles), ship, mariner, clock.ticksMs());
         if (s.changed) _ = self.m.refreshSource(csigns.source_name, self.signs.source()) catch {};
         return s.wait_ms;
     }

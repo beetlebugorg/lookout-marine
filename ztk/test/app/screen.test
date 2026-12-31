@@ -111,7 +111,7 @@ test hud.no-gps-1 {a silent source says for how long, and shows no old position}
     set ::core::fix {state live lon -76.4596 lat 38.9671}
     core::tell Boat
     lappend out [fix] [lindex [ztk::announce] end] [drive::sees "Back to boat"]
-} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38° 58.212' N   76° 27.978' W} {The position is back} 1}
+} -result {{No position for 5 s} {No position} 1 {No position for 40 s} {} {No position for 40 s} {} {Boat data} {38° 58.212' N 76° 27.978' W} {The position is back} 1}
 
 test hud.no-gps-late {a window that stood still for a time counts from the last position, as the speed does} -body {
     screen_on phone
@@ -279,7 +279,7 @@ test pick.cross-6 {a tap on the cross opens the report too} -body {
     event generate .chart <<ChartTap>> -x [expr {round($x) + 10}] -y [expr {round($y)}] -data touch
     drive::Settle
     list [.report.title cget -text] [llength [core::calls {pick at *}]]
-} -result {{Light, Fl G 4s 4.5m 4M} 1}
+} -result {{Light, Fl G 4s 4.5m 4M · flashing green} 1}
 test pick.cross-7 {a vessel under the cross, and its report} -body {
     crossover [list $light] symbol {id ais.1 title EVER lon -76.5 lat 38.9 rows {{SOG "8.1 kn"} {COG 120°} {Class A}}}
     set out [oncross]
@@ -384,7 +384,7 @@ test pick.cross-13 {one question at a time, and at most ten in a second} -body {
     }
     list $::most [expr {$::count >= 4 && $::count <= 11}]
 } -result {1 1}
-test pick.cross-14 {a long name has three lines, and an alarm stands below the line} -body {
+test pick.cross-14 {a long name has more lines, and an alarm stands below the line} -body {
     screen_on phone objects [list $light] follow off
     wm geometry . 320x568
     at_rest
@@ -399,7 +399,7 @@ test pick.cross-14 {a long name has three lines, and an alarm stands below the l
     core::tell Alerts
     drive::Settle
     lappend out [winfo ismapped .alert] [wrong]
-} -result {1 76 {} 1 {}}
+} -result {1 56 {} 1 {}}
 
 test pick.fade-1 {a finger and a wheel on the fade scroll the report, and it goes at the end} -body {
     set rows [lmap n {1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} { list label "Row $n" value "Value $n" depth 0 file "" }]
@@ -1321,6 +1321,7 @@ test chart.goto-1 {a position that a person types is in the middle, and the pane
     chart::menu 200 300
     update
     .chart.menu invoke "Go to a place…"
+    .chart.menu unpost
     drive::fill Position "38 58.3 N 76 27.7 W"
     set out [list [.goto.sub cget -text] [core::calls {chart go *}]]
     drive::click Go
@@ -3285,7 +3286,7 @@ test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and
     screen_on phone
     wm geometry . 360x640
     drive::Settle
-    set where {{} { lmap w {.find .compass} { list [winfo ismapped $w] [winfo rootx $w] [winfo rooty $w] } }}
+    set where {{} { lmap w {.bar.goto .compass} { list [winfo ismapped $w] [winfo rootx $w] [winfo rooty $w] } }}
     set before [apply $where]
     set out [list [lindex $before 0 0]]
     foreach {part open} {
@@ -3295,7 +3296,7 @@ test hud.narrow-4 {a message or an alarm moves no button of a narrow window, and
     } {
         eval $open
         drive::Settle
-        lappend out [winfo ismapped $part] [expr {[apply $where] eq $before}] [expr {[winfo rooty $part] >= [winfo rooty .find] + [winfo height .find]}]
+        lappend out [winfo ismapped $part] [expr {[apply $where] eq $before}] [expr {[winfo rooty $part] >= 6 + $::hud::size}]
     }
     set out
 } -result {1 1 1 1 1 1 1 1 1 1}
@@ -3457,6 +3458,8 @@ test settings.far-1 {a switch shows the small things from far away too} -body {
 test settings.symbols-1 {the three switches of the symbols} -body {
     screen_on computer
     page::open Display
+    drive::Settle
+    flex scroll .page.view 0 9999
     list [setting simple-symbols { drive::click "Simple symbols" -role "check box" }] [setting sectors { drive::click "Long light sectors" -role "check box" }] \
         [setting boundaries { drive::click "Symbols along boundaries" -role "check box" }]
 } -result {1 1 plain}
@@ -4389,7 +4392,149 @@ test hud.what-2 {the line gets higher with its words at once, and lower later. I
     lappend out [eval $look]
 } -result {{0 0 40 1} {0 0 56 1} {0 0 56 1} {0 0 40 1}}
 
-test hud.what-3 {the bar opens in steps, and the words stay in their place in it} -setup { moving phone follow off objects [list $water]; at_rest } -body {
+test page.mouse-1 {with a mouse the settings have the rows of the Mac, no word is cut, and the page after the first finger has the large rows} -body {
+    screen_on computer
+    wm geometry . 1280x800
+    set tall {{} { list [winfo height .page.side.rows.s0] [expr {[winfo rooty .page.side.rows.s4] - [winfo rooty .page.side.rows.s3]}] }}
+    app::Mouse 1
+    set ::app::finger 0
+    page::open Settings
+    page::Choose Text
+    drive::Settle
+    set out [list [apply $tall]]
+    foreach page {Display Depths Text Charts "Boat data" Ships "Boat bar" Alarms Plugins Advanced About} {
+        page::Choose $page
+        drive::Settle
+        lappend out {*}[lmap x [wrong] { list $page $x }]
+    }
+    # An odd system name, so that no keyboard of ztk comes on
+    app::Finger none
+    drive::Wait 700
+    drive::Settle
+    # The open page has the rows that it had.
+    lappend out [apply $tall]
+    page::Choose Text
+    drive::Settle
+    lappend out $::app::mouse [apply $tall] [list $::motion::rise $::motion::shrink]
+} -cleanup { app::Mouse 0; set ::app::finger 0; page::close } -result {{32 46} {32 46} 0 {48 48} {340 240}}
+
+test page.mouse-2 {the first finger on a page of a mouse gives its press to the row below it: in the list, on a switch, and in a field that keeps its text} -body {
+    screen_on computer
+    wm geometry . 1280x800
+    set press {w {
+        set x [expr {[winfo rootx $w] + [winfo width $w] / 2}]
+        set y [expr {[winfo rooty $w] + [winfo height $w] / 2}]
+        event generate . <<TouchBegan>>
+        drive::Settle
+        set on [winfo containing $x $y]
+        drive::Wait 700
+        list [expr {$on eq $w}] [expr {[winfo containing $x $y] eq $w}]
+    }}
+    set out {}
+    foreach page {Display Charts} {
+        app::Mouse 1
+        set ::app::finger 0
+        page::open Settings
+        page::Choose $page
+        drive::Settle
+        foreach b [winfo children .page.side.rows] { if {[$b cget -text] eq "Alarms"} { lappend out {*}[apply $press $b] } }
+        page::close
+        drive::Settle
+    }
+    app::Mouse 1
+    set ::app::finger 0
+    page::open "Boat data"
+    drive::Settle
+    drive::click "Add connection"
+    drive::Settle
+    set port [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Entry" || [drive::Name $w] ne "Port"} continue; set w }] 0]
+    focus -force $port
+    $port delete 0 end
+    $port insert end 90
+    event generate . <<TouchBegan>>
+    drive::Wait 700
+    drive::Settle
+    $port insert end 71
+    lappend out [$port get] [expr {[focus] eq $port}]
+} -cleanup { app::Mouse 0; set ::app::finger 0; ztk::keyboard configure -mode off; page::close } -result {1 1 1 1 9071 1}
+
+test page.mouse-3 {the first finger on "Symbols along boundaries", down and up at one place, changes that setting and no other one} -body {
+    screen_on computer
+    wm geometry . 1280x800
+    app::Mouse 1
+    set ::app::finger 0
+    page::open Settings
+    page::Choose Display
+    drive::Settle
+    set w [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Checkbutton" || [drive::Name $w] ne "Symbols along boundaries"} continue; set w }] 0]
+    set x [expr {[winfo rootx $w] + [winfo width $w] / 2}]
+    set y [expr {[winfo rooty $w] + [winfo height $w] / 2}]
+    set count [llength [core::calls {mariner set *}]]
+    set down [winfo containing $x $y]
+    event generate $down <<TouchBegan>>
+    event generate $down <ButtonPress-1> -rootx $x -rooty $y
+    drive::Wait 700
+    set up [winfo containing $x $y]
+    event generate $up <ButtonRelease-1> -rootx $x -rooty $y
+    drive::Settle
+    list [expr {$down eq $up}] [lmap c [lrange [core::calls {mariner set *}] $count end] { lindex $c 2 }]
+} -cleanup { app::Mouse 0; set ::app::finger 0; ztk::keyboard configure -mode off; page::close } -result {1 boundaries}
+
+test chart.goto-6 {"Go" and its field stay above the keyboard, also on a phone that lies on its side} -body {
+    set out {}
+    set flat {top 0 left 0 bottom 0 right 0 keyboard 0}
+    foreach {size insets keyboard} [list 393x852 $upright 336 852x393 $side 209 568x320 $flat 167] {
+        screen_on phone
+        goto::place
+        drive::Settle
+        covered $size [dict replace $insets keyboard $keyboard]
+        focus -force .goto.text
+        set ::goto::text "38 58.3 N 76 27.7 W"
+        drive::Settle
+        set limit [expr {[winfo height .] - $keyboard}]
+        foreach w {.goto.text .goto.go} { lappend out [expr {[winfo rooty $w] >= 0 && [winfo rooty $w] + [winfo height $w] <= $limit}] }
+        goto::close
+        drive::Settle
+    }
+    set out
+} -result {1 1 1 1 1 1}
+
+test page.right-1 {the settings stand at the right, and a report has its place at their left, on none of the two} -body {
+    set out {}
+    foreach size {1280x800 1600x900 1920x1080} {
+        screen_on computer objects [list $light]
+        wm geometry . $size
+        drive::Settle
+        screen::Settings
+        drive::Settle
+        lappend out [expr {[winfo x .page] + [winfo width .page] >= [winfo width .] - 8}]
+        pick::ask 200 300
+        drive::Settle
+        lappend out [expr {![page::shown] || [winfo x .report] + [winfo width .report] < [winfo x .page]}] [expr {[winfo x .report] >= 0}]
+        pick::close
+        page::close
+        drive::Settle
+    }
+    lsort -unique $out
+} -result 1
+
+test hud.rest-1 {nothing stands on the chart at the top until a finger moves it, and "Go to" is in the bar on each size} -body {
+    set out {}
+    foreach size {320x568 390x844 820x560 1280x800} {
+        screen_on [expr {[scan $size %d] < 800 ? "phone" : "computer"}] objects [list $water] follow off
+        wm geometry . $size
+        drive::Settle
+        set b .bar.goto
+        lappend out [winfo ismapped .top] [expr {[winfo ismapped $b] && [winfo width $b] >= 44 && [winfo height $b] >= 44}]
+        event generate .chart <<ChartMoved>> -data touch
+        drive::Settle
+        walk 400
+        lappend out [winfo ismapped .top] [winfo ismapped $b]
+    }
+    lsort -unique [lmap {a b c d} $out { list $a $b $c $d }]
+} -result {{0 1 1 1}}
+
+test hud.what-3 {the bar at the top has its whole width at once, and the words stay in their place in it} -setup { moving phone follow off objects [list $water]; at_rest } -body {
     rename motion::Now motion::Now0
     set ::now 0
     proc motion::Now {} { incr ::now 5 }
@@ -4401,12 +4546,12 @@ test hud.what-3 {the bar opens in steps, and the words stay in their place in it
     walk 400
     hud::named "Harbor Entrance Light 5" "Fl G 4s" 1
     grown_out
-    list [expr {[llength $::sizes] > 5}] [expr {$::sizes eq [lsort -integer $::sizes]}] [llength [lsort -unique $::words]]
+    list [llength [lsort -unique [lsearch -all -inline -not $::sizes {}]]] [llength [lsort -unique $::words]]
 } -cleanup {
     set ::less 1
     trace remove variable ::motion::sizes write [lindex [trace info variable ::motion::sizes] 0 1]
     rename motion::Now {}; rename motion::Now0 motion::Now
-} -result {1 1 1}
+} -result {1 1}
 
 test window.building-20 {a chart that its producer withdrew says so for as long as it is open} -body {
     screen_on phone

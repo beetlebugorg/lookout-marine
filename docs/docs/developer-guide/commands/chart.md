@@ -99,7 +99,7 @@ ok {-76.50 38.99}
 | Verb of `lookout::chart` | Kind | What it does |
 |---|---|---|
 | `follow ?BOOL?` | State, Action | With a value, the boat stays in the middle or not. With no value, it gives `off`, `on`, or `waiting` |
-| `foot POINTS` | Action | The app covers so much of the foot of the chart, such as with a bar. The boat stands at three quarters of the free height above it. 0 at the start |
+| `foot POINTS` | Action | The app covers so much of the foot of the chart, such as with a bar. The boat stands at three quarters of the free height above it, and an area that reaches above it has its sign there. 0 at the start |
 | `courseup ?BOOL?` | State, Action | The same for a chart that turns with the course |
 
 `waiting` means that the chart follows as soon as the boat has a position. [The boat and the ships](boat.md) says how a script gives one. `pan`, `go`, and `fit` turn `follow` off.

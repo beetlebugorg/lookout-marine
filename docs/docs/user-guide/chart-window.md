@@ -13,25 +13,25 @@ always there. Everything else on the chart is small and stays at the edges.
 
 ![The chart window, with a number at each part](../img/window-parts.svg)
 
-1. **Go to.** The button with the pin. Type a position, and the chart shows that place.
-2. **Scale.** The line is as long as the distance beside it.
-3. **Status line.** One thing that Lookout tells you, such as **Old charts may be missing a danger**.
-4. **Settings.** Your charts, your instruments, the colors for the night, and all else that
-   you can change.
-5. **Position.** Where your boat is. Press it to go to another place, to copy the position, or
+1. **Scale.** The line is as long as the distance beside it.
+2. **Status line.** One thing that Lookout tells you, such as **Old charts may be missing a danger**.
+3. **Position.** Where your boat is. Press it to go to another place, to copy the position, or
    to send it. With no boat it shows **Connect a GPS**.
-6. **Ships.** The ship that comes closest, and how many there are. It comes with the
+4. **Ships.** The ship that comes closest, and how many there are. It comes with the
    [first ship that your boat hears](#seeing-the-ships-in-the-bar).
-7. **Speed.** Over the ground, in knots.
-8. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
+5. **Speed.** Over the ground, in knots.
+6. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
    not under the keel.
-9. **Course.** Over the ground, in degrees from true north. When your boat sends the wind,
+7. **Course.** Over the ground, in degrees from true north. When your boat sends the wind,
    the wind stands beside it.
-10. **Zoom buttons.** One step away, or one step closer. A narrow window begins without
-    them: use two fingers. You can [put them into the bar](#choosing-the-numbers-in-the-bar),
-    and also take them out.
-11. **Boat.** Shows your boat, and keeps it on the screen.
-12. **North.** The needle points north. Press it, and north is up again.
+8. **Zoom buttons.** One step away, or one step closer. A narrow window begins without
+   them: use two fingers. You can [put them into the bar](#choosing-what-stands-in-the-bar),
+   and also take them out.
+9. **Go to.** The magnifying glass with a pin in it. Type a position, and the chart shows that place.
+10. **Boat.** Shows your boat, and keeps it on the screen.
+11. **North.** The needle points north. Press it, and north is up again.
+12. **Settings.** Your charts, your instruments, the colors for the night, and all else that
+    you can change.
 
 **Boat** is blue when a press brings the chart back to your boat. While the chart
 follows your boat, the button is quiet. The status line stands at the top of the bar. On a Mac, the
@@ -59,7 +59,7 @@ the words **The position was lost**.
 
 ## Opening the settings
 
-Press **Settings** at the left end of the bar. The [settings](mariner-settings.md) open above the
+Press **Settings** at the right end of the bar. The [settings](mariner-settings.md) open above the
 bar, so you see your numbers all the time. Press the button again to close them.
 
 - **Charts** has your charts, the charts of NOAA, and online charts.
@@ -84,13 +84,20 @@ The bar shows the closest ship as soon as your boat hears one. Press it for the
 
 Many boats have no AIS, so keep a lookout with your eyes too.
 
-## Choosing the numbers in the bar
+## Choosing what stands in the bar
 
 1. Hold a finger on the bar, or press the right button of the mouse on it. Then choose
    **Edit this bar**. What is not in the bar stands above it.
-2. Drag a number, the zoom buttons, or the position into the bar, or out of it. A number
-   and the zoom buttons go to another place in it too. A press does it as well.
+2. Drag a number, a button, or the position into the bar, or out of it. The numbers, **Go to**,
+   **Boat**, **North**, and the zoom buttons go to any other place in it too. A press does it
+   as well.
 3. Press **Done**.
+
+**Settings** always stays at the right end. While the chart is turned, **North** is in the bar,
+also when you took it out.
+
+Switch **Words under the signs** off, and the buttons show only their signs. The bar is a little
+lower then. The numbers and the position keep their names.
 
 **Day and night** is a button for the colors. It is not in the bar until you put it there.
 
@@ -128,17 +135,17 @@ sign of the cross. In each window a warning has a line of its own at the top of 
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)
 
-1. **Go to.** The button with the pin. Type a position, and the chart shows that place.
-2. **Lookout line.** Names what lies under the cross. Press it for the report.
-3. **Cross.** Move the chart until a thing is under it, or tap the thing.
-4. **Scale.** The line is as long as the distance beside it.
-5. **Status line.** One thing that Lookout tells you.
-6. **Ships.** The ship that comes closest, and how many there are.
-7. **Numbers.** What your boat sends, or the numbers that you choose.
-8. **Settings.** Charts, Boat data, the colors, and more.
-9. **Position.** Of the cross or of your boat. The sign before it shows which.
-10. **Boat.** Shows your boat, and keeps it on the screen.
-11. **North.** The needle points north. Press it, and north is up again.
+1. **Lookout line.** Names what lies under the cross. Press it for the report.
+2. **Cross.** Move the chart until a thing is under it, or tap the thing.
+3. **Scale.** The line is as long as the distance beside it.
+4. **Status line.** One thing that Lookout tells you.
+5. **Ships.** The ship that comes closest, and how many there are.
+6. **Numbers.** What your boat sends, or the numbers that you choose.
+7. **Go to.** The magnifying glass with a pin in it. Type a position, and the chart shows that place.
+8. **Position.** Of the cross or of your boat. The sign before it shows which.
+9. **Boat.** Shows your boat, and keeps it on the screen.
+10. **North.** The needle points north. Press it, and north is up again.
+11. **Settings.** Charts, Boat data, the colors, and more.
 
 Each page fills a small screen down to the bar. The cross at the top closes it.
 

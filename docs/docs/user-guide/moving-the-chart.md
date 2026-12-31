@@ -32,7 +32,7 @@ choose **Scale…**. On a Mac it is also in the menu **Chart** at the top of the
 
 ## Going to a position
 
-Press the position in the bar, or the button with the pin at the top, or Ctrl+F. Type the
+Press the position in the bar, or **Go to** beside it, or Ctrl+F. Type the
 latitude first:
 
 - `38 58.3 N 76 27.7 W`

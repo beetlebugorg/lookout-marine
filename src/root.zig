@@ -3868,7 +3868,7 @@ pub const Lookout = struct {
         var m = self.getDrawn() orelse return null;
         // A larger sign needs more room.
         m.size_scale = self.render_size_scale;
-        return self.ct.stepSigns(self.ship_at, m);
+        return self.ct.stepSigns(self.ship_at, self.follow.foot, m);
     }
 
     /// One picture of a chart for a shell's chart list. See pictures.zig.
