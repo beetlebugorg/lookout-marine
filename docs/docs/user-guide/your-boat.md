@@ -74,6 +74,29 @@ Drag the chart, and it stops following. Zoom, and it goes on.
 Press **North** while north is up. The chart turns so that your course points
 up, and goes on turning with your boat. Press **North** again for north up.
 
+## Hearing an alarm for shallow water
+
+**From the depth sounder.** An alarm sounds when the water below the sounder is less than
+your draft and the water that you want under the keel. Type your
+[draft](mariner-settings.md#setting-the-safety-line-and-the-colors-of-the-water) first.
+Without it, Lookout assumes a small boat, and the alarm says so.
+
+**From the chart.** While your boat moves at 1.5 knots or more, Lookout looks along its
+course. For water that is shallower than your safety line, and for land, the alarm sounds
+about 30 seconds before you reach it. For a rock, a wreck, or another danger, it sounds
+about a minute before.
+
+:::warning No alarm does not mean that the way is clear
+Lookout knows only what your charts have, and a chart can be old or lack a rock. It looks
+straight along your course, and not around a bend. It does not warn you of buoys, of areas
+with a rule, or of a bridge or a cable that is too low. In water that is already shallower
+than your safety line, it does not sound again for the depth.
+:::
+
+When you see **Not looking ahead**, Lookout cannot search, and no alarm from the chart will
+sound. It has no chart of this water, only a picture or an online chart, or your GPS sends
+no course or no speed.
+
 ## Losing the position and getting it back
 
 If no position arrives for five seconds, the boat turns into an open outline at the

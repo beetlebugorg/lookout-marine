@@ -38,6 +38,11 @@ in the later lists has a date.
 - A list of the ships, sorted by closest approach or by another column.
 - A collision alarm with a banner and a tone.
 
+**Shallow water**
+
+- An alarm from the depth sounder, and one for shallow water, land, and dangers on your
+  course. It does not warn of low bridges yet.
+
 **Plugins**
 
 - Your own plugins, in a sandbox, with a permission for each thing they reach.
@@ -67,9 +72,7 @@ in the later lists has a date.
 - **The active route:** bearing and range to the next mark, and cross-track error.
 - **A track that is saved**, with GPX export. The track of today starts empty each
   time the app starts.
-- **More alarms:** anchor watch, depth, cross-track error and arrival.
-- **A warning of shallow water ahead.** Lookout does not look along your course
-  for water that is too shallow.
+- **More alarms:** anchor watch, cross-track error and arrival.
 - **Man overboard:** one control drops a mark, and shows the way back to it.
 
 ## Working on the chart
