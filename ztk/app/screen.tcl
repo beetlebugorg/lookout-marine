@@ -94,6 +94,7 @@ proc screen::open {} {
     hud::numbers .bar.numbers
     hud::fix .bar.fix
     choose::cell .bar.chart
+    scales::part .bar.scale
     ships::part .bar.ships
     hud::top .top goto::place
     hud::what .what aim::open screen::layout
@@ -553,6 +554,7 @@ proc screen::Place {} {
     hud::Lit [expr {[goto::shown] && $::goto::bar eq ".bar.fix"}]
     app::class .bar.goto [expr {[goto::shown] && $::goto::bar eq ".bar.goto" ? "add" : "remove"}] on
     choose::Lit [choose::shown]
+    scales::Lit [scales::shown]
     ships::Lit [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Table"}]
     app::class .bar.turn [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Settings" ? "add" : "remove"}] on
     Stood
@@ -763,6 +765,14 @@ proc screen::Bar {width h} {
     set ::hud::charts [expr {[choose::maps] && (!$one || int(($free - [hud::across chart]) / ($least * .95)) >= 2)}]
     # A small window has no room for the chart that a person put beside the ships and one number.
     set ::hud::nochart [expr {$one && $free - [hud::across chart] < $least}]
+    # The scale leaves room for three numbers, or for all that a person chose. One that a person
+    # put there needs room beside one number.
+    set mine [hud::chosen]
+    set keep [expr {"scale" in [hud::marks] ? 1 : $mine eq "" ? 3 : [llength [hud::Counted $mine]]}]
+    set over [expr {$free - [choose::shows] * [hud::across chart] - [hud::across scale] - [tcl::mathop::+ {*}[lmap id $mine { hud::own $id }]]}]
+    # A number of a plugin goes before one that comes by itself, too.
+    if {"scale" ni [hud::marks]} { set over [expr {$over - [dict size [hud::given]] * 145 * $grown}] }
+    set ::scales::room [expr {$one && $over >= $keep * $least * .95}]
     # Beside the ships and the like a small window has less free room at the position and at the numbers.
     set upper [hud::uppers]
     set room [expr {max($place, $tight)}]
@@ -840,7 +850,7 @@ proc screen::Bar {width h} {
     # The numbers are as high as the position, where their cells have the room.
     set even [expr {$one && $lines == 1}]
     set tall [expr {$even && $rest / max(1, $across - $apart) >= 126 * $grown}]
-    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.fix.high .bar.ships.text .bar.chart.value] {
+    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.fix.high .bar.ships.text .bar.chart.value .bar.scale.text] {
         foreach {class on} [list large [expr {!$one}] low $low slim $slim tall $tall] { app::class $w [expr {$on ? "add" : "remove"}] $class }
     }
     set y [expr {$one && ![hud::words] ? 3 : $low ? 5 : $h < 600 || $one ? 6 : 8}]
@@ -850,6 +860,10 @@ proc screen::Bar {width h} {
     # The buttons at the left and their rules are the first columns, then comes the position.
     set at [expr {2 * [llength $left]}]
     set begin [expr {$one ? $at + 2 + 2 * [llength $upper] : 1}]
+    # With no number the free room is before the zoom and the like, so they stand beside the
+    # buttons at the right.
+    set gap [expr {$one && $upper ne "" && $ids ne "" && ![llength $numbers] ? $begin : ""}]
+    if {$gap ne ""} { incr begin 2 }
     set i 0
     foreach id $ids {
         set column [expr {$begin + 2 * ($i % $across)}]
@@ -875,7 +889,7 @@ proc screen::Bar {width h} {
         set tail [expr {$begin + 2 * $across - 1}]
         # The free room is never at the right of the buttons, also with no number. Beside the
         # chart or the ships it is an empty column, so no part of them grows with the window.
-        if {![llength $numbers]} {
+        if {$gap ne ""} { grid columnconfigure $n $gap -weight 1 } elseif {![llength $numbers]} {
             if {[llength $upper]} { incr tail }
             grid columnconfigure $n [expr {[llength $upper] ? $tail - 1 : $at}] -weight 1
         }

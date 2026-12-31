@@ -38,7 +38,7 @@ namespace eval hud {
         warmth {"Water temp." environment.water.temperature 1 warmth °C}
     }
     # Where a short name says too little: for a screen reader, and in the choice
-    variable long {fix "Position" chart "Chart" ships "Closest ship" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" goto "Go to a place" boat "The way back to the boat" north "North" zoom "Zoom buttons" light "Day and night" water "Speed through the water" warmth "Water temperature"}
+    variable long {fix "Position" chart "Chart" scale "Scale of the chart" ships "Closest ship" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" goto "Go to a place" boat "The way back to the boat" north "North" zoom "Zoom buttons" light "Day and night" water "Speed through the water" warmth "Water temperature"}
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
     variable order {speed depth wind apparent course heading water warmth zoom light}
@@ -47,7 +47,7 @@ namespace eval hud {
     # The parts with one place, between the position and the numbers, and in a narrow window
     # in the line above the numbers. Each has its width there, and it is a namespace with
     # `shows`, `form NARROW PAD`, `Fit`, and `Pressed`. Its widget is .bar.ID.
-    variable upper {chart {156 choose} ships {156 ships}}
+    variable upper {chart {156 choose} scale {116 scales} ships {156 ships}}
     # These have no number: the buttons for the zoom, and the colors for day and night
     variable others {zoom light goto boat north}
     # 1 when the choice of the app has the buttons for the zoom (app/screen.tcl)

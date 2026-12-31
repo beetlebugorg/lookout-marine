@@ -63,9 +63,12 @@ proc goto::Pressed {} {
 }
 proc goto::shown {} { variable kind; expr {$kind eq "position" && [motion::here .goto]} }
 
-proc goto::scale {} {
+proc goto::scale {{from ""}} {
     variable scales
     Make scale "Scale of the chart" Scale "Close the scale"
+    # From the bar it stands above the scale there, and else at the top.
+    variable bar $from
+    if {$from ne ""} { ztk::class .goto add docked }
     # Three in the first line, and two in the second one. Larger words have two in
     # each line.
     set three [expr {[font measure [letters 15 bold] Approach] < 84}]
@@ -102,7 +105,7 @@ proc goto::name {id name} {
 }
 
 proc goto::close {} {
-    if {[motion::here .goto]} { motion::out .goto; focus .chart; variable bar ""; hud::Lit 0; choose::Lit 0 }
+    if {[motion::here .goto]} { motion::out .goto; focus .chart; variable bar ""; hud::Lit 0; choose::Lit 0; scales::Lit 0 }
 }
 
 proc goto::Make {what title field shut} {

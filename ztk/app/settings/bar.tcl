@@ -5,6 +5,7 @@ namespace eval bar {
     variable about {
         fix "A tap goes to a place"
         chart "A tap shows other charts"
+        scale "A tap sets another scale"
         ships "A tap shows all ships"
         light "A tap goes to the next colors"
         north "Comes back when the chart is turned"
