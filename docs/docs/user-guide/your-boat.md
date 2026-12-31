@@ -83,8 +83,9 @@ Without it, Lookout assumes a small boat, and the alarm says so.
 
 **From the chart.** While your boat moves at 1.5 knots or more, Lookout looks along its
 course. For water that is shallower than your safety line, and for land, the alarm sounds
-about 30 seconds before you reach it. For a rock, a wreck, or another danger, it sounds
-about a minute before.
+20 to 30 seconds before you reach it. For a rock, a wreck, or another danger, it sounds
+about a minute before. The alarm names the nearest danger, so for a rock behind a shoal it
+sounds only after the shoal.
 
 :::warning No alarm does not mean that the way is clear
 Lookout knows only what your charts have, and a chart can be old or lack a rock. It looks
