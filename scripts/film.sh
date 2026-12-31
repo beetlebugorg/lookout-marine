@@ -5,7 +5,7 @@
 #
 #   sh scripts/film.sh CHARTS FOLDER [DEMO [SECONDS]]
 #
-# CHARTS is a folder of cells, such as ENC_ROOT of the NOAA file for Maryland.
+# CHARTS is a folder of cells, such as ENC_ROOT of the NOAA file for California.
 # SIZE is the window, 1280x800 or such as 390x844, and FORM is mouse or finger:
 #
 #   SIZE=390x844 FORM=finger sh scripts/film.sh CHARTS FOLDER demo/film-phone.demo 20

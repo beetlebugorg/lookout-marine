@@ -49,6 +49,6 @@ One step in each line, and `#` begins a comment. Places are degrees, latitude fi
 
 With `finger` or `mouse` before it, a step is only for this form.
 
-Each way must pass `test/core/way.tcl`: no land, at least 3 meters of water, 50 meters from each danger, and each buoy on its right side.
+The film sails into San Francisco Bay, and all other demos sail at Annapolis. Each way must pass `test/core/way.tcl` with the chart of its water: no land, at least 3 meters of water, 50 meters from each danger, and each buoy on its right side.
 
 `test/core/demo.tcl` is the test of the player. It needs a display: with none, the time is not real, and each press becomes a long one.
