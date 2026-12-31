@@ -31,7 +31,7 @@ proc charts::Page {} {
     variable failed
     set sets [::lookout::library list]
     set copies [noaa::Copies]
-    online::Row
+    choose::Row
     if {$copies} {
         noaa::Section
         set sets [lmap s $sets { if {[dict get $s noaa]} continue; set s }]
@@ -41,7 +41,7 @@ proc charts::Page {} {
     if {!$copies && $sets eq "" && $failed eq "" && [Loose] eq ""} { page::say "No charts yet. Add S-57 or S-101 charts, or a .pmtiles file." }
     foreach s $sets {
         set path [dict get $s path]
-        page::on [Name $path] [About $s] [dict get $s on] [list charts::Switch $path] [expr {[dict get $s noaa] ? "noaa::open" : [list page::go Set $path]}]
+        page::on [Name $path] [Says $s] [dict get $s on] [list charts::Switch $path] [expr {[dict get $s noaa] ? "noaa::open" : [list page::go Set $path]}]
         page::parts [dict get $s bands]
     }
     if {!$copies || [dict get [::lookout::library progress] state] in {reading working}} { Work }
@@ -52,6 +52,9 @@ proc charts::Page {} {
     if {!$copies && ![noaa::here]} { page::to "Charts from NOAA" "Free, U.S. waters only" "" noaa::open }
     page::buttons [list [list "Add a file" chart::choose {*}[expr {$copies ? "" : "main"}]] {"Add a folder" chart::folder}]
     page::say "Lookout makes its own copies. Your files stay where they are."
+    page::head "Online, from others"
+    page::to "Add an online chart" "" "" [list page::go "Add online"]
+    page::to Favorites "The charts in the row at the top" "" {page::go Shown}
     kept::Row
 }
 
@@ -78,6 +81,7 @@ proc charts::Find {path} {
 proc charts::Name {path} {
     set s [Find $path]
     if {$s eq ""} { return Charts }
+    if {[dict get $s noaa]} { return NOAA }
     set name [dict get $s name]
     set others {}
     foreach x [::lookout::library list] {
@@ -104,6 +108,15 @@ proc charts::Fit {text} {
     }] " "
 }
 
+# The line below the name of a set. One that is off is still on this device, and what is
+# wrong with it stays in the line.
+proc charts::Says {s} {
+    set about [About $s]
+    if {[dict get $s on] || ![dict get $s read]} { return $about }
+    set n [expr {[dict get $s charts] ? [dict get $s charts] : [dict get $s pictures]}]
+    set wrong [string first ". " $about]
+    return "Off. [Count $n [expr {[dict get $s charts] ? "chart" : "picture"}]] [expr {$n == 1 ? "is" : "are"}] on this device[expr {$wrong < 0 ? "" : [string range $about $wrong end]}]"
+}
 # "42 charts, 96 MB", and what is wrong with it. With EDITIONS 0 the page says the new and
 # the withdrawn ones by itself.
 proc charts::About {s {editions 1}} {
@@ -193,6 +206,9 @@ proc charts::One {path} {
 proc charts::Switch {path on} {
     set ::ready::turned 1
     ::lookout::library switch $path $on
+    # A person who turns charts on wants to see them, and another chart would hide them.
+    set s [Find $path]
+    if {$on && $s ne "" && [dict get $s charts] && [dict get [choose::Now] group] ne "own"} { choose::Own; choose::Again }
 }
 
 proc charts::Remove {path} {

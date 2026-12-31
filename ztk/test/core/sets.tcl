@@ -55,4 +55,21 @@ until {[now] eq "working"}
 charts::Remove $dir/many
 #: test library.remove-3 {Remove in the middle of the work leaves nothing}
 check "removed in the middle of the work: nothing is left" {[until {[now] ni {reading working} && [glob -nocomplain -types {d} $prepared/many $prepared/.removing-*] eq ""}] && [set_of many] eq ""}
+
+source [file join [file dirname [file normalize [info script]]] ../drive.tcl]
+# With each set off, a press on "Your charts" in the card brings the chart back.
+page::close
+# The app asks for the chart in the middle only when a person sees the answer.
+change::Mark chart 1
+set chart [lsearch -inline [lookout::library charts] *US5OR2XF*]
+set box [lsearch -exact [lookout::library charts] $chart]
+lassign [lindex [lookout::library boxes] $box] west south east north
+lookout::chart go [expr {($west + $east) / 2}] [expr {($south + $north) / 2}] -zoom 13
+check "a chart of the set is in the middle" {[until {$::choose::here ne ""}]}
+charts::Switch $dir/mixed 0
+check "off: the middle has no chart, and the bar says why" {[until {$::choose::here eq ""}] && [choose::Said] eq "Your charts are off"}
+choose::show
+drive::click "Your charts" -in .goto
+#: test library.off-1 {a press on "Your charts" turns the set on, and its chart is on the screen}
+check "the press turns the set on, and the chart is on the screen" {[until {$::choose::here ne ""}] && [dict get [set_of mixed] on]}
 exit [expr {$bad > 0}]
