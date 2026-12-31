@@ -2,7 +2,7 @@
 
 **A chartplotter for your own computer, with the free official charts of NOAA.**
 
-![Pearl Harbor in Lookout on a Mac, drawn from the free charts of NOAA, with the depths for a boat with a draft of 1.8 m](assets/readme/harbor.webp)
+![San Francisco Bay in Lookout: a boat sails toward the Golden Gate Bridge, on the free charts of NOAA](https://beetlebug.org/lookout-marine/img/chart.webp)
 
 The pictures show the new beta. The version to download today, 0.3.0, still looks different.
 
@@ -14,8 +14,8 @@ It is one app, the same on a Mac, on Linux, on a Raspberry Pi, and on Windows.
 
 <table>
   <tr valign="top">
-    <td><img src="assets/readme/night.webp" alt="The harbor of Annapolis in the colors for the night, with the position, speed, course, and depth of the boat"><br><b>At night</b> the whole app goes dark, the bar too.</td>
-    <td><img src="assets/readme/alarm.webp" alt="Two alarms at the foot of the chart: a ship passes very close, and a person is in the water"><br><b>When a ship comes too close,</b> or a person is in the water, you see it and hear it.</td>
+    <td><img src="https://beetlebug.org/lookout-marine/img/night.webp" alt="The same water in the colors for the night, with the position, speed, and depth of the boat"><br><b>At night</b> the whole app goes dark, the bar too.</td>
+    <td><img src="https://beetlebug.org/lookout-marine/img/alarm.webp" alt="A red alarm at the top of the chart: a ship passes very close"><br><b>When a ship comes too close,</b> or a person is in the water, you see it and hear it.</td>
   </tr>
 </table>
 
