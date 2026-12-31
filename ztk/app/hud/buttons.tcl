@@ -68,7 +68,7 @@ proc hud::Needle {} {
         icon-north configure -data "M[lrange $points 0 1]L[lrange $points 2 end]z"
     }
     # The word under the needle says which way is up.
-    lassign [dict get {north {North "North is up"} course {Course "The course is up"} heading {Heading "The heading is up"} "" {Turned "The chart is turned"}} [turn::now]] word name
+    lassign [dict get {north {North "North is up"} course {Course "The course is up"} "" {Turned "The chart is turned"}} [turn::now]] word name
     # With no words at the buttons it comes back on a turned chart, as the sign alone is easy to miss.
     variable narrow
     if {$narrow || ($word eq "North" && ![words])} { set word "" }
