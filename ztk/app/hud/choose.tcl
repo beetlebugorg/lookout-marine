@@ -356,9 +356,9 @@ proc choose::show {} {
     frame $w.row
     foreach {part class} {title title all to row across} { ztk::class $w.$part add $class }
     ztk::class $w.all add chosen
-    grid $w.title -row 0 -column 0 -sticky w -padx {20 8} -pady {8 4}
-    grid $w.all -row 0 -column 1 -sticky e -padx {0 12} -pady {8 4}
-    grid $w.close -row 0 -column 2 -sticky e -padx {0 1} -pady {8 4}
+    grid $w.title -row 0 -column 0 -sticky w -padx {20 8} -pady {12 8}
+    grid $w.all -row 0 -column 1 -sticky e -padx {0 12} -pady {12 8}
+    grid $w.close -row 0 -column 2 -sticky e -padx {0 20} -pady {12 8}
     grid $w.row -row 3 -column 0 -columnspan 3 -sticky ew
     grid columnconfigure $w 0 -weight 1
     bind $w <Destroy> {if {"%W" eq ".goto"} online::Rest}

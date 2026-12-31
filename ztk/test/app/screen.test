@@ -1362,6 +1362,46 @@ test chart.goto-4 {one panel at a time, and Escape closes it} -body {
     lappend out [winfo exists .goto]
 } -result {0 {} 0}
 
+# The panels with a cross over a field, a button, or a picture
+proc crosses {check} {
+    set out {}
+    rename ::letters::scale ::letters::Scale
+    try {
+        foreach scale {1.0 1.5} {
+            proc ::letters::scale {} "return $scale"
+            foreach size {320x568 390x844 1280x800} {
+                screen_on [expr {[scan $size %d] < 800 ? "phone" : "computer"}] fix {state live lon -76.4596 lat 38.9671}
+                wm geometry . $size
+                letters::look
+                drive::Settle
+                foreach {name command below} {place goto::place .goto.go scale goto::scale .goto.text name {goto::name 1 Home} .goto.text charts choose::show .goto.row here {here::show [here::Now]} .goto.at} {
+                    uplevel #0 $command
+                    drive::Settle
+                    set got [{*}$check $below]
+                    if {$got ne ""} { lappend out "$scale $size $name: $got" }
+                    goto::close
+                    drive::Settle
+                }
+            }
+        }
+    } finally {
+        rename ::letters::scale ""
+        rename ::letters::Scale ::letters::scale
+        letters::look
+    }
+    return $out
+}
+proc cross_off {below} {
+    set w .goto.close
+    set end [expr {[winfo rootx .goto] + [winfo width .goto] - [winfo rootx $w] - [winfo width $w]}]
+    set free [expr {[winfo rooty $below] - [winfo rooty $w] - [winfo height $w]}]
+    if {$end in {20 21} && $free >= 8} { return "" }
+    return "$end from the edge, $free above $below"
+}
+test chart.goto-5 {the cross of a small panel ends where its buttons end, and touches nothing below it} -body {
+    crosses cross_off
+} -result {}
+
 test chart.goto-3 {a minus in a field does not zoom the chart} -body {
     screen_on computer
     goto::place

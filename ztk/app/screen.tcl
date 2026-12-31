@@ -463,7 +463,7 @@ proc screen::Place {} {
         foreach part {sub state how fit copy send} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
         # The panel of the position stands above the position that opened it.
         if {[here::shown]} {
-            $panel.title configure -wraplength [expr {$room - 56 - [winfo reqwidth $panel.close]}]
+            $panel.title configure -wraplength [expr {$room - 68 - [winfo reqwidth $panel.close]}]
             # Large text on the smallest phone
             app::class $panel.at [expr {[winfo reqwidth $panel.at] > $room - 40 ? "add" : "remove"}] slim
             letters::whole $panel.at [expr {$room - 40}] 27 bold \n
@@ -487,9 +487,9 @@ proc screen::Place {} {
                 $panel.title configure -wraplength 0
                 foreach word {"All charts" All} {
                     $panel.all configure -text $word
-                    if {[winfo reqwidth $panel.title] + [winfo reqwidth $panel.all] <= $room - 96} break
+                    if {[winfo reqwidth $panel.title] + [winfo reqwidth $panel.all] <= $room - 115} break
                 }
-                $panel.title configure -wraplength [expr {max(60, $room - 96 - [winfo reqwidth $panel.all])}]
+                $panel.title configure -wraplength [expr {max(60, $room - 115 - [winfo reqwidth $panel.all])}]
                 if {[winfo exists $panel.chart]} { $panel.chart configure -wraplength [expr {$room - 64}] }
                 if {[winfo exists $panel.set]} { foreach l {name sub} { $panel.set.$l configure -wraplength [expr {$room - 60 - [winfo reqwidth $panel.set.c]}] } }
                 choose::Low 0

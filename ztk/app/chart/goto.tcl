@@ -117,7 +117,7 @@ proc goto::Make {what title field shut} {
     set w .goto
     frame $w
     ztk::class $w add card
-    label $w.title -text $title -wraplength [expr {min(262, [winfo width .] - 110)}] -justify left
+    label $w.title -text $title -wraplength [expr {min(262, [winfo width .] - 118)}] -justify left
     button $w.close -image icon-close -width 44 -height 44 -command goto::close
     ztk::accessible $w.close -name $shut
     entry $w.text -textvariable ::goto::text
@@ -127,8 +127,9 @@ proc goto::Make {what title field shut} {
     ztk::keyboard field $w.text -inputtype [dict get {scale number position position name text} $what]
     label $w.sub -justify left -anchor w
     foreach {part class} {title title text field sub sub} { ztk::class $w.$part add $class }
-    grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx 20 -pady {16 10}
-    grid $w.close -row 0 -column 5 -sticky ne -padx {0 1} -pady {8 0}
+    # The cross ends where the field and the buttons end, and it has free room below it.
+    grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx {20 8} -pady {12 8}
+    grid $w.close -row 0 -column 5 -sticky ne -padx {0 20} -pady {12 8}
     grid $w.text -row 1 -column 0 -columnspan 6 -sticky ew -padx 20
     grid $w.sub -row 2 -column 0 -columnspan 6 -sticky w -padx 20 -pady {8 4}
     grid columnconfigure $w {0 1 2 3 4 5} -weight 1 -uniform sixth

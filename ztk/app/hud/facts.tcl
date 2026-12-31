@@ -184,9 +184,9 @@ proc facts::show {} {
     ztk::class $v add view
     set b [frame $v.facts]
     ztk::class $b add facts
-    grid $w.back -row 0 -column 0 -sticky w -pady {8 4}
-    grid $w.title -row 0 -column 1 -sticky ew -padx {6 0} -pady {8 4}
-    grid $w.close -row 0 -column 2 -sticky e -padx {0 1} -pady {8 4}
+    grid $w.back -row 0 -column 0 -sticky w -pady {12 8}
+    grid $w.title -row 0 -column 1 -sticky ew -padx {6 8} -pady {12 8}
+    grid $w.close -row 0 -column 2 -sticky e -padx {0 20} -pady {12 8}
     grid $v -row 1 -column 0 -columnspan 3 -sticky nsew
     grid columnconfigure $w 1 -weight 1
     grid rowconfigure $w 1 -weight 1
@@ -238,7 +238,7 @@ proc facts::Web {} {
 
 # The lines break at the width of the card (screen::layout).
 proc facts::wrap {room} {
-    letters::whole .goto.title [expr {$room - 118}] 20
+    letters::whole .goto.title [expr {$room - 137}] 20
     set b .goto.view.facts
     set most [expr {$room - 40}]
     set names 0
