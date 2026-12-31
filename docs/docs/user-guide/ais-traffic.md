@@ -56,7 +56,7 @@ place. A ship that is under way and sends no course has an unknown pass, and nev
 
 ## Reading the aids to navigation
 
-A buoy or a beacon can send its position too. It is a diamond on the chart, and no
+A buoy or a beacon can send its position too. It is a diamond on the chart, and not a
 triangle.
 
 - **A filled diamond** is a real mark with a transmitter on it.
@@ -146,7 +146,7 @@ the position stops for half a minute, an alarm sounds.
 
 Press **Settings** in the bar, then **Ships**. **Course lines** sets how many minutes ahead
 the dashed line of each ship reaches. It starts at 6 minutes, and goes from 1 to 24. A long
-line shows which ships come your way. A short one keeps a full harbor clear. The line of
+line shows which ships can cross your way. A short one keeps a full harbor clear. The line of
 your own boat has its own number, **Course line**, on the same page.
 
 ## Hiding the ships that are not moving
