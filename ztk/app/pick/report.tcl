@@ -30,7 +30,7 @@ namespace eval pick {
     # 1 while the fold with the data of the chart is open
     variable fold 0
     # 1 while the line at the top opens it, and 1 when the line opened this one
-    variable coming 0
+    variable by_line 0
     variable line 0
     # 1 while the report of the line goes back into it
     variable homing 0
@@ -62,8 +62,8 @@ proc pick::shown {} { variable card; motion::here $card }
 proc pick::ask {x y {only ""}} {
     variable turn
     variable touched
-    variable coming
-    variable line $coming
+    variable by_line
+    variable line $by_line
     variable early [chart::Waits]
     incr turn
     set touched [list $x $y]
@@ -74,8 +74,8 @@ proc pick::ask {x y {only ""}} {
 proc pick::these {list lon lat x y} {
     variable turn
     variable touched [list $x $y]
-    variable coming
-    variable line $coming
+    variable by_line
+    variable line $by_line
     # The answer is a moment old, and a chart can have come meanwhile.
     variable early [expr {$::chart::rounds ne ""}]
     incr turn
@@ -85,8 +85,8 @@ proc pick::these {list lon lat x y} {
 proc pick::object {id {x ""} {y ""}} {
     variable turn
     variable touched
-    variable coming
-    variable line $coming
+    variable by_line
+    variable line $by_line
     incr turn
     set touched [expr {$x eq "" ? "" : [list $x $y]}]
     ::lookout::pick symbol -id $id -command [list pick::Symbol $turn $x $y object]
@@ -103,9 +103,9 @@ proc pick::Symbol {mine x y only status value args} {
     # A plugin can have other names for its symbols than for its rows.
     if {$only eq "object" && $x ne ""} {
         variable line
-        variable coming $line
+        variable by_line $line
         ask $x $y symbol
-        set coming 0
+        set by_line 0
         return
     }
     if {$only ne ""} { close; return }

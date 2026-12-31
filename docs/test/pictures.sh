@@ -42,11 +42,38 @@ mkdir "$t/lone"; cp "$t/in/ready.webp" "$t/lone/"
 is "and a WebP with no JPEG for the book" "$(pics pack "$t/lone" "$t/o3" lone && echo made || grep -c 'has no JPEG beside it' "$t/out")" 1
 is "and an ID with a slash" "$(pics pack "$t/in" "$t/o4" 'a/b' && echo made || grep -c 'an ID of' "$t/out")" 1
 
+# An SVG with a PNG inside, as design/parts.tcl writes it: the PNG has noise, and far
+# more than 200 KB. A printf of it passes the limit of one argument.
+mkdir "$t/svgin" "$t/svgx"
+convert -size 2200x1400 plasma:fractal -seed 3 "$t/inner.png"
+{ printf '<svg xmlns="http://www.w3.org/2000/svg"><image width="1100" height="700" href="data:image/png;base64,'
+  base64 < "$t/inner.png" | tr -d '\n'; printf '"/><text>Boat</text></svg>\n'; } > "$t/svgin/window-parts.svg"
+pics pack "$t/svgin" "$t/svgout" svg1
+is "an SVG goes into the set with its name" "$(tar -tf "$t/svgout/pictures-svg1.tar" | tr '\n' ' ')" "window-parts.svg "
+tar -xf "$t/svgout/pictures-svg1.tar" -C "$t/svgx"
+is "with at most 200 KB" "$(find "$t/svgx" -type f -size +200k | wc -l | tr -d ' ')" 0
+is "a JPEG inside, for the book, and no PNG" "$(grep -c 'href="data:image/jpeg;base64,' "$t/svgx/window-parts.svg")/$(grep -c 'data:image/png' "$t/svgx/window-parts.svg")" 1/0
+is "and the rest as it was" "$(grep -c '<image width="1100" height="700" href=.*"/><text>Boat</text></svg>$' "$t/svgx/window-parts.svg")" 1
+awk '{ p = index($0, "data:image/jpeg;base64,"); r = substr($0, p + 23); print substr(r, 1, index(r, "\"") - 1) }' "$t/svgx/window-parts.svg" | base64 -d > "$t/inner.jpg"
+is "a JPEG of 1500 wide" "$(identify -format '%m %w' "$t/inner.jpg")" "JPEG 1500"
+mkdir "$t/svgbad"; echo '<svg xmlns="http://www.w3.org/2000/svg"><text>1</text></svg>' > "$t/svgbad/a.svg"
+is "an SVG with no PNG inside: pack stops" "$(pics pack "$t/svgbad" "$t/o5" bad && echo made || grep -c 'needs one PNG inside' "$t/out")" 1
+
+# The picture of a shared link: share.png of 1800 x 900 with noise, as guide.sh makes it.
+mkdir "$t/sharein" "$t/sharex"
+convert -size 1800x900 plasma:fractal -seed 5 "$t/sharein/share.png"
+pics pack "$t/sharein" "$t/shareout" share1
+is "share.png becomes share.jpg alone" "$(tar -tf "$t/shareout/pictures-share1.tar" | tr '\n' ' ')" "share.jpg "
+tar -xf "$t/shareout/pictures-share1.tar" -C "$t/sharex"
+is "a JPEG of 1280 x 640, as GitHub wants it" "$(identify -format '%m %wx%h' "$t/sharex/share.jpg")" "JPEG 1280x640"
+is "with at most 200 KB" "$(find "$t/sharex" -type f -size +200k | wc -l | tr -d ' ')" 0
+
 # ---- fetch ----
 export PICTURES_LIST=$t/release/pictures.tsv
 pics fetch
 is "fetch puts each picture of the list into the folder" "$(ls "$t/img" | tr '\n' ' ')" "phone-menu.jpg phone-menu.webp ready.jpg ready.webp rest.jpg rest.webp "
 is "the same bytes" "$(sum "$t/img/rest.jpg")" "$(sum "$t/x/rest.jpg")"
+is "git ignores each picture of the set, and the file that says so" "$(grep -v '^#' "$t/img/.gitignore" | tr '\n' ' ')" "/.gitignore /phone-menu.jpg /phone-menu.webp /ready.jpg /ready.webp /rest.jpg /rest.webp "
 is "and the set stays in the cache" "$(ls "$t/cache/lookout-pictures")" pictures-test1.tar
 mv "$t/release/pictures-test1.tar" "$t/release/away"
 pics fetch
@@ -84,4 +111,21 @@ pics cells "$t/charts"
 is "cells puts the charts of the list into the folder" "$(cat "$t/charts/ENC_ROOT/US5MD1MC/US5MD1MC.000")" cell
 pics pack "$t/in" "$t/release" test3
 is "a new set keeps the charts of the list of before" "$(grep -c '^cells	cells-maryland-2026-12-29.zip	' "$t/release/pictures.tsv")" 1
+
+# The charts of a second state, for the film in San Francisco.
+mkdir -p "$t/ca/ENC_ROOT/US5CA13M"; echo bay > "$t/ca/ENC_ROOT/US5CA13M/US5CA13M.000"
+(cd "$t/ca" && zip -qr "$t/release/cells-california-2026-12-31.zip" ENC_ROOT)
+CELLS=$t/release/cells-california-2026-12-31.zip pics pack "$t/in" "$t/release" test4
+is "the charts of California join those of Maryland in the list" "$(grep '^cells' "$t/release/pictures.tsv" | cut -f1,2 | tr '\t\n' ': ')" "cells:cells-maryland-2026-12-29.zip cells-california:cells-california-2026-12-31.zip "
+pics cells "$t/charts-ca" california
+is "cells puts the charts of a state into the folder" "$(cat "$t/charts-ca/ENC_ROOT/US5CA13M/US5CA13M.000")" bay
+pics cells "$t/charts-md"
+is "and those of Maryland with no state" "$(ls "$t/charts-md/ENC_ROOT")" US5MD1MC
+cp "$t/release/cells-maryland-2026-12-29.zip" "$t/release/cells-maryland-2027-01-05.zip"
+CELLS=$t/release/cells-maryland-2027-01-05.zip pics pack "$t/in" "$t/release" test5
+is "new charts of Maryland replace the old ones, and those of California stay" "$(grep '^cells' "$t/release/pictures.tsv" | cut -f2 | tr '\n' ' ')" "cells-maryland-2027-01-05.zip cells-california-2026-12-31.zip "
+is "cells refuses a state with no charts" "$(pics cells "$t/charts-tx" texas && echo put || grep -c 'no charts for the state texas' "$t/out")" 1
+cp "$t/release/cells-maryland-2026-12-29.zip" "$t/release/charts.zip"
+is "pack refuses charts with a name of no state" "$(CELLS=$t/release/charts.zip pics pack "$t/in" "$t/o6" test6 && echo made || grep -c 'is no cells-STATE-DATE.zip' "$t/out")" 1
+is "and makes no set then" "$(ls "$t/o6" 2> /dev/null | wc -l | tr -d ' ')" 0
 exit $bad

@@ -108,12 +108,16 @@ class Service(http.server.BaseHTTPRequestHandler):
         """/keep/RULE/N.png with the rule of the service for it: `fresh` for an hour, `check` each
         time, `never` to keep it, or `plain` with no word. `empty` is a place with nothing (204),
         and `gone` one that is not there (404), both with no word. The file DIR/new gives another edition,
-        and DIR/dead no file."""
+        and DIR/dead no file. With DIR/busy it has too much to do (429), and the file says for how long."""
         has = lambda name: os.path.exists(os.path.join(here, name))
         if has("slow"):
             time.sleep(5)
         if has("dead"):
             return self.answer(503, b"")
+        if has("busy"):
+            with open(os.path.join(here, "busy")) as f:
+                wait = f.read().strip()
+            return self.answer(429, b"", **({"Retry-After": wait} if wait else {}))
         rule = self.path.split("/")[2]
         if rule in ("empty", "gone"):
             return self.answer(204 if rule == "empty" else 404, b"")
@@ -129,7 +133,9 @@ class Service(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         with open(os.path.join(here, "log"), "a") as f:
             f.write(f"{self.client_address[1]} {self.path}\n")
-        base = f"http://127.0.0.1:{self.server.server_port}"
+        # The name `localhost` stands for another service.
+        name = "localhost" if self.headers.get("Host", "").startswith("localhost") else "127.0.0.1"
+        base = f"http://{name}:{self.server.server_port}"
         source = {"type": "raster", "tiles": [base + "/t/{z}/{x}/{y}.png"], "tileSize": 256, "minzoom": 0, "maxzoom": 16, "attribution": CREDIT}
         if self.path == "/style.json":
             style = {"version": 8, "name": "Harbor map", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
@@ -155,6 +161,12 @@ class Service(http.server.BaseHTTPRequestHandler):
             source["tiles"] = [base + "/gap/{z}/{x}/{y}.png"]
             style = {"version": 8, "name": "Gap", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
             self.answer(200, json.dumps(style).encode())
+        elif self.path == "/rest.json":
+            source["tiles"] = [base + "/rest/{z}/{x}/{y}.png"]
+            style = {"version": 8, "name": "Rest", "sources": {"a": source}, "layers": [{"id": "a", "type": "raster", "source": "a"}]}
+            self.answer(200, json.dumps(style).encode())
+        elif self.path.startswith("/rest/"):
+            self.answer(429, b"", **{"Retry-After": "600"})
         elif self.path.startswith("/gap/") and self.gap():
             self.answer(503, b"")
         elif self.path.startswith("/broken/"):

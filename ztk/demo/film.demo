@@ -1,26 +1,31 @@
-# The film at the top of the website. A person sails into Annapolis with the app on
-# a computer, asks what a buoy is, looks around the harbor, comes back to the boat,
-# and puts the app in the colors of the night. About 40 seconds in one take. It
-# needs the charts of NOAA for Maryland, prepared before, and scripts/film.sh films it.
-way 38.9620 -76.4540  38.9676 -76.4590  38.9717 -76.4611  38.9746 -76.4638  38.9768 -76.4644  38.9780 -76.4657  38.9791 -76.4668  38.9786 -76.4692  38.9768 -76.4708  38.9752 -76.4722
-boat 1780 5
-start 38.9768 -76.4652 16.2
-wait 2.5
-# What is that? Annapolis Harbor Channel Buoy 8
-tap 38.97821 -76.46503
-wait 3
-tap "Close the report"
-wait 0.5
-# The whole harbor
-zoom -1.6 1.8
-wait 1
-move 38.9760 -76.4775 1.6
+# The film at the top of the website. A person sails into San Francisco Bay with the
+# app on a computer, looks ahead, comes back to the boat, and sees the whole entrance.
+# A ship comes near and the app says so, and then the evening comes. About 30 seconds
+# in one take; film-phone.demo has the end of the film. It needs the charts of NOAA
+# for California, prepared before, and scripts/film.sh films it.
+way 37.8122 -122.4921  37.8145 -122.4852
+depths 88 41.1
+boat 10 5
+# The survey of this water is good for a scale of 1:22,000. This is that scale, so
+# the film never goes closer.
+start 37.8150 -122.4860 14.4
+tap "Back to boat"
+wait 4
+# What lies ahead? A hand moves the chart under the bridge and on.
+move 37.8200 -122.4600 1.6
 wait 0.8
+# And back, with one press in the bar
+tap "Back to boat"
+wait 1.6
+# The whole entrance, and close to the boat again
+zoom -1 1.4
+wait 1.2
+zoom 1 1.4
+wait 1.6
+# A ship comes close, and the app warns. A person reads it and answers.
+ship 650 40 160 "TEST SHIP"
+tap "OK, *"
 wait 1
-# And where are we now?
-back 1.5
-wait 0.5
-zoom 1.4 1.5
-wait 2
+# The evening comes: the colors of the night stand in the settings.
 tap Night
-wait 7
+wait 5

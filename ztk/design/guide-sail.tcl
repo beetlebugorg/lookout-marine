@@ -1,9 +1,4 @@
 go 38.9690 -76.4590 12000
-take chart
-go 38.9690 -76.4590 12000
-screen::scheme night
-take night
-screen::scheme day
 foreach {name page} {
     settings-display Display settings-text Text settings-charts Charts settings-boat-data "Boat data"
     settings-ships Ships settings-alarms Alarms settings-advanced Advanced
@@ -30,9 +25,6 @@ take rest
 rest::watch 0
 rename rest::Full {}
 ::lookout::chart follow off
-
-# A report leaves its ring on the chart, so the pictures with a clean one are above.
-report 38.9745 -76.4600 9264 "depth area" report
 
 # The core counts the new editions from the list of NOAA. The picture needs no
 # internet, so this count is made up.

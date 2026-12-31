@@ -20,6 +20,18 @@ ztk --headless --allow file,channels features.tcl -each      # a word for each o
 | `driver/` | The tests of these files. |
 | `smooth/` | The recorder of the motions, and the sheet of every interaction. |
 
+## No test goes out
+
+**No test asks a server of somebody else, not one time, and nobody does it by hand either.** A test of online charts or of downloads has a small server of its own on the same computer, with made-up tiles: see `core/online.py` and `core/noaa.py`.
+
+`offline.py` makes sure of it. It runs a program with no way to the internet, and the test fails when it tries to go out:
+
+```sh
+python3 test/offline.py ztk test test/app/screen.test
+```
+
+`core/all.sh`, `core/noaa-speed.sh`, and `smooth/walk.sh` do this by themselves, and so does each test at GitHub. Put it before each other test that you start by hand.
+
 ## A test
 
 ```tcl

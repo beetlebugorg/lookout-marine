@@ -110,7 +110,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open opens 1 cores 1 building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
-        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} coming 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} loading 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 plugins $::plugins file {} config {} answer reconnecting scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_bar {} setup_favorites {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -141,7 +141,7 @@ proc core::screen {} {
                 }
                 return $::core::faults
             }
-            water - outdated - lacking - coming { {*}[lindex $args end] ok [set ::core::$verb] }
+            water - outdated - lacking - loading { {*}[lindex $args end] ok [set ::core::$verb] }
         }
         return
     }
@@ -261,7 +261,7 @@ proc core::screen {} {
     does online {verb args} {
         set url [lindex $args 0]
         switch $verb {
-            state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 added 0 links {}} $::core::online] }
+            state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 lacks "" added 0 links {}} $::core::online] }
             add {
                 if {[info exists ::core::late]} return
                 dict set ::core::online problem ""

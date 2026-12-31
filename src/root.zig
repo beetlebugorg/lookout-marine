@@ -1931,7 +1931,7 @@ pub const Lookout = struct {
 
     /// True until each file that `chartsSooner` took is in the composition that draws, or
     /// is refused.
-    pub fn chartsComing(self: *const Lookout) bool {
+    pub fn chartsLoading(self: *const Lookout) bool {
         for (self.behind.items) |b| if (b.asked) return true;
         return self.recomposing;
     }
@@ -3938,7 +3938,7 @@ pub const Lookout = struct {
     /// Write the pose down. `force` writes it whatever the cadence says, for
     /// the moments the handle may be about to go away.
     ///
-    /// Only when it MOVED: frames keep coming while a plugin moves own ship, so
+    /// Only when it MOVED: frames keep arriving while a plugin moves own ship, so
     /// a boat at anchor would otherwise write the same four numbers every three
     /// seconds for as long as it lay there.
     fn saveView(self: *Lookout, force: bool) void {
@@ -6965,7 +6965,7 @@ test "charts at a new place leave the line and come before the others" {
         try l.chartsSooner(&.{ near, "test/cells/nobody.000" });
         try std.testing.expectEqual(@as(usize, 2), l.behind.items.len);
         try std.testing.expectEqual(@as(usize, 3), l.chartsWaiting());
-        try std.testing.expect(l.chartsComing());
+        try std.testing.expect(l.chartsLoading());
         for (0..4000) |_| {
             l.landBehind();
             if (l.behind.items.len == 1) break;
@@ -6983,7 +6983,7 @@ test "charts at a new place leave the line and come before the others" {
         try std.testing.expectEqual(@as(usize, 1), l.behind.items.len);
         l.pollCompose(true);
         // The others still open, and nobody waits for them.
-        try std.testing.expect(!l.chartsComing());
+        try std.testing.expect(!l.chartsLoading());
         b.work();
         b.done.raw = true;
         l.landBehind();

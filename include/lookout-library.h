@@ -66,7 +66,7 @@ int lookout_charts_sooner(lookout *h, const char *const *paths, size_t n);
 
 /* 1 until each file that lookout_charts_sooner took is in the picture or is refused.
  * lookout_charts_waiting cannot tell it, as the other files can come first. */
-int lookout_charts_coming(lookout *h);
+int lookout_charts_loading(lookout *h);
 
 /* The path of the file at `i` of the open charts that draw from their own file and
  * lack an update, as its file is damaged or missing. NULL past the last one. Such a
@@ -873,6 +873,9 @@ typedef struct {
     /* 1 while a tile in the view did not come: no connection, or a
      * fault of its service. Parts of the chart are missing then. Say so. */
     int missing;
+    /* The services of those tiles, with a space between, such as
+     * "https://a.example https://b.example". Empty when none is missing. */
+    const char *lacks;
 } lookout_link_state;
 
 /* NULL only when the read cannot be allocated. Poll after
@@ -1045,7 +1048,7 @@ typedef struct {
     /* About how many seconds the prepare still takes, or -1. See `left_s` of
      * lookout_bake_progress. */
     int32_t prepare_left_s;
-    /* What the charts that come by themselves do, a LOOKOUT_NOAA_LOOK_* value.
+    /* What the charts that load by themselves do, a LOOKOUT_NOAA_LOOK_* value.
      * See lookout_noaa_look. */
     uint8_t look;
     /* The charts that the view would show better with and that do not draw
@@ -1054,7 +1057,7 @@ typedef struct {
     /* The seconds until the next try after a fault, or 0. Nothing wakes the
      * shell then: it calls lookout_noaa_changed after them. */
     uint32_t look_wait_s;
-    /* 1 when the download numbered `run` came by itself, and no person ordered
+    /* 1 when the download numbered `run` started by itself, and no person ordered
      * it. */
     uint8_t look_run;
     /* Where the charts come from, a LOOKOUT_NOAA_FROM_* value. The build of the
@@ -1081,7 +1084,7 @@ typedef struct {
 #define LOOKOUT_NOAA_LOOK_STORE   4
 #define LOOKOUT_NOAA_LOOK_REFUSED 5 /* NOAA answers, and gives nothing */
 #define LOOKOUT_NOAA_LOOK_STOPPED 6 /* a person stopped it, until the next view */
-/* The device has little room left. What comes by itself leaves 512 MB free. */
+/* The device has little room left. What loads by itself leaves 512 MB free. */
 #define LOOKOUT_NOAA_LOOK_FULL    7
 
 /* ---- The NOAA service handle ----------------------------------------------
@@ -1203,7 +1206,7 @@ size_t lookout_noaa_region_coverage(lookout_noaa *n, const char *region_id,
  * network. lookout_noaa_look_missing then says what the view lacks, by the list
  * of NOAA that is on this device, and `look` is OFF.
  *
- * NULL for `seen` ends both. Without a call nothing comes by itself.
+ * NULL for `seen` ends both. Without a call nothing loads by itself.
  *
  * It gives way: a download that a person orders goes first, and
  * lookout_noaa_cancel stops it until the next view. After a fault it waits 30
@@ -1214,7 +1217,7 @@ size_t lookout_noaa_region_coverage(lookout_noaa *n, const char *region_id,
 void lookout_noaa_look(lookout_noaa *n, const lookout_noaa_box *seen,
                        double zoom, const char *dest_dir);
 
-/* 1 when a person said that the charts of a view come by themselves. It is kept
+/* 1 when a person said that the charts of a view load by themselves. It is kept
  * in the store, and 0 as long as nobody said it. The shell calls lookout_noaa_look
  * only then: NOAA's agreement comes first. Setting 0 also ends the look. */
 int lookout_noaa_looks(lookout_noaa *n);
@@ -1227,7 +1230,7 @@ void lookout_noaa_set_looks(lookout_noaa *n, int on);
 typedef struct {
     lookout_noaa_box box;
     uint32_t scale;          /* 1:N, or 0 when NOAA does not say it */
-    uint8_t coming;          /* 1 on its way, 0 when it cannot come now */
+    uint8_t on_its_way;      /* 1 on its way, 0 when it cannot load now */
 } lookout_noaa_missing;
 
 /* The places of the charts that the last view lacks, coarse ones first. Writes
@@ -1276,7 +1279,7 @@ typedef struct {
     /* 1 while a download fetches the region, and when an earlier process or
      * a lost connection left its charts unfinished. A picker ticks it as
      * well, because the mariner has asked for it. */
-    uint8_t coming;
+    uint8_t on_its_way;
     /* 1 when the region is in the record of downloaded water, also when some of
      * its charts are not here. */
     uint8_t ordered;

@@ -2,6 +2,7 @@
 # seconds since the list of NOAA was read, and what is there.
 lassign $argv dir lon lat zoom
 set argv ""
+set lacks $dir/lacks
 set f [open $dir/port]
 set port [read $f]
 close $f
@@ -13,6 +14,7 @@ set net::quiet 1000000000
 proc until {script seconds} {
     set end [expr {[clock milliseconds] + $seconds * 1000}]
     while {[clock milliseconds] < $end} {
+        if {[file exists $::lacks]} { exit 1 }
         if {[uplevel #0 [list expr $script]]} { return 1 }
         after 10 { set ::tick 1 }
         vwait ::tick

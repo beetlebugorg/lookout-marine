@@ -743,14 +743,16 @@ proc screen::Bar {width h} {
     set fix [expr {[hud::fixes] || ($one && $::hud::fixed eq "lost")}]
     # The chart comes by itself with the first raster map, and then it stays. In one line two
     # numbers keep their room, such as the speed and the depth.
-    set free [expr {$one ? $width - ($fix ? 172 * $grown : 0) - 212 - [ships::shows] * [hud::across ships] : 0}]
+    # The least room of the position: a longitude from 100 degrees on has one more digit.
+    set tight [expr {$::hud::hundred ? 181 : 172}]
+    set free [expr {$one ? $width - ($fix ? $tight * $grown : 0) - 212 - [ships::shows] * [hud::across ships] : 0}]
     set ::hud::charts [expr {[choose::maps] && (!$one || int(($free - [hud::across chart]) / ($least * .95)) >= 2)}]
     # A small window has no room for the chart that a person put beside the ships and one number.
     set ::hud::nochart [expr {$one && $free - [hud::across chart] < $least}]
     # Beside the ships and the like a small window has less free room at the position and at the numbers.
     set upper [hud::uppers]
-    set room $place
-    if {$one && $upper ne "" && $width < 1000} { set room 172; set least [expr {$least * .95}] }
+    set room [expr {max($place, $tight)}]
+    if {$one && $upper ne "" && $width < 1000} { set room $tight; set least [expr {$least * .95}] }
     set rest [expr {$one ? $width - ($fix ? $room * $grown : 0) - 212 : $width - 20}]
     set mine [hud::chosen]
     # The bar has one line and one height. So with many numbers each is narrower, and the last
@@ -761,7 +763,7 @@ proc screen::Bar {width h} {
         foreach id $upper { incr need [expr {int([hud::across $id] + 2)}] }
         set count [llength [hud::Counted $mine]]
         if {$need + $count * $least > $rest} {
-            if {$fix && $room > 172} { set rest [expr {$rest + ($room - 172) * $grown}]; set room 172 }
+            if {$fix && $room > $tight} { set rest [expr {$rest + ($room - $tight) * $grown}]; set room $tight }
             # Less than this cuts the age of a number.
             set small [expr {$least * ($width >= 1000 ? .95 : 1)}]
             while {$need + $count * $small > $rest && [llength $mine] > 1} {
@@ -789,7 +791,7 @@ proc screen::Bar {width h} {
     # as the name of the plugin stands there too.
     set others [hud::others [expr {$one ? int($rest / (148 * $grown)) - [llength [hud::Counted $ids]] : 0}]]
     # A drag of the chart with an open report lays out the screen at each step.
-    set is [list $width $one $low $slim $ids $grown $wide $fix $upper $others]
+    set is [list $width $one $low $slim $ids $grown $wide $fix $upper $others $tight]
     if {$is eq $form} return
     set form $is
     set bare [hud::bare]
@@ -1233,4 +1235,5 @@ proc screen::Scheme {} {
     ztk::class . [expr {$night ? "add" : "remove"}] night
     # The menus and the dialogs of the system follow.
     ztk::style scheme [expr {$night ? "dark" : "light"}]
+    online::Dim
 }

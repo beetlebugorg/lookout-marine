@@ -55,4 +55,4 @@ Sunlight, wet hands, and a real device. The light descriptions and the depth num
 
 ## The pictures of the guide
 
-`guide.sh` takes them with the real app, a made-up boat, and made-up ships, and with no window. Each one is the whole window, in one of two sizes: `desktop`, or `phone` for small screens. The count of new editions in `new-editions` is made up too.
+`guide.sh` takes them with the real app, a made-up boat, and made-up ships, and with no window. Each one is the whole window, in one of two sizes: `desktop`, or `phone` for small screens. Only `chart-tall`, for the top of the first page, is taller, and `device-tablet` has the size of a tablet. The count of new editions in `new-editions` is made up too.

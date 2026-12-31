@@ -96,7 +96,7 @@ namespace eval net {
             set to [moved $url $token]
             set bytes [http::data $token]
             set about {}
-            foreach name {cache-control expires date age etag last-modified} {
+            foreach name {cache-control expires date age etag last-modified retry-after} {
                 set value [http::metaValue $token $name]
                 if {$value ne ""} { dict set about $name $value }
             }
@@ -173,6 +173,12 @@ proc net::drop {args} {
     # The core drops many, one after the other. The rest starts after all of them.
     after cancel $next
     set next [after idle net::Next]
+}
+
+# Is this small file in the queue, with no request for it yet?
+proc net::waits {id} {
+    variable wants
+    expr {[dict exists $wants $id] && [lindex [dict get $wants $id] 2] eq ""}
 }
 
 # It ends when it does not wait for the network.

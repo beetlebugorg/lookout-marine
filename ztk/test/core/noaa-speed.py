@@ -1,13 +1,12 @@
-"""Gives the app the true files of NOAA for noaa-speed.sh, and keeps each one.
+"""Gives the app the true files of NOAA for noaa-speed.sh, from the folder KEEP.
 
     noaa-speed.py KEEP DIR
 
-A file that KEEP does not have comes from charts.noaa.gov with curl. The next
-run has it from KEEP, so the network is not in the numbers. The port is in
+It never loads a file: no test asks a server of somebody else. The name of a file that
+KEEP does not have goes to DIR/lacks, and the test stops there. The port is in
 DIR/port, and DIR/log has a line for each file."""
 import http.server
 import os
-import subprocess
 import sys
 
 keep, here = sys.argv[1:]
@@ -21,9 +20,8 @@ class Server(http.server.BaseHTTPRequestHandler):
         name = os.path.basename(self.path)
         at = os.path.join(keep, name)
         if not os.path.exists(at):
-            new = f"{at}.{id(self)}.new"
-            if subprocess.run(["curl", "-sSfL", "-o", new, "https://charts.noaa.gov/ENCs/" + name]).returncode == 0:
-                os.replace(new, at)
+            with open(os.path.join(here, "lacks"), "w") as f:
+                f.write(name)
         body = open(at, "rb").read() if os.path.exists(at) else b""
         with open(os.path.join(here, "log"), "a") as f:
             f.write(f"{name} {len(body)}\n")

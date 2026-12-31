@@ -59,7 +59,7 @@ The sizes of the charts are from the list of NOAA of 25 December 2026. For the f
 we counted five harbors, from Seattle to Miami, on the screen of a phone.
 
 On a mobile network, or when your device saves data, Lookout says **Paused: this network may
-cost money**, and waits: no chart and no list comes by itself. **Use it until I close
+cost money**, and waits: no chart and no list loads by itself. **Use it until I close
 Lookout** gets them all the same, for each place that you look at. For the list alone, press
 **Get the list, 1 MB** when you have no charts of NOAA yet, or **Check now, 1 MB**.
 
@@ -120,7 +120,7 @@ needs no connection for these charts.
 Press **Download**, read the agreement of NOAA, and press **I agree**. Lookout
 then makes its own chart from each file. The wide charts come first.
 
-![The Chesapeake Bay, with orange boxes over the charts that are not ready yet](../img/charts-coming.webp)
+![The Chesapeake Bay, with orange boxes over the charts that are not ready yet](../img/charts-loading.webp)
 
 - **After some seconds, you see the whole coast.** The harbors come into it, one after
   the other.

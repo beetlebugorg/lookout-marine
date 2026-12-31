@@ -60,7 +60,7 @@ pub const Chart = struct {
 };
 
 /// A tile that the picture on the screen was made for.
-pub const Tile = struct { z: u8, x: u32, y: u32, state: enum { drawn, coming, failed } };
+pub const Tile = struct { z: u8, x: u32, y: u32, state: enum { drawn, loading, failed } };
 
 pub const Place = struct { rect: Rect, failed: bool = false };
 
@@ -547,7 +547,7 @@ fn share(cam: camera.Camera, tiles: []const Tile, charts: []const Chart) !f64 {
 }
 
 test "a tile that is on its way has the lines, and only where a chart is" {
-    const four = [_]Tile{ tileOf(299, 399, .drawn), tileOf(300, 399, .coming), tileOf(299, 400, .drawn), tileOf(300, 400, .drawn) };
+    const four = [_]Tile{ tileOf(299, 399, .drawn), tileOf(300, 399, .loading), tileOf(299, 400, .drawn), tileOf(300, 400, .drawn) };
     try testing.expectApproxEqAbs(0.25, try share(look(), &four, &.{everywhere}), 1e-9);
     try testing.expectEqual(0, try share(look(), &four, &.{}));
     // A chart that begins at a closer level is not in this picture.
@@ -624,7 +624,7 @@ test "a view wider than the world has the lines in each copy" {
     cam.zoom = 1; // 1.25 worlds
     cam.center = .{ .x = 0.5, .y = 0.5 };
     const all: Chart = .of(-180, -85, 180, 85, 0);
-    const two = [_]Tile{ .{ .z = 1, .x = 0, .y = 0, .state = .coming }, .{ .z = 1, .x = 1, .y = 0, .state = .drawn }, .{ .z = 1, .x = 0, .y = 1, .state = .coming }, .{ .z = 1, .x = 1, .y = 1, .state = .drawn } };
+    const two = [_]Tile{ .{ .z = 1, .x = 0, .y = 0, .state = .loading }, .{ .z = 1, .x = 1, .y = 0, .state = .drawn }, .{ .z = 1, .x = 0, .y = 1, .state = .loading }, .{ .z = 1, .x = 1, .y = 1, .state = .drawn } };
     try testing.expectApproxEqAbs(0.625 / 1.25, try share(cam, &two, &.{all}), 1e-9);
     try testing.expectApproxEqAbs(1, try share(cam, &.{}, &.{all}), 1e-9);
 }
@@ -654,7 +654,7 @@ test "the line of the date does not part a place" {
     cam.center.x = 0.0001;
     const chart: Chart = .of(179, 30, 181, 50, 0);
     try testing.expectApproxEqAbs(1, try share(cam, &.{}, &.{chart}), 1e-9);
-    const one = [_]Tile{ tileOf(1023, 399, .coming), tileOf(0, 399, .drawn), tileOf(1023, 400, .drawn), tileOf(0, 400, .drawn) };
+    const one = [_]Tile{ tileOf(1023, 399, .loading), tileOf(0, 399, .drawn), tileOf(1023, 400, .drawn), tileOf(0, 400, .drawn) };
     try testing.expect(try share(cam, &one, &.{chart}) > 0.1);
 }
 

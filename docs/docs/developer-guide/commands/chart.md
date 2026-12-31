@@ -18,7 +18,7 @@ title: The view of the chart
 | `outdated -command CMD` | Question | The paths of the open charts that an older version of Lookout prepared. Prepare them again: an old one can miss a danger |
 | `waiting` | State | How many files of `open … -behind PATHS` are not in the picture yet |
 | `sooner PATHS` | Action | Those of the paths that still open behind the picture come to it before the others |
-| `coming -command CMD` | Question | 1 until the charts of each `sooner` before are in the picture or are refused, else 0 |
+| `loading -command CMD` | Question | 1 until the charts of each `sooner` before are in the picture or are refused, else 0 |
 | `refused ?-command CMD?` | State, Question | How many chart files did not open, or failed while they were drawn. With a command, a list of each path and its reason |
 | `lacking -command CMD` | Question | The paths of the open charts that draw from their own file and lack an update, as its file is damaged or missing. Such a chart looks complete, so tell the person |
 | `faults` | State | A number that changes each time that `refused` or `lacking` have other files |

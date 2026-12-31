@@ -361,7 +361,7 @@ void lookout_set_waiting(lookout *h, const lookout_area *areas, size_t n);
  * An area over the 180th meridian has an east above 180. */
 typedef struct {
     lookout_area area;
-    uint8_t coming; /* 1 while the better chart is on its way */
+    uint8_t on_its_way; /* 1 while the better chart is on its way */
 } lookout_better;
 
 /* Say on the chart where a better one exists and does not draw. Without it a coarse

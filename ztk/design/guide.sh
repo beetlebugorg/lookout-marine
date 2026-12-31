@@ -9,13 +9,14 @@
 #
 #   CELLS=ENC_ROOT sh design/guide.sh HOME FOLDER prepare
 #
-# The scene `coming` needs CELLS too. With no SCENE it takes all pictures.
+# The scene `loading` needs CELLS too. With no SCENE it makes all pictures of Maryland.
+# `bay` and `bay-alarm` are the Golden Gate: name them, with a HOME of California.
 set -eu
-[ $# -ge 2 ] || { sed -n '4,13p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '4,14p' "$0" >&2; exit 2; }
 mkdir -p "$1" "$2"; from=$(cd "$1" && pwd); out=$(cd "$2" && pwd); shift 2
 if [ -n "${CELLS-}" ]; then CELLS=$(cd "$CELLS" && pwd); fi
 cd "$(dirname "$0")/.."; app=$PWD/zig-out/bin/lookout; design=$PWD/design
-[ $# -gt 0 ] || set -- first coming sail alarm swing drag ring
+[ $# -gt 0 ] || set -- first loading sail alarm swing drag ring
 export ZTK_SCALE="${ZTK_SCALE-1.8}"
 for scene; do (
     if [ "$scene" = prepare ]; then
@@ -28,6 +29,6 @@ for scene; do (
     serve "$app" ../../design/guide-boat.tcl "$scene"
     unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME
     export LOOKOUT_MULTI=1
-    if [ "$scene" = first ] || [ "$scene" = coming ]; then unset LOOKOUT_NMEA; else cp -a "$from/." "$HOME"; export LOOKOUT_NMEA="127.0.0.1:$port"; fi
+    if [ "$scene" = first ] || [ "$scene" = loading ]; then unset LOOKOUT_NMEA; else cp -a "$from/." "$HOME"; export LOOKOUT_NMEA="127.0.0.1:$port"; fi
     "$app" "$design/guide.tcl" "$out" "$scene" "${CELLS-}"
 ); done

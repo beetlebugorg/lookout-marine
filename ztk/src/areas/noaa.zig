@@ -173,7 +173,7 @@ pub const Noaa = struct {
         var places: [list.len]core.Better = undefined;
         const count = @min(x.api.look_missing(n, &list, list.len), list.len);
         for (list[0..count], places[0..count]) |l, *p| {
-            p.* = .{ .area = .{ .west = l.box.west, .south = l.box.south, .east = l.box.east, .north = l.box.north }, .coming = l.coming };
+            p.* = .{ .area = .{ .west = l.box.west, .south = l.box.south, .east = l.box.east, .north = l.box.north }, .on_its_way = l.on_its_way };
         }
         ch.api.set_better(h, &places, count);
     }
@@ -203,7 +203,7 @@ pub const Noaa = struct {
                         .{ "charts", .{ .int = h.cells } },
                         .{ "here", .{ .int = h.held } },
                         // A water that is still on its way is chosen too.
-                        .{ "chosen", .{ .int = h.recorded | h.coming } },
+                        .{ "chosen", .{ .int = h.recorded | h.on_its_way } },
                         .{ "ordered", .{ .int = h.ordered } },
                         // The names of the charts that the store has no file of
                         .{ "absent", if (s.store == .noaa) .{ .list = &.{} } else try x.names(a, n, .absent, id) },
@@ -255,7 +255,7 @@ pub const Noaa = struct {
                 .{ "listed", .{ .int = s.checked_at } },
                 .{ "lacks", .{ .int = s.look_missing } },
                 .{ "again", .{ .int = s.look_wait_s } },
-                // The work came by itself, and nobody ordered it.
+                // The work started by itself, and nobody ordered it.
                 .{ "own", .{ .int = s.look_run } },
                 // `noaa`, or `store` for copies with a signed list, or `tests`
                 .{ "from", .{ .text = @tagName(s.store) } },

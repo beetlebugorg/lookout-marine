@@ -1,4 +1,4 @@
-# The charts from NOAA that come by themselves: the app says what the screen
+# The charts from NOAA that load by themselves: the app says what the screen
 # shows, and the core gets the charts for it (`lookout::noaa look`).
 #
 #   looks::start    follows the chart
@@ -32,7 +32,7 @@ proc looks::On {} {
     expr {$s ne "" && [dict get $s looks]}
 }
 
-# 1 while the charts truly come by themselves, so nobody has to hear of an old
+# 1 while the charts truly load by themselves, so nobody has to hear of an old
 # edition. A look that has not begun brings nothing yet.
 proc looks::Comes {s} { expr {[dict get $s looks] && [dict get $s look] eq "getting"} }
 

@@ -13,6 +13,8 @@
 # When the app stops on a fault, FOLDER/stopped-DATE.txt has the interaction and all that
 # the app said, with the place of the fault.
 set -eu
+# No way to the internet: only the made-up boat on this computer.
+[ -n "${LOOKOUT_OFFLINE-}" ] || LOOKOUT_OFFLINE=1 exec python3 "$(dirname "$0")/../offline.py" sh "$0" "$@"
 mine=$(cd "$(dirname "$0")" && pwd)
 app=$1 size=${2:-390x844} out=${3:-$mine/out}
 mkdir -p "$out"

@@ -82,7 +82,7 @@ if {$gone ne ""} {
     file rename $file.kept $file
     if {$gone eq "still"} {
         # Nobody moves the map, so it is Lookout that looks for the file.
-        check "still: the chart comes by itself" [until {[share #dfe2e5] < 0.02 && ![lookout::chart building]}]
+        check "still: the chart loads by itself" [until {[share #dfe2e5] < 0.02 && ![lookout::chart building]}]
         check "still: the file is off the list" [until {[lookout::chart refused] == 0} 5000]
         keep still
         exit $failed
