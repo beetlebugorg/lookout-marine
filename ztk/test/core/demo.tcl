@@ -45,6 +45,8 @@ check "the demo begins" [until {[winfo exists .demomark]}]
 proc signed {} {
     if {![winfo exists .demomark]} return
     lassign [list [winfo x .demomark] [winfo y .demomark]] x y
+    # Below the edge of the window nobody sees it.
+    if {[winfo ismapped .demomark] && ($x < 0 || $y < 0 || $x + [winfo width .demomark] > [winfo width .] || $y + [winfo height .demomark] > [winfo height .])} { return outside }
     lmap w [winfo children .] {
         if {$w in {.chart .ripple .rest .splash} || [string match .demo* $w] || ![winfo ismapped $w]} continue
         set left [expr {[winfo rootx $w] - [winfo rootx .]}]
@@ -84,7 +86,7 @@ lookout::mariner set soundings on safety-depth 3
 # A tap on the report is the last thing before the demo begins again.
 check "the demo opens a report" [until {[pick::shown]} 40]
 check "it closes the report" [until {![pick::shown]}]
-check "the sign of the demo covers nothing on its way" [expr {$covered eq ""}]
+check "the sign of the demo covers nothing on its way, and is in the window" [expr {$covered eq ""}]
 set last $demo::line
 check "it begins again" [until {$demo::line < $last} 90]
 check "with the settings of the person" [expr {[lookout::mariner get] eq $mine}]
