@@ -1093,28 +1093,25 @@ html:root { --bb-search-w: clamp(150px, 100vw - 820px, 320px); }
   .bb-top .bb-logo { font-size: 16px; }
 }
 
-/* The picture of the app beside the words, both in the first screen. The card has
-   the height of its words, and the picture takes the same height at each width.
-   chart-tall.webp is taller than the card ever is, and it stands on its lower edge:
-   the bar and the boat stay, and only water at the top goes out of sight. On a
-   narrow screen the picture comes first, whole, and in the shape of its file. */
-.lm-landing .lm-hero { display: grid; grid-template-columns: minmax(420px, 9fr) minmax(0, 13fr); align-items: stretch; gap: 32px; height: auto; min-height: 560px; padding: 32px max(var(--lm-landing-pad), calc((100% - 1320px) / 2)); }
-.lm-landing .lm-hero__panel { position: relative; left: auto; top: auto; width: auto; padding: 28px 24px 24px; }
+/* The words beside a wide picture of the app, and both have one height: the words begin
+   at the top of the box, and the buttons end at its foot. All of it fits into a window of
+   1200 by 576 points, with the bar of the boat. The picture loses only some water at
+   its top there. On a narrow screen the words come first, and the picture is whole. */
+.lm-landing .lm-hero { display: grid; grid-template-columns: minmax(290px, 7fr) minmax(0, 16fr); align-items: stretch; gap: 28px; height: auto; min-height: 0; padding: 20px max(24px, calc((100% - 1320px) / 2)); }
+.lm-landing .lm-hero__panel { position: relative; left: auto; top: auto; width: auto; padding: 32px 28px 26px; display: flex; flex-direction: column; container-type: inline-size; }
 .lm-landing .lm-hero__sounding { display: none; }
+.lm-landing .lm-hero__title { margin-bottom: 20px; font-size: clamp(32px, 14.6cqi, 50px); }
+.lm-landing .lm-hero__lede { margin-bottom: 24px; font-size: clamp(16px, 6.6cqi, 22px); line-height: 1.5; }
+.lm-landing .lm-hero__actions { flex-wrap: nowrap; margin-top: auto; }
+.lm-landing .lm-hero__actions .lm-btn { flex: 1 1 auto; justify-content: center; padding: 0 12px; white-space: nowrap; text-decoration: none; }
+.lm-landing .lm-hero__fine { margin: var(--space-8) 0 0; font-size: var(--text-13); line-height: 1.4; color: var(--text-secondary); }
+.lm-hero__fine b { color: var(--status-overscale); }
 .lm-film { position: relative; z-index: 1; margin: 0; }
-.lm-film img { display: block; width: 100%; height: auto; aspect-ratio: 10 / 7; background: var(--chart-depdw); border: var(--hairline) solid var(--border-panel); border-radius: var(--radius-12); box-shadow: var(--shadow-panel); }
-.lm-landing .lm-hero__title { margin-bottom: var(--space-7); }
-@media (min-width: 1061px) {
-  .lm-landing .lm-hero { min-height: 0; }
-  .lm-film img { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; object-fit: cover; object-position: 50% 100%; }
-}
-@media (min-width: 1061px) and (max-width: 1240px) {
-  .lm-landing .lm-hero { gap: 20px; }
-  .lm-landing .lm-hero__title { font-size: 36px; }
-}
-@media (max-width: 1060px) {
-  .lm-landing .lm-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; min-height: 0; }
-  .lm-landing .lm-film { order: -1; }
+.lm-film img { display: block; width: 100%; height: auto; max-height: min(calc(100vh - 139px), 560px); min-height: 356px; aspect-ratio: 10 / 7; object-fit: cover; object-position: 50% 100%; background: var(--chart-depdw); border: var(--hairline) solid var(--border-panel); border-radius: var(--radius-12); box-shadow: var(--shadow-panel); }
+.prose .lm-landing .lm-film img { border-radius: var(--radius-12); }
+@media (max-width: 900px) {
+  .lm-landing .lm-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
+  .lm-film img { max-height: none; min-height: 0; }
 }
 
 /* A phone picture keeps the size of a phone, and does not fill the column. */

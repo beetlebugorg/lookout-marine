@@ -72,8 +72,8 @@ charts come from.
   parts that you have not seen yet.
 - **Open charts on this device.** For S-57 or S-101 charts that you already have as files. A
   window opens at once, where you choose them.
-- **Set up later.** Closes the screen. You find all of this again when you press the three
-  lines in the bar, and then **Charts**.
+- **Set up later.** Closes the screen. You find all of this again when you press
+  **Settings** in the bar, then **Charts**.
 
 **Go on** leads to the next step, and the arrow leads back. **Later** ends the setup.
 
