@@ -83,6 +83,22 @@ pub const View = struct {
             b.way(a.middle(), b.middle()) < 0.25 * @as(f64, @floatFromInt(@min(b.w, b.h)));
     }
 
+    /// The part of the view that is free when something covers its foot, `points` high. A
+    /// sign under the bar is hidden, and an area that reaches above it has room there.
+    pub fn above(v: View, points: f64) View {
+        const all: f64 = @floatFromInt(v.h);
+        // A foot of more than half the view is a page over the chart.
+        const cut = @round(std.math.clamp(points, 0, all / 2));
+        const up = cut / 2 / (std.math.exp2(v.zoom) * 256);
+        const turn = std.math.degreesToRadians(v.rotation_deg);
+        var free = v;
+        free.h = @intFromFloat(@max(1, all - cut));
+        free.lon -= up * @sin(turn) * 360;
+        const to = north(v.lat) + up * @cos(turn);
+        free.lat = std.math.radiansToDegrees(std.math.asin(std.math.tanh(2 * std.math.pi * to)));
+        return free;
+    }
+
     /// The own ship, when it can be in the view.
     fn ship(v: View, at: ?[2]f64) ?[2]f64 {
         const p = at orelse return null;
@@ -336,6 +352,28 @@ const Rig = struct {
         job.ok = true;
     }
 };
+
+test "signs: the free part of a view is above the bar, also when the chart is turned" {
+    // The middle of the free part is 40 points up the screen. Up is north here.
+    const free = harbor.above(80);
+    try t.expectEqual(520, free.h);
+    try t.expectEqual(harbor.w, free.w);
+    try t.expectApproxEqAbs(40, harbor.way(free.middle(), harbor.middle()), 1e-6);
+    try t.expect(free.lat > harbor.lat and free.lon == harbor.lon);
+    // A chart turned by 90 degrees to the right has the west at the top.
+    var v = harbor;
+    v.rotation_deg = 90;
+    const west = v.above(80);
+    try t.expectApproxEqAbs(40, harbor.way(west.middle(), harbor.middle()), 1e-6);
+    try t.expect(west.lon < harbor.lon);
+    try t.expectApproxEqAbs(harbor.lat, west.lat, 1e-9);
+    // Nothing covers the view, or a page covers most of it.
+    try t.expectEqual(harbor.h, harbor.above(0).h);
+    try t.expectApproxEqAbs(harbor.lat, harbor.above(0).lat, 1e-9);
+    try t.expectEqual(300, harbor.above(550).h);
+    // A higher bar is another view.
+    try t.expect(!harbor.above(80).same(harbor.above(120)));
+}
 
 test "signs: a view is asked about when it rests, and one time" {
     var r: Rig = undefined;

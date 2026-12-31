@@ -74,7 +74,7 @@ run offline sh "$here/../offline.sh"
 for name in source gestures moving nocharts; do tcl $name; done
 tcl corner "$made"
 tcl sharp 1
-for name in alone away dusk jump night pick stands tap way screen; do tcl $name "$made"; done
+for name in alone away dusk foot jump night pick stands tap way screen; do tcl $name "$made"; done
 tcl nocover "$prepared"
 [ -n "${LIVE:-}" ] || tcl waits "$cell"
 mkdir "$all/one"
