@@ -1,47 +1,36 @@
 # What each motion should be. test/smooth/sheet.tcl wrote it, and a person looked at
 # each page first. A line `known` is a fault that waits for its repair.
 settings-open	seen
-settings-open	way	.page	y	-1074	308	0.40	0.68	0.92	0.98	6
-settings-open	way	.page	w	614	308	0.40	0.68	0.92	0.98	680
-settings-open	way	.page	h	980	308	0.40	0.68	0.92	0.98	1073
-settings-open	way	.page.cover	w	612	283	0.40	0.68	0.88	0.97	736
-settings-open	way	.page.cover	h	977	283	0.40	0.68	0.88	0.97	1128
-settings-open	way	.scale	x	687	274	0.50	0.80	0.93	0.98	697
-settings-open	way	.top	x	310	274	0.50	0.81	0.93	0.98	692
-settings-open	way	.find	x	310	274	0.50	0.81	0.93	0.98	692
+settings-open	way	.scale	x	814	313	0.38	0.72	0.87	0.98	824
+settings-open	way	.page	y	-1092	305	0.40	0.74	0.88	0.98	6
+settings-open	way	.page	h	1092	305	0.40	0.74	0.88	0.98	1093
+settings-open	known	lurch	.scale	x
 settings-open	known	lurch	.page	y
-settings-open	known	lurch	.page	w
 settings-open	known	lurch	.page	h
-settings-open	known	lurch	.page.cover	w
-settings-open	known	lurch	.page.cover	h
 settings-close	seen
-settings-close	way	.page	y	1075	216	0.13	0.34	0.61	0.94	1081
-settings-close	way	.page	h	-1029	216	0.13	0.34	0.61	0.94	44
-settings-close	way	.scale	x	-686	283	0.54	0.76	0.92	0.98	10
-settings-close	way	.top	x	-310	276	0.54	0.76	0.91	0.96	382
-settings-close	way	.find	x	-310	276	0.54	0.76	0.91	0.96	382
+settings-close	way	.page	y	1090	164	0.35	0.43	0.73	0.94	1096
+settings-close	way	.page	h	-1090	164	0.35	0.43	0.73	0.94	3
+settings-close	way	.scale	x	-814	275	0.55	0.81	0.93	0.99	10
 charts-open	seen
-charts-open	way	.scale	x	486	291	0.26	0.78	0.92	0.98	496
-charts-open	way	.top	x	110	263	0.25	0.75	0.89	0.96	492
-charts-open	way	.find	x	110	263	0.25	0.75	0.89	0.96	492
-charts-open	way	.page	y	-1075	300	0.26	0.78	0.93	0.99	6
-charts-open	way	.page	h	1029	300	0.26	0.78	0.93	0.99	1073
+charts-open	way	.scale	x	486	311	0.49	0.76	0.91	0.98	496
+charts-open	way	.page	y	-1092	311	0.49	0.76	0.91	0.98	6
+charts-open	way	.page	h	1092	311	0.49	0.76	0.91	0.98	1093
 boat-open	seen
-boat-open	way	.scale	x	486	311	0.35	0.78	0.92	0.99	496
-boat-open	way	.top	x	110	279	0.35	0.65	0.88	0.96	492
-boat-open	way	.find	x	110	279	0.35	0.65	0.88	0.96	492
-boat-open	way	.page	y	-1075	324	0.35	0.80	0.93	0.99	6
-boat-open	way	.page	h	1029	324	0.35	0.80	0.93	0.99	1073
+boat-open	way	.scale	x	486	294	0.51	0.73	0.92	0.98	496
+boat-open	way	.page	y	-1092	301	0.52	0.73	0.92	0.98	6
+boat-open	way	.page	h	1092	301	0.52	0.73	0.92	0.98	1093
 page-to-page	seen
-page-to-page	way	.page	y	0	332	1.00	1.00	1.00	1.00	6
+page-to-page	way	.page	x	-128	0	0.00	0.00	0.00	0.00	6
+page-to-page	way	.page	y	0	323	1.00	1.00	1.00	1.00	6
 page-to-page	way	.page	w	-200	0	0.00	0.00	0.00	0.00	480
-page-to-page	way	.page	h	0	332	1.00	1.00	1.00	1.00	1073
+page-to-page	way	.page	h	0	323	1.00	1.00	1.00	1.00	1093
 page-to-page	way	.page.top	x	-265	0	0.00	0.00	0.00	0.00	2
 page-to-page	way	.page.top	w	65	0	0.00	0.00	0.00	0.00	476
 page-to-page	way	.page.top.title	w	-7	0	0.00	0.00	0.00	0.00	66
 page-to-page	way	.page.top.close	x	65	0	0.00	0.00	0.00	0.00	422
 page-to-page	way	.page.view	x	-266	0	0.00	0.00	0.00	0.00	1
 page-to-page	way	.page.view	w	66	0	0.00	0.00	0.00	0.00	478
+page-to-page	way	.page.view	h	45	0	0.00	0.00	0.00	0.00	1015
 page-to-page	way	.page.view.rows	w	66	0	0.00	0.00	0.00	0.00	478
 page-to-page	way	.page.view.rows	h	-813	0	0.00	0.00	0.00	0.00	304
 page-to-page	way	.page.view.rows.row1	w	66	0	0.00	0.00	0.00	0.00	478
@@ -64,9 +53,8 @@ page-to-page	way	.page.view.rows.row5	h	30	0	0.00	0.00	0.00	0.00	64
 page-to-page	way	.page.view.rows.row6	y	-38	0	0.00	0.00	0.00	0.00	254
 page-to-page	way	.page.view.rows.row6	w	66	0	0.00	0.00	0.00	0.00	478
 page-to-page	way	.page.view.rows.row6	h	-28	0	0.00	0.00	0.00	0.00	34
-page-to-page	way	.scale	x	-200	280	0.40	0.73	0.90	0.97	496
-page-to-page	way	.top	x	-200	280	0.40	0.73	0.90	0.97	492
-page-to-page	way	.find	x	-200	280	0.40	0.73	0.90	0.97	492
+page-to-page	way	.scale	x	-328	301	0.45	0.73	0.90	0.96	496
+page-to-page	known	jump	.page	x
 page-to-page	known	jump	.page	w
 page-to-page	known	jump	.page.top	x
 page-to-page	known	jump	.page.top	w
@@ -74,6 +62,7 @@ page-to-page	known	jump	.page.top.title	w
 page-to-page	known	jump	.page.top.close	x
 page-to-page	known	jump	.page.view	x
 page-to-page	known	jump	.page.view	w
+page-to-page	known	jump	.page.view	h
 page-to-page	known	jump	.page.view.rows	w
 page-to-page	known	jump	.page.view.rows	h
 page-to-page	known	jump	.page.view.rows.row1	w
@@ -100,27 +89,34 @@ page-to-page	known	back	.page	y
 page-to-page	known	lurch	.page	y
 page-to-page	known	back	.page	h
 page-to-page	known	lurch	.page	h
+page-to-page	known	lurch	.scale	x
 night	seen
 day	seen
 zoom-in	seen
 north	seen
+north	way	.turn	y	-159	292	0.48	0.72	0.85	0.97	939
+north	way	.turn	h	159	292	0.48	0.72	0.85	0.97	160
+north	way	.turn.north	h	43	33	0.42	0.58	0.74	0.91	48
+north	way	.turn.course	h	45	47	0.31	0.44	0.71	0.82	48
+north	way	.turn.heading	h	51	182	0.49	0.53	0.86	0.96	54
+north	known	lurch	.turn	y
+north	known	lurch	.turn	h
+north	known	lurch	.turn.heading	h
 alarm-ok	seen
 zoom-out	seen
 place-format	seen
+place-format	way	.goto	y	-321	281	0.52	0.72	0.90	0.98	777
+place-format	way	.goto	h	321	281	0.52	0.72	0.90	0.98	322
 cross-close	seen
-cross-close	way	.page	y	1075	192	0.09	0.49	0.77	0.91	1081
-cross-close	way	.page	h	-1029	192	0.09	0.49	0.77	0.91	44
-cross-close	way	.scale	x	-686	299	0.47	0.78	0.91	0.99	10
-cross-close	way	.top	x	-310	289	0.46	0.75	0.91	0.98	382
-cross-close	way	.find	x	-310	289	0.46	0.75	0.91	0.98	382
-cross-close	known	lurch	.page	y
-cross-close	known	lurch	.page	h
+cross-close	way	.page	y	1090	179	0.28	0.44	0.78	0.93	1096
+cross-close	way	.page	h	-1090	179	0.28	0.44	0.78	0.93	3
+cross-close	way	.scale	x	-814	292	0.53	0.77	0.93	0.99	10
 settings-row	seen
 waters-open	seen
-waters-open	way	.page	y	0	334	1.00	1.00	1.00	1.00	6
-waters-open	way	.page	h	0	334	1.00	1.00	1.00	1.00	1073
+waters-open	way	.page	y	0	324	1.00	1.00	1.00	1.00	6
+waters-open	way	.page	h	0	324	1.00	1.00	1.00	1.00	1093
 waters-open	way	.page.top.title	w	116	0	0.00	0.00	0.00	0.00	182
-waters-open	way	.page.view	h	-35	0	0.00	0.00	0.00	0.00	960
+waters-open	way	.page.view	h	-35	0	0.00	0.00	0.00	0.00	980
 waters-open	way	.page.view.rows	h	622	0	0.00	0.00	0.00	0.00	926
 waters-open	way	.page.view.rows.row1.name	w	73	0	0.00	0.00	0.00	0.00	238
 waters-open	way	.page.view.rows.row1.sub	w	69	0	0.00	0.00	0.00	0.00	145
@@ -158,11 +154,9 @@ waters-open	known	lurch	.page	y
 waters-open	known	back	.page	h
 waters-open	known	lurch	.page	h
 ships-open	seen
-ships-open	way	.scale	x	486	284	0.45	0.77	0.91	0.98	496
-ships-open	way	.top	x	110	261	0.45	0.75	0.88	0.96	492
-ships-open	way	.find	x	110	261	0.45	0.75	0.88	0.96	492
-ships-open	way	.page	y	-1075	292	0.44	0.77	0.93	0.98	6
-ships-open	way	.page	h	1029	292	0.44	0.77	0.93	0.98	1073
+ships-open	way	.scale	x	486	291	0.52	0.69	0.92	0.98	496
+ships-open	way	.page	y	-1092	299	0.53	0.76	0.92	0.98	6
+ships-open	way	.page	h	1092	299	0.53	0.76	0.92	0.98	1093
 ships-step	seen
 ships-step	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	468
 ships-step	way	.page.view.rows.row5	y	64	0	0.00	0.00	0.00	0.00	342
@@ -171,20 +165,16 @@ ships-step	known	jump	.page.view.rows	h
 ships-step	known	jump	.page.view.rows.row5	y
 ships-step	known	jump	.page.view.rows.row6	y
 alarms-open	seen
-alarms-open	way	.scale	x	486	277	0.52	0.79	0.93	0.98	496
-alarms-open	way	.top	x	110	251	0.52	0.73	0.90	0.97	492
-alarms-open	way	.find	x	110	251	0.52	0.73	0.90	0.97	492
-alarms-open	way	.page	y	-1075	284	0.52	0.82	0.93	0.98	6
-alarms-open	way	.page	h	1029	284	0.52	0.82	0.93	0.98	1073
+alarms-open	way	.scale	x	486	286	0.59	0.81	0.93	0.99	496
+alarms-open	way	.page	y	-1092	304	0.59	0.81	0.95	0.99	6
+alarms-open	way	.page	h	1092	304	0.59	0.81	0.95	0.99	1093
 alarms-switch	seen
 alarms-switch	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	271
 alarms-switch	known	jump	.page.view.rows	h
 plugins-open	seen
-plugins-open	way	.scale	x	486	297	0.47	0.73	0.91	0.97	496
-plugins-open	way	.top	x	110	280	0.39	0.74	0.87	0.96	492
-plugins-open	way	.find	x	110	280	0.39	0.74	0.87	0.96	492
-plugins-open	way	.page	y	-1075	306	0.47	0.76	0.91	0.98	6
-plugins-open	way	.page	h	1029	306	0.47	0.76	0.91	0.98	1073
+plugins-open	way	.scale	x	486	303	0.45	0.74	0.87	0.96	496
+plugins-open	way	.page	y	-1092	312	0.45	0.74	0.87	0.96	6
+plugins-open	way	.page	h	1092	312	0.45	0.74	0.87	0.96	1093
 plugin-one	seen
 plugin-one	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
 plugin-one	way	.page.top.title	w	36	0	0.00	0.00	0.00	0.00	109
@@ -235,11 +225,9 @@ plugin-one	known	jump	.page.view.rows.row6.c	w
 plugin-one	known	jump	.page.view.rows.row7	y
 plugin-one	known	jump	.page.view.rows.row7	h
 about-open	seen
-about-open	way	.scale	x	486	310	0.44	0.77	0.91	0.98	496
-about-open	way	.top	x	110	277	0.45	0.72	0.87	0.96	492
-about-open	way	.find	x	110	277	0.45	0.72	0.87	0.96	492
-about-open	way	.page	y	-1075	334	0.51	0.80	0.93	0.99	6
-about-open	way	.page	h	1029	334	0.51	0.80	0.93	0.99	1073
+about-open	way	.scale	x	486	301	0.47	0.75	0.89	0.97	496
+about-open	way	.page	y	-1092	308	0.47	0.75	0.91	0.97	6
+about-open	way	.page	h	1092	308	0.47	0.75	0.91	0.97	1093
 boat-add	seen
 boat-add	way	.page.top.title	x	39	0	0.00	0.00	0.00	0.00	58
 boat-add	way	.page.top.title	w	66	0	0.00	0.00	0.00	0.00	159
@@ -284,14 +272,20 @@ boat-add	known	jump	.page.view.rows.row4.text	h
 boat-add	known	jump	.page.view.rows.row5	y
 boat-add	known	jump	.page.view.rows.row5	h
 report-open	seen
-report-open	way	.report	h	127	257	0.55	0.77	0.90	0.97	183
-report-open	way	.report.buttons	y	30	160	0.37	0.63	0.83	0.93	118
-report-open	way	.report.copy	y	30	160	0.37	0.63	0.83	0.93	118
-report-open	way	.report.rows	h	29	153	0.41	0.66	0.83	0.93	30
-report-open	way	.report.rows.fade	y	29	153	0.41	0.66	0.83	0.93	2
-report-open	way	.report.bar	h	29	153	0.41	0.66	0.83	0.93	30
+report-open	way	.report	h	127	283	0.46	0.71	0.88	0.97	183
+report-open	way	.report.buttons	y	30	127	0.57	0.77	0.87	0.93	118
+report-open	way	.report.copy	y	30	127	0.57	0.77	0.87	0.93	118
+report-open	way	.report.rows	h	20	117	0.45	0.70	0.80	0.90	30
+report-open	way	.report.rows.fade	y	20	117	0.45	0.70	0.80	0.90	2
+report-open	way	.report.bar	h	20	117	0.45	0.70	0.80	0.90	30
 report-close	seen
-report-close	way	.report	h	-127	204	0.07	0.29	0.61	0.91	56
-report-close	way	.report.rows	h	-14	50	0.07	0.36	0.64	0.64	16
-report-close	way	.report.buttons	y	-30	59	0.03	0.17	0.30	0.30	88
-report-close	way	.report.copy	y	-30	59	0.03	0.17	0.30	0.30	88
+report-close	way	.report	h	-127	197	0.17	0.25	0.73	0.90	56
+report-close	way	.report.rows	h	-28	41	0.18	0.18	0.32	0.64	2
+report-close	way	.report.buttons	y	-30	47	0.17	0.30	0.60	0.73	88
+report-close	way	.report.copy	y	-30	47	0.17	0.30	0.60	0.73	88
+report-close	known	lurch	.report	h
+alarm-ok	sometimes	.turn	h
+alarm-ok	sometimes	.turn	y
+alarm-ok	sometimes	.turn.course	h
+alarm-ok	sometimes	.turn.heading	h
+alarm-ok	sometimes	.turn.north	h

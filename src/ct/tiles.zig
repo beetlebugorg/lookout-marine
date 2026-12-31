@@ -221,6 +221,17 @@ pub const Tiles = struct {
         return @intCast(self.step.load(.monotonic));
     }
 
+    /// The step of another view, in the zoom of lookout.h, or null while the charts change.
+    /// The step of the map stays as it is.
+    pub fn stepIn(self: *Tiles, lat: f64, zoom: f64) ?u4 {
+        if (!self.engine_mu.tryLockShared()) return null;
+        defer self.engine_mu.unlockShared();
+        self.mu.lock();
+        const compose = self.compose;
+        self.mu.unlock();
+        return @min(cc.tile57_compose_step(compose orelse return null, lat, zoom), 15);
+    }
+
     /// `ctx` is a Tiles.
     pub fn variant(ctx: ?*anyopaque, lat: f64, zoom: f64) u4 {
         const self: *Tiles = @ptrCast(@alignCast(ctx.?));

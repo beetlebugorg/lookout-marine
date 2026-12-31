@@ -13,7 +13,7 @@ namespace eval here {
     variable at {}
 }
 
-proc here::shown {} { expr {$::goto::kind eq "here" && [winfo exists .goto]} }
+proc here::shown {} { expr {$::goto::kind eq "here" && [motion::here .goto]} }
 # The bar has another position. The panel keeps the one that it opened with.
 proc here::Again {} {}
 

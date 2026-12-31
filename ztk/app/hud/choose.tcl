@@ -248,7 +248,7 @@ proc choose::Fit {} {
     set small 0
     # Not on the screen yet: it comes again with its size.
     # The sizes of theme.css
-    set size [expr {$foot ? 14 : "low" in [ztk::class $w] ? 17 : 20}]
+    set size [expr {$foot ? 14 : "low" in [ztk::class $w] ? 16 : 17}]
     if {$room > 20 && [font measure [letters $size bold] $name] > $room - 8} {
         set small [expr {!$foot}]
         set font [letters [expr {$foot ? 14 : 15}] bold]
@@ -290,16 +290,17 @@ proc choose::Again {} {
 
 # ---- The card
 
-proc choose::shown {} { expr {$::goto::kind eq "chart" && [winfo exists .goto]} }
+proc choose::shown {} { expr {$::goto::kind eq "chart" && [motion::here .goto]} }
 
 proc choose::show {} {
     if {[shown] || [facts::shown]} { goto::close; return }
-    page::close
+    screen::Alone .goto
     goto::close
+    motion::end .goto
     set ::goto::kind chart
     set w .goto
     frame $w
-    ztk::class $w add card
+    foreach class {card docked} { ztk::class $w add $class }
     label $w.title -text "Show the chart as" -justify left
     button $w.all -text All -command choose::Open
     ztk::accessible $w.all -name "All charts"
@@ -311,7 +312,7 @@ proc choose::show {} {
     grid $w.title -row 0 -column 0 -sticky w -padx {20 8} -pady {8 4}
     grid $w.all -row 0 -column 1 -sticky e -pady {8 4}
     grid $w.close -row 0 -column 2 -sticky e -padx {0 1} -pady {8 4}
-    grid $w.row -row 1 -column 0 -columnspan 3 -sticky ew
+    grid $w.row -row 3 -column 0 -columnspan 3 -sticky ew
     grid columnconfigure $w 0 -weight 1
     bind $w <Destroy> {if {"%W" eq ".goto"} online::Rest}
     facts::Forget
@@ -357,7 +358,8 @@ proc choose::Fill {} {
     }
     # The own chart leads to the facts of the one in the middle.
     facts::about [expr {[dict get [Now] group] eq "own" ? $::choose::here : ""}]
-    # A person who looks at a scan can lay their own chart on it.
+    # A person who looks at a scan can lay their own chart on it. The switch stands above the
+    # pictures too.
     set scan [expr {[dict get [Now] group] eq "scan"}]
     if {!$scan} { destroy $w.top $w.says } elseif {![winfo exists $w.top]} {
         label $w.says -text "Your charts on top" -anchor w
@@ -367,6 +369,8 @@ proc choose::Fill {} {
         ztk::accessible $w.top -name "Your charts on top"
         grid $w.says -row 2 -column 0 -sticky w -padx {20 8} -pady {0 8}
         grid $w.top -row 2 -column 1 -columnspan 2 -sticky e -padx {0 14} -pady {0 8}
+        lower $w.says $w.row
+        lower $w.top $w.row
     }
     variable ontop [expr {![::lookout::raster hidechart]}]
 }

@@ -38,16 +38,18 @@ namespace eval hud {
         warmth {"Water temp." environment.water.temperature 1 warmth °C}
     }
     # Where a short name says too little: for a screen reader, and in the choice
-    variable long {fix "Position" chart "Chart" ships "Closest ship" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" zoom "Zoom buttons" light "Day and night" water "Speed through the water" warmth "Water temperature"}
+    variable long {fix "Position" chart "Chart" ships "Closest ship" speed "Speed over ground" wind "True wind" apparent "Apparent wind" course "Course over ground" heading "Heading" depth "Depth" goto "Go to a place" boat "The way back to the boat" north "North" zoom "Zoom buttons" light "Day and night" water "Speed through the water" warmth "Water temperature"}
     # The name while an age stands beside it in a narrow cell
     variable tighter {apparent App. heading Hdg water Water warmth Temp.}
     variable order {speed depth wind apparent course heading water warmth zoom light}
+    # These have no place of their own among the numbers, but a person can put them there.
+    variable moves {goto boat north}
     # The parts with one place, between the position and the numbers, and in a narrow window
     # in the line above the numbers. Each has its width there, and it is a namespace with
     # `shows`, `form NARROW PAD`, `Fit`, and `Pressed`. Its widget is .bar.ID.
     variable upper {chart {156 choose} ships {156 ships}}
     # These have no number: the buttons for the zoom, and the colors for day and night
-    variable others {zoom light}
+    variable others {zoom light goto boat north}
     # 1 when the choice of the app has the buttons for the zoom (app/screen.tcl)
     variable zooms 0
     # 1 when the layout has room for the chart (hud/choose.tcl)
@@ -67,7 +69,7 @@ proc hud::fixes {} { expr {"nofix" ni [marks]} }
 # `ships` they show before the first one is heard.
 proc hud::marks {} {
     variable upper
-    set all [concat nofix {*}[lmap id [dict keys $upper] { list $id no$id }]]
+    set all [concat nofix [sidewords] {*}[lmap id [dict keys $upper] { list $id no$id }]]
     lmap word [split [::lookout::setup bar] ,] { if {$word ni $all} continue; set word }
 }
 # Those of them that the bar shows now
@@ -81,10 +83,11 @@ proc hud::across {id} {
 
 proc hud::chosen {args} {
     variable order
+    variable moves
     if {[llength $args]} { ::lookout::setup bar [join [lindex $args 0] ,]; set ::screen::form ""; screen::layout }
     # A newer app can have written a number that this one does not know.
     set out {}
-    foreach id [split [::lookout::setup bar] ,] { if {$id in $order && $id ni $out} { lappend out $id } }
+    foreach id [split [::lookout::setup bar] ,] { if {($id in $order || $id in $moves) && $id ni $out} { lappend out $id } }
     return $out
 }
 
