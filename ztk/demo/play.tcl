@@ -844,7 +844,7 @@ proc demo::Sail {} {
     lassign [Along $way $gone] lat lon course
     # From far away the chart answers with a shoal beside the boat, so the depth of
     # before stays then.
-    if {[lindex [::lookout::chart view] 2] >= 15} { ::lookout::pick at $lon $lat -command demo::Water }
+    if {[lindex [::lookout::chart view] 2] >= 14.4} { ::lookout::pick at $lon $lat -command demo::Water }
     # The numbers of a real sensor are never quite still.
     set text [Sentences $lat $lon $course [expr {max(0, $knots + ($knots > .2 ? .1 * sin($now / 900.0) : 0))}] $depth][Ship]
     foreach c $clients { if {[catch { puts -nonewline $c $text }]} { Gone $c 1 } }
