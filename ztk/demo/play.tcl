@@ -729,7 +729,7 @@ proc demo::do-ship {meters degrees seconds {name "MADE UP"}} {
     lassign [Between $a $b $c $d] to far
     # Another round has another ship: none jumps.
     set number [expr {$ship eq "" ? 899000001 : [dict get $ship number] + 1}]
-    set ship [dict create number $number name $name lat $a lon $b course $to speed [expr {$far / $seconds}] since [Now]]
+    set ship [dict create number $number name [string toupper $name] lat $a lon $b course $to speed [expr {$far / $seconds}] since [Now]]
 }
 
 # The place METERS from LAT LON toward COURSE
@@ -959,6 +959,8 @@ proc demo::Stop {} {
     variable clients
     variable server
     variable sail
+    variable ship
+    variable pointer
     if {!$playing} return
     set playing 0
     after cancel $next
@@ -974,15 +976,32 @@ proc demo::Stop {} {
     set down {}
     if {[winfo exists .demopointer]} {
         set own 1
-        catch { ztk::inject . release 1 {*}[lmap v $demo::pointer { expr {round($v)} }] }
+        catch { ztk::inject . release 1 {*}[lmap v $pointer { expr {round($v)} }] }
         set own 0
     }
-    destroy .demofinger90 .demofinger91 .demomark .demopointer .democover
+    destroy .demofinger90 .demofinger91 .demopointer .democover
+    if {$ship eq ""} { destroy .demomark } else { Leave [expr {[Now] + 5000}] }
     Back
     foreach c $clients { Gone $c 1 }
     if {$server ne ""} { close $server; set server "" }
     puts "demo: the end"
 }
+
+# The app keeps a ship for three minutes after its last report, as it must for a real one.
+# So "Demo" stays until no list has the ship. Before END a list that just opened can be empty.
+proc demo::Leave {end {status ok} {rows {}}} {
+    if {[Now] > $end && ($status ne "ok" || ![llength [lsearch -all -inline -glob [lmap row $rows { dict get $row id }] t899000*]])} {
+        destroy .demomark
+        # The list stays open for the part "Ships" of the bar.
+        if {![ships::needs]} { ::lookout::table open org.beetlebug.ais targets 0 }
+        return
+    }
+    Sign
+    ::lookout::table open org.beetlebug.ais targets 1
+    after 500 [list ::lookout::table rows org.beetlebug.ais targets -command [list demo::Left $end]]
+}
+# `Run` takes an answer for a fault.
+proc demo::Left {end status value args} { after 0 [list demo::Leave $end $status $value]; return }
 
 # A press with button 3 while a finger is down is the long press that ztk makes of
 # the finger of the demo.

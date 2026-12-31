@@ -13,7 +13,7 @@ The demo begins when its chart is there: before the first step it waits until th
 
 A path of a chart (`.pmtiles`) at the end opens this chart too. A touch, a click, or a key stops the demo, and the app goes on from there, with the settings that the person had before.
 
-**The boat and the ship of a demo are not real.** So no file of the app itself can start them, "Demo" stands at the top for as long as a demo plays, and both end with it. Do not play a demo on a boat that is under way.
+**The boat and the ship of a demo are not real.** So no file of the app itself can start them, and "Demo" stands at the top for as long as a demo plays. The app keeps a ship for three minutes after its last report, so "Demo" stays at the top until then. Do not play a demo on a boat that is under way.
 
 | Demo | What it shows |
 |---|---|
