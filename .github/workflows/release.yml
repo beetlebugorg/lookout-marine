@@ -4,6 +4,9 @@ name: Release
 #
 #     git tag v0.2.0 && git push origin v0.2.0
 #
+# Write its notes first, as docs/releases/v0.2.0.md: without them the release
+# stops before it builds anything.
+#
 # The Mac, Linux, and Windows build their files of the app in ztk/, a GitHub
 # release publishes them, and the Homebrew tap picks up the dmg. Android has no
 # file until the app in ztk/ runs there. A tag carrying a suffix (v0.2.0-rc1)
@@ -38,8 +41,28 @@ env:
   ZIG_VERSION: "0.17.0"
 
 jobs:
+  # A tag needs its notes before anything is built: docs/releases/TAG.md, with
+  # what a person must know before the boat leaves. Without the file the
+  # release stops here, and GitHub never makes a list of its own.
+  notes:
+    name: Release notes
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: docs/releases
+      - name: The notes of the tag
+        run: |
+          [ "$GITHUB_REF_TYPE" = tag ] || exit 0
+          notes=docs/releases/$GITHUB_REF_NAME.md
+          if [ ! -s "$notes" ]; then
+            echo "::error file=$notes::The tag $GITHUB_REF_NAME has no notes. Write $notes and tag again."
+            exit 1
+          fi
+
   macos:
     name: macOS dmg
+    needs: notes
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -89,6 +112,7 @@ jobs:
 
   linux:
     name: Linux ${{ matrix.arch }}
+    needs: notes
     runs-on: ${{ matrix.runner }}
     # The app of ztk/ (scripts/package-linux.sh), on a runner of its own kind.
     strategy:
@@ -124,6 +148,7 @@ jobs:
 
   windows:
     name: Windows zip
+    needs: notes
     # The ztk app of ztk/ (scripts/package-windows.sh): the core and
     # the app for windows-gnu, as ztk needs.
     # x64, not ARM64: the aarch64-windows Zig 0.16.0 binary segfaults whenever
@@ -165,13 +190,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_REF_NAME" in *-*) PRE=--prerelease ;; *) PRE= ;; esac
-          # The notes of a release are a file with the name of its tag. With no
-          # such file, GitHub lists the changes.
-          notes=docs/releases/$GITHUB_REF_NAME.md
-          if [ -f "$notes" ]; then set -- --notes-file "$notes"; else set -- --generate-notes; fi
+          # The notes of a release are the file with the name of its tag. The
+          # job `notes` stopped the release before the builds if it is missing.
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || \
             gh release create "$GITHUB_REF_NAME" $PRE --verify-tag \
-              --title "$GITHUB_REF_NAME" "$@"
+              --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
 
   homebrew:
