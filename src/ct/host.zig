@@ -1106,7 +1106,7 @@ pub const Host = struct {
             // the one that has no bytes.
             const at = s.key.tileId();
             const drawn = s.answered or failed and self.tiles.bareAt(at.z, at.x, at.y, at.variant);
-            out.appendAssumeCapacity(.{ .z = at.z, .x = at.x, .y = at.y, .state = if (drawn) .drawn else if (failed) .failed else .coming });
+            out.appendAssumeCapacity(.{ .z = at.z, .x = at.x, .y = at.y, .state = if (drawn) .drawn else if (failed) .failed else .loading });
         }
     }
 

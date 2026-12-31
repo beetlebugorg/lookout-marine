@@ -80,7 +80,7 @@ if {$start eq "cut"} {
     # noaa.sh has turned `slow` off, and nobody presses a thing.
     check "the page has the waters of the choice" {[until {[dict get [water d5] chosen]}] && [noaa::open; set noaa::picked] eq {d5 d7}}
     page::close
-    check "the rest comes by itself, and only the rest" {[until {[S work] eq "done"}] && [lsearch -all -inline [asked] *.zip] eq "US4TE3W0.zip"}
+    check "the rest loads by itself, and only the rest" {[until {[S work] eq "done"}] && [lsearch -all -inline [asked] *.zip] eq "US4TE3W0.zip"}
     check "all three are on the chart" {[until {[on_chart] eq {US3CU1EF US4TE3W0 US4TE9X9}}] && [cells] eq {US3CU1EF US4TE3W0 US4TE9X9}}
     check "nothing half is left" {[glob -nocomplain -directory $store *.new NOAA/*.part] eq ""}
     # The place, with one move and then no frame that would write it
@@ -102,7 +102,7 @@ if {$start eq "cut"} {
     until {[lindex [lookout::chart state] 0] eq "open"}
     lookout::chart go -76.5 35.25 -zoom 12
     until 0 1500
-    check "nothing comes by itself before a person says yes" {[asked] eq ""}
+    check "nothing loads by itself before a person says yes" {[asked] eq ""}
     noaa::open
     looks::Turn 1
     check "the rules come first" {[page::at] eq "Terms" && ![S looks]}
@@ -131,7 +131,7 @@ if {$start eq "cut"} {
     until 0 3000
     check "what is here does not come again" {[lsearch -all -inline [asked] *.zip] eq ""}
     lookout::noaa refresh
-    check "a new edition comes by itself" {[until {[lsearch -all -inline [asked] *.zip] eq "US4TE3W0.zip"}]}
+    check "a new edition loads by itself" {[until {[lsearch -all -inline [asked] *.zip] eq "US4TE3W0.zip"}]}
     until {[S look] eq "done"} 30000
     lookout::noaa looks 0
     check "the switch turns it off" {[until {![S looks] && [S look] eq "off"}]}

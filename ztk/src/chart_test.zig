@@ -602,7 +602,7 @@ const Core = struct {
         .chart_outdated = isOutdated,
         .charts_refused = refusals,
         .charts_sooner = sooner,
-        .charts_coming = coming,
+        .charts_loading = loading,
         .charts_waiting = stillOpen,
         .chart_refused = refusal,
         .chart_lacking = lacks,
@@ -1401,7 +1401,7 @@ const Core = struct {
         }
         return 0;
     }
-    fn coming(h: *c.Handle) callconv(.c) c_int {
+    fn loading(h: *c.Handle) callconv(.c) c_int {
         return @intFromBool(of(h).later > 100);
     }
     fn addCharts(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
@@ -1751,7 +1751,7 @@ test "the charts far from the view open behind those near it" {
     try laterIs(&r, 3);
     _ = try r.it.eval("lookout::chart sooner {/c/far.000 /c/away.000}");
     try laterIs(&r, 103);
-    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart coming -command told");
+    _ = try r.it.eval("proc told {state value args} { set ::told [list $state $value] }; set told {}; lookout::chart loading -command told");
     try r.until("set told", "ok 1");
 }
 
@@ -3076,7 +3076,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
         x.held = true;
         _ = try r.it.eval("lookout::noaa check never; lookout::noaa update");
         try r.until("list [dict get [lookout::noaa state] check] [dict get [lookout::noaa state] outdated] [dict get [lookout::noaa state] withdrawn] [dict get [lookout::noaa state] waters]", "never 3 2 {d5 {charts 118 here 118 chosen 1 ordered 0 absent {} newer 3 waiting 0 older 0 ahead 0 unknown 0 same 0} d17 {charts 118 here 0 chosen 0 ordered 0 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000}}");
-        // On a network that can cost money no list comes by itself.
+        // On a network that can cost money no list loads by itself.
         const asked = x.dues;
         _ = try r.it.eval("lookout::noaa saves 1; lookout::noaa check daily");
         try r.until("dict get [lookout::noaa state] check", "daily");
@@ -3095,7 +3095,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
             testing.io.sleep(.fromMilliseconds(1), .awake) catch {};
         } else try testing.expectEqualStrings(look, x.order[0..x.order_len]);
         // A chart that is open says where a better one is missing, and a new one too.
-        const lack = [_]c.NoaaMissing{.{ .box = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .scale = 12000, .coming = 1 }};
+        const lack = [_]c.NoaaMissing{.{ .box = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .scale = 12000, .on_its_way = 1 }};
         x.lacks = &lack;
         for ([_][:0]const u8{ "lookout::chart open /a.pmtiles", "lookout::noaa looks 1", "lookout::chart open /b.pmtiles" }) |script| {
             @atomicStore(usize, &r.core.betters, 0, .release);
@@ -3105,7 +3105,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
                 try testing.io.sleep(.fromMilliseconds(5), .awake);
             } else return error.NoMark;
         }
-        try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .coming = 1 }, r.core.better);
+        try testing.expectEqual(c.Better{ .area = .{ .west = -76.6, .south = 38.9, .east = -76.4, .north = 39 }, .on_its_way = 1 }, r.core.better);
         x.lacks = &.{};
         // The overview needs no switch, and a view closer in asks for no more detail.
         _ = try r.it.eval("lookout::noaa looks 0; lookout::chart go -76.5 38.9 -zoom 12 -ease 0; lookout::noaa look 1; lookout::noaa look overview");

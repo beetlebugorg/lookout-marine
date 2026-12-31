@@ -331,7 +331,7 @@ proc ready::Old {} {
     set busy [expr {$noaa ne "" && [noaa::Busy $noaa]}]
     foreach s [::lookout::library list] {
         if {![dict get $s on]} continue
-        # No new edition comes by itself for a chart that lacks an update.
+        # No new edition loads by itself for a chart that lacks an update.
         incr n [llength [dict getdef $s incomplete ""]]
         if {!($busy && [dict get $s noaa])} { incr n [dict get $s outdated] }
     }
@@ -359,7 +359,7 @@ proc ready::Came {new} {
     variable from
     variable opening
     set see [expr {!$early && ($ordered || $had eq "" || ![::lookout::chart remembered])}]
-    # Charts that come by themselves are for the place that the person looks at.
+    # Charts that load by themselves are for the place that the person looks at.
     if {!$ordered && $from eq "noaa" && [dict get [::lookout::noaa state] own]} { set see 0 }
     # A person who chose a water sees all of it.
     set at [expr {$ordered && $from eq "noaa" ? [noaa::Whole] : ""}]

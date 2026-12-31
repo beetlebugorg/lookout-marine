@@ -21,14 +21,14 @@ pub const Area = extern struct { west: f64, south: f64, east: f64, north: f64 };
 pub const Kind = enum(u8) {
     not_ready,
     /// A better chart is on its way.
-    coming,
+    on_its_way,
     /// A better chart exists, and it cannot come now.
     not_here,
 
     pub fn words(k: Kind) []const u8 {
         return switch (k) {
             .not_ready => "Chart not ready yet",
-            .coming => "Better chart on its way",
+            .on_its_way => "Better chart on its way",
             .not_here => "Better chart not here",
         };
     }
@@ -39,7 +39,7 @@ pub const Kind = enum(u8) {
 
     /// Half the width of the plate: the words at 13 points, and 6 points at each side.
     fn plateHalf(k: Kind) f64 {
-        return if (k == .coming) 75 else 70.5;
+        return if (k == .on_its_way) 75 else 70.5;
     }
 };
 
@@ -390,7 +390,7 @@ test "two places that meet have their words at the two ends, and one place has t
     var inner = annapolis.area;
     inner.south = 38.95;
     const cam = look(-76.5, 38.95, 11);
-    const two = [_]Mark{ .{ .area = annapolis.area, .kind = .coming }, .{ .area = inner, .kind = .not_here } };
+    const two = [_]Mark{ .{ .area = annapolis.area, .kind = .on_its_way }, .{ .area = inner, .kind = .not_here } };
     try t.expectEqual([2]usize{ 2, 2 }, try counts(&two, cam));
     try t.expectEqual([2]usize{ 2, 1 }, try counts(&.{ two[0], two[0] }, cam));
 }
@@ -416,12 +416,12 @@ test "a chart that waits has its words, and not those of a better one at the sam
     defer json.deinit(t.allocator);
     // The whole view is inside of both.
     const cam = look(-76.5, 38.95, 15);
-    try labels(t.allocator, &json, &.{ .{ .area = annapolis.area, .kind = .coming }, .{ .area = annapolis.area, .kind = .not_here } }, cam, test_inks);
+    try labels(t.allocator, &json, &.{ .{ .area = annapolis.area, .kind = .on_its_way }, .{ .area = annapolis.area, .kind = .not_here } }, cam, test_inks);
     try t.expectEqual(1, std.mem.count(u8, json.items, "canvas"));
     try t.expect(std.mem.indexOf(u8, json.items, "on its way") != null);
 }
 
 test "the outline of a better chart over the line of the date" {
-    const over: Mark = .{ .area = .{ .west = 179.8, .south = 0, .east = 180.2, .north = 0.3 }, .kind = .coming };
+    const over: Mark = .{ .area = .{ .west = 179.8, .south = 0, .east = 180.2, .north = 0.3 }, .kind = .on_its_way };
     try t.expectEqual([2]usize{ 1, 1 }, try counts(&.{over}, look(-179.95, 0.2, 10)));
 }

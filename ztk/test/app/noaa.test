@@ -390,7 +390,7 @@ test noaa.pick-4 {the first screen leads there} -body {
     lappend out [page::at]
 } -cleanup { page::close; set ::looks::overview 0 } -result {Terms 0 Waters}
 
-# ---- Charts that come by themselves (#145)
+# ---- Charts that load by themselves (#145)
 
 proc looks {args} {
     screen_on phone {*}$args

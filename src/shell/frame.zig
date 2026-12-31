@@ -10,7 +10,7 @@ const std = @import("std");
 
 pub const Verdict = enum(c_int) {
     render = 0,
-    /// Nothing to draw yet, and something is coming.
+    /// Nothing to draw yet, and something is loading.
     wait = 1,
     /// Nothing is moving. Stop the loop.
     idle = 2,

@@ -90,7 +90,7 @@ proc noaa::here {} {
     foreach s [::lookout::library list] { if {[dict get $s noaa]} { return 1 } }
     return 0
 }
-# Charts that come by themselves give way to what a person orders.
+# Charts that load by themselves give way to what a person orders.
 proc noaa::Busy {s} { expr {$s ne "" && [dict get $s work] eq "running" && ![dict get $s own]} }
 
 # 1 when there is nothing to order: the work has begun, or all is here.

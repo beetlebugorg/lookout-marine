@@ -189,9 +189,9 @@ proc chart::Before {view} {
 }
 
 # The charts of the place FOR came sooner. A later place asks again.
-proc chart::Arrived {for state coming} {
+proc chart::Arrived {for state loading} {
     variable due
-    if {$state ne "ok" || $coming || $due ne $for} return
+    if {$state ne "ok" || $loading || $due ne $for} return
     Known $due
     set due ""
     Tell
@@ -313,7 +313,7 @@ proc chart::State {} {
     lassign [::lookout::chart state] state reason
     Look
     variable due
-    if {$due ne ""} { ::lookout::chart coming -command [list chart::Arrived $due] }
+    if {$due ne ""} { ::lookout::chart loading -command [list chart::Arrived $due] }
     pick::Whole
     switch $state {
         opening Tell
