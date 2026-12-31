@@ -101,9 +101,9 @@ jobs:
           zig build plugins
           zig build lib -Doptimize=fast
           cd ztk && zig build -Doptimize=safe
-      # The charts of Maryland in charts/, for each scene but `bay`, and those of
-      # California in charts-california/, for `bay` (San Francisco). The new ones
-      # of NOAA replace those of one state in the list.
+      # The charts of Maryland in charts/, for each scene but those of the bay, and
+      # those of California in charts-california/, for `bay` and `bay-alarm` (San
+      # Francisco). The new ones of NOAA replace those of one state in the list.
       - name: The charts
         env:
           CHARTS: ${{ inputs.charts || 'list' }}
@@ -130,9 +130,9 @@ jobs:
           # San Francisco, in a home of its own with the charts of California.
           if [ -d "$RUNNER_TEMP/charts-california/ENC_ROOT" ]; then
             CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png" prepare
-            CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png" bay
+            CELLS="$RUNNER_TEMP/charts-california/ENC_ROOT" sh design/guide.sh "$RUNNER_TEMP/home-california" "$RUNNER_TEMP/png" bay bay-alarm
           else
-            echo "The list names no charts of California, so the scene \`bay\` did not run." >> "$GITHUB_STEP_SUMMARY"
+            echo "The list names no charts of California, so the scenes \`bay\` and \`bay-alarm\` did not run." >> "$GITHUB_STEP_SUMMARY"
           fi
           # The two drawings of the parts. A part that is gone, or a list in the guide
           # with other names, makes the run red.
