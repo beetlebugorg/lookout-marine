@@ -1,7 +1,8 @@
 # The boat and the ships of the pictures of the guide: an NMEA 0183 server, which
 # guide.sh starts. All of them are made up. SCENE is the third word:
 #   bay     the boat comes in from the ocean, before the Golden Gate Bridge, and
-#           three ships pass far off. It keeps to the southern lane, as a sailor does
+#           three ships pass far off. It keeps to the southern lane, as a sailor does.
+#           It lies beside the 88 of the chart, so the depth and the chart agree
 #   bay-alarm   one of these ships comes close
 #   sail    the boat goes north in the harbor of Annapolis, and three ships pass far off
 #   alarm   one of the ships comes close
@@ -47,7 +48,7 @@ set began [clock milliseconds]
 proc boat {} {
     global scene anchor began
     if {$scene in {sail alarm ships line}} { return {38.9670 -76.4568 5.0 335 335 6.9} }
-    if {$scene in {bay bay-alarm}} { return {37.8128 -122.4895 5.0 66 66 63.0} }
+    if {$scene in {bay bay-alarm}} { return {37.8122 -122.4921 5.0 66 66 88.0} }
     set t [expr {([clock milliseconds] - $began) / 1000.0}]
     # Once to and fro in 12 seconds, 34 m from the anchor. The wind is from the north.
     set swing [expr {55 * sin($t * 0.52)}]
@@ -64,8 +65,8 @@ proc all {} {
     append text [line HEHDT,[format %.1f $heading],T][line SDDPT,$depth,0.0]
     switch $scene {
         sail  { append text [ship 899000001 "TEST SHIP A" 38.9850 -76.4350 6.5 100][ship 899000002 "TEST SHIP B" 38.9560 -76.4690 4.0 215][ship 899000003 "TEST SHIP C" 38.9722 -76.4400 0 0] }
-        bay   { append text [ship 899000001 "TEST SHIP A" 37.8215 -122.4640 9.0 75][ship 899000002 "TEST SHIP B" 37.8060 -122.5080 6.0 240][ship 899000003 "TEST SHIP C" 37.8290 -122.4560 0 0] }
-        bay-alarm { append text [ship 899000001 "TEST SHIP A" 37.8196 -122.4790 6.0 215][ship 899000002 "TEST SHIP B" 37.8060 -122.5080 6.0 240][ship 899000003 "TEST SHIP C" 37.8290 -122.4560 0 0] }
+        bay   { append text [ship 899000001 "TEST SHIP A" 37.8215 -122.4640 9.0 75][ship 899000002 "TEST SHIP B" 37.8060 -122.5080 6.0 240][ship 899000003 "TEST SHIP C" 37.8284 -122.4586 0 0] }
+        bay-alarm { append text [ship 899000001 "TEST SHIP A" 37.8190 -122.4816 6.0 215][ship 899000002 "TEST SHIP B" 37.8060 -122.5080 6.0 240][ship 899000003 "TEST SHIP C" 37.8284 -122.4586 0 0] }
         alarm { append text [ship 899000001 "TEST SHIP A" 38.9752 -76.4635 6.0 150][ship 899000002 "TEST SHIP B" 38.9560 -76.4690 4.0 215][ship 899000003 "TEST SHIP C" 38.9722 -76.4400 0 0] }
         ships {
             append text [ship 899000001 "TEST SHIP A" 38.9930 -76.4710 6.0 160][ship 899000002 "TEST SHIP B" 38.9890 -76.4300 7.0 255]
