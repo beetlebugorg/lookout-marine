@@ -956,7 +956,7 @@ html:not([data-theme="light"])  {
 
 .lm-shot img {
   width: 100%;
-  aspect-ratio: 1600 / 1021;
+  aspect-ratio: 10 / 7;
   object-fit: cover;
   display: block;
   border: var(--hairline) solid var(--border-panel);
@@ -1093,19 +1093,26 @@ html:root { --bb-search-w: clamp(150px, 100vw - 820px, 320px); }
   .bb-top .bb-logo { font-size: 16px; }
 }
 
-/* The picture of the app beside the words, both in the first screen. On a narrow
-   screen the picture comes first. Its shape is the one of the file,
-   so nothing moves when it loads. */
-.lm-landing .lm-hero { display: grid; grid-template-columns: minmax(340px, 5fr) minmax(0, 8fr); align-items: center; gap: 32px; height: auto; min-height: 560px; padding: 32px max(var(--lm-landing-pad), calc((100% - 1320px) / 2)); }
+/* The picture of the app beside the words, both in the first screen. The card has
+   the height of its words, and the picture takes the same height at each width.
+   chart-tall.webp is taller than the card ever is, and it stands on its lower edge:
+   the bar and the boat stay, and only water at the top goes out of sight. On a
+   narrow screen the picture comes first, whole, and in the shape of its file. */
+.lm-landing .lm-hero { display: grid; grid-template-columns: minmax(420px, 9fr) minmax(0, 13fr); align-items: stretch; gap: 32px; height: auto; min-height: 560px; padding: 32px max(var(--lm-landing-pad), calc((100% - 1320px) / 2)); }
 .lm-landing .lm-hero__panel { position: relative; left: auto; top: auto; width: auto; padding: 28px 24px 24px; }
 .lm-landing .lm-hero__sounding { display: none; }
 .lm-film { position: relative; z-index: 1; margin: 0; }
 .lm-film img { display: block; width: 100%; height: auto; aspect-ratio: 10 / 7; background: var(--chart-depdw); border: var(--hairline) solid var(--border-panel); border-radius: var(--radius-12); box-shadow: var(--shadow-panel); }
-@media (min-width: 901px) and (max-width: 1240px) {
+.lm-landing .lm-hero__title { margin-bottom: var(--space-7); }
+@media (min-width: 1061px) {
+  .lm-landing .lm-hero { min-height: 0; }
+  .lm-film img { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; object-fit: cover; object-position: 50% 100%; }
+}
+@media (min-width: 1061px) and (max-width: 1240px) {
   .lm-landing .lm-hero { gap: 20px; }
   .lm-landing .lm-hero__title { font-size: 36px; }
 }
-@media (max-width: 900px) {
+@media (max-width: 1060px) {
   .lm-landing .lm-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; min-height: 0; }
   .lm-landing .lm-film { order: -1; }
 }

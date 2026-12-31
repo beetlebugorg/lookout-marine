@@ -2,18 +2,20 @@
 
 **A chartplotter for your own computer, with the free official charts of NOAA.**
 
-![Pearl Harbor in Lookout on a Mac, drawn from the free charts of NOAA, with the depths for a boat with a draft of 1.8 m](assets/readme/harbor.webp)
+![San Francisco Bay in Lookout: a boat sails toward the Golden Gate Bridge, on the free charts of NOAA](https://beetlebug.org/lookout-marine/img/chart.webp)
+
+The pictures show the new beta. The version to download today, 0.3.0, still looks different.
 
 > **Not for navigation.** Lookout is a prototype. Nobody has certified it. Always have official charts aboard.
 
-You choose your waters in the United States, and Lookout gets the charts and draws them by the rules of the IHO. You type the draft of your boat, and dark blue is where it must not go.
+You choose your waters in the United States, and Lookout gets the charts and draws them by the rules of the IHO. You type the draft of your boat, and dark blue is water that is too shallow for it.
 
 It is one app, the same on a Mac, on Linux, on a Raspberry Pi, and on Windows.
 
 <table>
   <tr valign="top">
-    <td><img src="assets/readme/night.webp" alt="The harbor of Annapolis in the colors for the night, with the position, speed, course, and depth of the boat"><br><b>At night</b> the whole app goes dark, the bar too.</td>
-    <td><img src="assets/readme/alarm.webp" alt="Two alarms at the foot of the chart: a ship passes very close, and a person is in the water"><br><b>When a ship comes too close,</b> or a person is in the water, you see it and hear it.</td>
+    <td><img src="https://beetlebug.org/lookout-marine/img/night.webp" alt="The same water in the colors for the night, with the position, speed, and depth of the boat"><br><b>At night</b> the whole app goes dark, the bar too.</td>
+    <td><img src="https://beetlebug.org/lookout-marine/img/alarm.webp" alt="A red alarm at the top of the chart: a ship passes very close"><br><b>When a ship with AIS comes too close,</b> or a person is in the water, you see it and hear it.</td>
   </tr>
 </table>
 
@@ -22,7 +24,7 @@ It is one app, the same on a Mac, on Linux, on a Raspberry Pi, and on Windows.
 - **Charts.** NOAA charts for the waters you choose, your own S-57 cells, and native S-101 datasets. Raster charts (MBTiles, BSB/KAP) go below them, and online charts come from a link.
 - **Depths for your boat.** The colors and the safety line follow the draft that you type.
 - **Your boat.** Position, course, speed, and depth from NMEA 0183 over TCP or from a Signal K server. When the GPS falls silent, Lookout shows that the position is lost.
-- **Other ships.** AIS ships on the chart, a list with the closest one first, and an alarm for the one that passes too close.
+- **Other ships.** AIS ships on the chart, a list with the closest one first, and an alarm for the one that passes too close. A ship without AIS is not on the chart.
 - **What is that?** Pick a place on the chart, and read what is there in words.
 - **Plugins.** Small WebAssembly programs in a sandbox. Each one names what it wants to reach, and gets no more.
 
@@ -30,7 +32,7 @@ Routes, an anchor watch, tides, and builds for phones are not there yet.
 
 ## Try it
 
-**The first alpha, 1.0.0-alpha1, is not out yet.** The files for a Mac, Linux, a Raspberry Pi, and Windows will be on the [page of the releases](https://github.com/beetlebugorg/lookout-marine/releases), and the [guide](https://beetlebug.org/lookout-marine/) has each step.
+**The beta is not out yet.** The files for a Mac, Linux, a Raspberry Pi, and Windows will be on the [page of the releases](https://github.com/beetlebugorg/lookout-marine/releases), and the [guide](https://beetlebug.org/lookout-marine/) has each step.
 
 You can also build it yourself.
 

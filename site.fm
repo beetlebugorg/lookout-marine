@@ -18,10 +18,11 @@ panel   1
 plugins docs/fm/docusaurus.tcl
 allow   file
 icons   {docs/static/lookout-beacon.svg}
-image   social-preview.png
+image   share.jpg
 assets {
     docs/docs/img                     img
     docs/docs/img/social-preview.png  ""
+    docs/docs/img/share.jpg  ""
     docs/static/kit                   kit
     docs/static/lookout-beacon.svg    ""
     docs/static/lookout-beacon-mono.svg ""
