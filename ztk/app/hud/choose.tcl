@@ -349,6 +349,7 @@ proc choose::show {} {
     foreach class {card docked} { ztk::class $w add $class }
     label $w.title -text Charts -justify left
     button $w.all -text "All charts" -command choose::Open
+    ztk::accessible $w.all -name "All charts"
     button $w.close -image icon-close -width 44 -height 44 -command goto::close
     ztk::accessible $w.close -name "Close the choice of the chart"
     frame $w.row
