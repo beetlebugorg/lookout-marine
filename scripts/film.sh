@@ -6,17 +6,21 @@
 #   sh scripts/film.sh CHARTS FOLDER [DEMO [SECONDS]]
 #
 # CHARTS is a folder of cells, such as ENC_ROOT of the NOAA file for Maryland.
+# SIZE is the window, 1280x800 or such as 390x844, and FORM is mouse or finger:
+#
+#   SIZE=390x844 FORM=finger sh scripts/film.sh CHARTS FOLDER demo/film-phone.demo 20
+#
 # FOLDER gets film.mp4 and film.webp, its first picture, for docs/docs/img, and
 # keeps the prepared charts for the next time. The app runs on an X screen that
 # nobody sees, with settings of its own and no sound. It needs Linux, Xvfb,
 # ffmpeg, and zig-out/bin/lookout of ztk/.
 set -eu
-[ $# -ge 2 ] || { sed -n '4,13p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '4,17p' "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd); charts=$(cd "$1" && pwd)
 mkdir -p "$2/home/run"; out=$(cd "$2" && pwd); demo=${3:-demo/film.demo}; seconds=${4:-60}
-chmod 700 "$out/home/run"; screen=:${SCREEN:-97}; app=; x=
+chmod 700 "$out/home/run"; screen=:${SCREEN:-97}; app=; x=; window=${SIZE:-1280x800}
 trap 'kill $app $x 2>/dev/null || :' EXIT
-Xvfb "$screen" -screen 0 1280x800x24 -nocursor > "$out/x.log" 2>&1 & x=$!
+Xvfb "$screen" -screen 0 "${window}x24" -nocursor > "$out/x.log" 2>&1 & x=$!
 sleep 2
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS ZTK_HEADLESS 2>/dev/null || :
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$out/home/silent.conf"
@@ -37,8 +41,8 @@ if [ ! -e "$out/ready" ]; then
   done
   kill $app; wait $app 2>/dev/null || :; touch "$out/ready"
 fi
-zig-out/bin/lookout demo/play.tcl "$demo" -mouse > "$out/app.log" 2>&1 & app=$!
-ffmpeg -y -loglevel error -f x11grab -draw_mouse 0 -framerate 30 -video_size 1280x800 -i "$screen" -t "$seconds" \
+zig-out/bin/lookout demo/play.tcl "$demo" "-${FORM:-mouse}" -size "$window" > "$out/app.log" 2>&1 & app=$!
+ffmpeg -y -loglevel error -f x11grab -draw_mouse 0 -framerate 30 -video_size "$window" -i "$screen" -t "$seconds" \
   -c:v libx264 -preset ultrafast -crf 6 "$out/take.mkv"
 kill $app; wait $app 2>/dev/null || :
 # START and LENGTH cut the take, in seconds. Look at take.mkv first: the film begins

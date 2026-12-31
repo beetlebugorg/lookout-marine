@@ -45,6 +45,8 @@ check "the demo begins" [until {[winfo exists .demomark]}]
 proc signed {} {
     if {![winfo exists .demomark]} return
     lassign [list [winfo x .demomark] [winfo y .demomark]] x y
+    # Below the edge of the window nobody sees it.
+    if {[winfo ismapped .demomark] && ($x < 0 || $y < 0 || $x + [winfo width .demomark] > [winfo width .] || $y + [winfo height .demomark] > [winfo height .])} { return outside }
     lmap w [winfo children .] {
         if {$w in {.chart .ripple .rest .splash} || [string match .demo* $w] || ![winfo ismapped $w]} continue
         set left [expr {[winfo rootx $w] - [winfo rootx .]}]
@@ -84,7 +86,7 @@ lookout::mariner set soundings on safety-depth 3
 # A tap on the report is the last thing before the demo begins again.
 check "the demo opens a report" [until {[pick::shown]} 40]
 check "it closes the report" [until {![pick::shown]}]
-check "the sign of the demo covers nothing on its way" [expr {$covered eq ""}]
+check "the sign of the demo covers nothing on its way, and is in the window" [expr {$covered eq ""}]
 set last $demo::line
 check "it begins again" [until {$demo::line < $last} 90]
 check "with the settings of the person" [expr {[lookout::mariner get] eq $mine}]
@@ -97,7 +99,7 @@ rest::watch 2000
 check "a demo comes to rest" [until {[rest::state] eq "rest"} 40]
 set last $demo::line
 check "only the chart, its scale, and the numbers are there" [until {![pick::shown] && [winfo ismapped .bar] && ![winfo ismapped .bar.turn]} 2]
-check "the chart follows the boat" [until {[lookout::chart follow]} 5]
+check "the chart follows the boat" [until {[lookout::chart follow] eq "on"} 5]
 set was [lookout::boat position]
 # The sign has a second for the way to its place at the card. From there on it goes with it.
 until 0 1
@@ -111,14 +113,21 @@ rest::watch 0
 check "after the rest it begins again" [until {$demo::round > $round && [rest::state] eq "chart"} 20]
 lookout::mariner set soundings on
 # A report or a card would take the touch, and not the chart.
+set ships {}
+proc listed {} { lookout::table open org.beetlebug.ais targets 1; lookout::table rows org.beetlebug.ais targets -command {apply {{status value args} { set ::ships $value; return }}}; set ::ships }
+demo::do-ship 650 40 160 "test ship"
+check "a ship comes, and the app warns of it" [until {[string match "*TEST SHIP is closing*" [lookout::alert list]]} 30]
+check "it has its name in the list" [until {[string match "*{TEST SHIP} 899000001*" [listed]]} 10]
+foreach alert [lookout::alert list] { lookout::alert ack [dict get $alert id] }
 until {[dict size $demo::down] && [winfo containing [expr {[winfo rootx .] + 100}] [expr {[winfo rooty .] + 150}]] eq ".chart"} 60
 
 ztk::inject . touch down 0 100 150
-check "a real touch ends the demo" [expr {!$demo::playing && ![winfo exists .demomark] && ![winfo exists .demofinger90]}]
+check "a real touch ends the demo" [expr {!$demo::playing && ![winfo exists .demofinger90]}]
 check "the settings of the person are back" [expr {[lookout::mariner get] eq $mine}]
 check "no finger of the demo is left on the chart" [expr {[dict keys $chart::fingers] eq "0"}]
 check "the boat is gone" [until {[info exists ended]} 3]
 check "and nobody can connect to it" [catch { socket 127.0.0.1 10110 }]
+check "the sign stays, as the ship is still there" [expr {[until {0} 8] == 0 && [winfo exists .demomark] && [string match *899000001* [listed]]}]
 set was [lookout::chart view]
 foreach x {120 140 160} { ztk::inject . touch move 0 $x 170; until 0 .05 }
 until 0 .2
@@ -155,5 +164,10 @@ foreach by {-1 1} {
     set now [lindex [lookout::chart view] 2]
     check "two fingers zoom by $by, from [format %.2f $was] to [format %.2f $now]" [expr {abs($now - $was - $by) < .1}]
 }
+
+# No ship is there without the sign. One look at the list is a little old.
+set alone 0
+until {[string match *899000001* [listed]] && ![winfo exists .demomark] && [incr alone] > 50 || ![winfo exists .demomark] && ![string match *899000001* $ships]} 260
+check "the sign goes with the ship, and not before it" [expr {![winfo exists .demomark] && ![string match *899000001* $ships] && $alone < 50}]
 
 exit $failed

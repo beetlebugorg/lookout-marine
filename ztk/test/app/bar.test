@@ -210,6 +210,25 @@ test bar.foot-6 {on a phone the button of the boat is in the line at the foot, a
     set out
 } -result {1 1 1 {chart follow 1} 1 1 1 {chart follow 1}}
 
+test bar.place-7 {a longitude of three digits has air on both sides in a small window too, and one of two digits takes no room for it} -body {
+    set out {}
+    foreach {lon most} {122°29.370'W 1 076°27.978'W 0} {
+        foreach size {700x700 820x1180 1000x700 1280x800} {
+            bar $size
+            # With so many numbers the position gets its least room.
+            hud::chosen {speed depth course heading wind zoom}
+            set ::at "37°48.768'N  $lon"
+            proc ::lookout::format {what args} { dict getdef [list position $::at scale 1:12,000 band Harbor] $what "0.36 nm" }
+            core::tell Boat
+            drive::Settle
+            set left [expr {[winfo width .bar.fix] - [winfo x .bar.fix.text] - [winfo reqwidth .bar.fix.text]}]
+            if {$left < 6} { lappend out "$lon $size: $left points beside the position" }
+            if {$::hud::hundred != $most} { lappend out "$lon $size: hundred $::hud::hundred" }
+        }
+    }
+    join $out \n
+} -cleanup { hud::chosen {} } -result {}
+
 test bar.foot-4 {the longest position is whole at each width, for the boat and for the cross, also with larger text} -setup {
     rename ::letters::scale ::letters::Scale
 } -body {

@@ -25,6 +25,8 @@ namespace eval hud {
     variable since {0 0}
     # 1 in a narrow window: the position is one small line at the foot of the bar
     variable narrow 0
+    # 1 while the longitude in the bar has three digits, as in California
+    variable hundred 0
     # The least age of a position that is lost: the core waits that long.
     variable silent 5
     variable clock ""
@@ -184,7 +186,12 @@ proc hud::Fix {} {
     set written $at
     Set $fix.who -text $who
     Set $fix.far -text $far
-    if {$at ne ""} { set text [Table $at] }
+    if {$at ne ""} {
+        set text [Table $at]
+        # Three digits need more room in a small window. It stays while the position is lost.
+        set three [regexp {\s1\d\d°} $at]
+        if {$three != $::hud::hundred} { set ::hud::hundred $three; after idle {if {[winfo exists .bar]} screen::layout} }
+    }
     # In one line the position of the cross has the sign of the cross.
     if {$narrow} {
         # The time since the loss stands at the top of the bar.
