@@ -4,6 +4,8 @@
 
 ![Pearl Harbor in Lookout on a Mac, drawn from the free charts of NOAA, with the depths for a boat with a draft of 1.8 m](assets/readme/harbor.webp)
 
+The pictures show the new beta. The version to download today, 0.3.0, still looks different.
+
 > **Not for navigation.** Lookout is a prototype. Nobody has certified it. Always have official charts aboard.
 
 You choose your waters in the United States, and Lookout gets the charts and draws them by the rules of the IHO. You type the draft of your boat, and dark blue is where it must not go.
@@ -30,7 +32,7 @@ Routes, an anchor watch, tides, and builds for phones are not there yet.
 
 ## Try it
 
-**The first alpha, 1.0.0-alpha1, is not out yet.** The files for a Mac, Linux, a Raspberry Pi, and Windows will be on the [page of the releases](https://github.com/beetlebugorg/lookout-marine/releases), and the [guide](https://beetlebug.org/lookout-marine/) has each step.
+**The beta is not out yet.** The files for a Mac, Linux, a Raspberry Pi, and Windows will be on the [page of the releases](https://github.com/beetlebugorg/lookout-marine/releases), and the [guide](https://beetlebug.org/lookout-marine/) has each step.
 
 You can also build it yourself.
 
