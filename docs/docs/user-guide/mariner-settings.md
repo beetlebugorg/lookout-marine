@@ -60,8 +60,8 @@ A chart has lines only at some depths, often 2, 5, 10, 20, and 30 meters. With n
 at your number, it draws the next **deeper** one. Ask for 7 m, and you can get the line of
 10 m.
 
-**Shallow water** and **deep water.** Water below the first number has the color of the
-shallowest water. Water from the second number on has the color of the deep. They do not
+**Shallow water** and **deep water.** Water shallower than the first number has the color of
+the shallowest water. Water from the second number on has the color of the deep. They do not
 move the safety line.
 
 **Bold numbers.** Numbers up to this depth are bold. It changes only the
@@ -75,8 +75,9 @@ numbers, and not the colors.
 
 :::warning Colors are no depth sounder
 The colors come from the survey of the chart, for low water. A tide or the wind can
-take the water lower still, and a survey can be old. Lookout does not warn you of
-shallow water ahead.
+take the water lower still, and a survey can be old. Lookout also has an
+[alarm for shallow water](your-boat.md#hearing-an-alarm-for-shallow-water), and it can
+miss a danger too.
 :::
 
 ## Choosing the text
