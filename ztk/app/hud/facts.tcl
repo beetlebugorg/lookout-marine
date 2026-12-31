@@ -13,7 +13,7 @@ namespace eval facts {
     variable page https://charts.beetlebug.org
 }
 
-proc facts::shown {} { expr {$::goto::kind eq "facts" && [winfo exists .goto]} }
+proc facts::shown {} { expr {$::goto::kind eq "facts" && [motion::here .goto]} }
 
 # The question goes out one time for each chart, while the card is open. The answer can come
 # after the card is gone.
@@ -102,7 +102,9 @@ proc facts::Line {} {
     if {![winfo exists $w.chart]} {
         button $w.chart -justify left -anchor w -command facts::show
         ztk::class $w.chart add ofchart
-        grid $w.chart -row 3 -column 0 -columnspan 3 -sticky ew
+        # Above the pictures, so they keep their place when it comes. The Tab key goes the same way.
+        grid $w.chart -row 1 -column 0 -columnspan 3 -sticky ew
+        lower $w.chart $w.row
         # The arrow stands at the edge, and a press on it is one on the line.
         label $w.chart.more -image icon-next
         ztk::accessible $w.chart.more -name "Opens the facts"
@@ -164,12 +166,13 @@ proc facts::show {} {
     variable cell
     variable known
     if {$known eq ""} return
-    page::close
+    screen::Alone .goto
     goto::close
+    motion::end .goto
     set ::goto::kind facts
     set w .goto
     frame $w
-    ztk::class $w add card
+    foreach class {card docked} { ztk::class $w add $class }
     button $w.back -image icon-back -width 44 -height 44 -command {goto::close; choose::show}
     ztk::accessible $w.back -name Back
     label $w.title -text $cell -anchor w

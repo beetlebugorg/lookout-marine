@@ -60,9 +60,9 @@ proc ships::Pressed {} {
     variable part
     variable now
     if {![change::free]} return
-    if {[page::shown]} { set was [lindex $::page::trail 0 0]; page::close; if {$was in {Table}} return }
-    motion::end .page
-    motion::from .page $part
+    # A second press closes what the first one opened.
+    if {[page::shown] && $::page::over eq $part} { page::close; return }
+    page::above $part
     switch [lindex $now 0] {
         nodata { page::open "Boat data" }
         off { page::open Plugins }

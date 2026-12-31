@@ -19,7 +19,7 @@ source [file join [file dirname [file normalize [info script]]] ../app/main.tcl]
 # NAME {WIDTH HEIGHT FINGER {WIDGET NAME SENTENCE ...}}
 set pictures {
     wide {1100 700 0 {
-        .find        "Go to"         "Goes to a position that you type."
+        .bar.goto    "Go to"         "Goes to a position that you type."
         .scale       "Scale"         "The line is as long as the distance beside it."
         .bar.words   "Status line"   "One thing that Lookout tells you."
         .bar.turn    "Settings"      "Your charts, your instruments, the colors, and all else that you can change."
@@ -33,7 +33,7 @@ set pictures {
         .compass     "North"         "The needle points north. A press turns north up again."
     }}
     phone {390 720 1 {
-        .find        "Go to"         "Goes to a position that you type."
+        .bar.goto    "Go to"         "Goes to a position that you type."
         .what        "Lookout line"  "Names what lies under the cross. A press opens the report."
         cross        "Cross"         "Marks the middle. Move the chart until a thing is under it."
         .scale       "Scale"         "The line is as long as the distance beside it."
@@ -95,7 +95,7 @@ proc draw {name wide high parts} {
         lassign $b x0 y0 x1 y1
         set near [lindex [lsort -real -index 0 [list [list $x0 left] [list [expr {$wide - $x1}] right] [list [expr {$high - $y1 + ($part in {.scale} ? 9999 : 0)}] foot]]] 0 1]
         # The line of a part in the bar goes down, and must not cross another part.
-        if {$part in {.find .what}} {
+        if {$part in {.what}} {
             set near top
         } elseif {$part in {.follow .compass} || [string match .bar* $part]} {
             set near foot

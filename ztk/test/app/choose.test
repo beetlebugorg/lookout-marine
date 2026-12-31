@@ -89,7 +89,7 @@ test choose.cell-6 {with no number in the bar the chart keeps its width in each 
         set c .bar.chart
         lappend wide [winfo width $c]
         # The buttons stay at the right end.
-        lappend out [hud::bare] [expr {[winfo rootx .follow] - [winfo rootx $c] - [winfo width $c] > 200}] [expr {[winfo rootx .bar] + [winfo width .bar] - [winfo rootx .compass] - [winfo width .compass] < 20}]
+        lappend out [hud::bare] [expr {[winfo rootx .follow] - [winfo rootx $c] - [winfo width $c] > 200}] [expr {[winfo rootx .bar] + [winfo width .bar] - [winfo rootx .bar.turn] - [winfo width .bar.turn] < 20}]
     }
     concat $out [expr {[lindex $wide 0] == [lindex $wide 1]}]
 } -result {1 1 1 1 1 1 1}

@@ -18,14 +18,14 @@ foreach early {0 20 60 120 200 340} {
         .bar.turn invoke; wait 900
         .bar.turn invoke; wait $early
         .bar.turn invoke; wait 900
-        list [page::at] [winfo exists .page.cover] [winfo width .page] [expr {[winfo y .page] + [winfo height .page] <= [winfo y .bar]}]
-    } -cleanup rest -result {Settings 0 378 1}
+        list [page::at] [winfo width .page] [expr {[winfo y .page] + [winfo height .page] <= [winfo y .bar]}]
+    } -cleanup rest -result {Settings 378 1}
     test quick.key-$early "closed, and another page by its key $early ms later: it stands in its place" -setup { moving phone } -body {
         .bar.turn invoke; wait 900
         .bar.turn invoke; wait $early
         page::open Charts; wait 900
-        list [page::at] [winfo exists .page.cover] [winfo width .page]
-    } -cleanup rest -result {Charts 0 378}
+        list [page::at] [winfo width .page]
+    } -cleanup rest -result {Charts 378}
     test quick.goto-$early "closed, and Go to a place $early ms later: the page does not come over it" -setup { moving phone } -body {
         .bar.turn invoke; wait 900
         .bar.turn invoke; wait $early

@@ -53,7 +53,7 @@ The chart in the bar also has a button for the picture:
   the picture, or to take it off. They are blue while your chart lies there.
 
 The chart comes into the bar with your first raster chart, and stays there. You can
-[take it out](chart-window.md#choosing-the-numbers-in-the-bar). Without it, the name of the
+[take it out](chart-window.md#choosing-what-stands-in-the-bar). Without it, the name of the
 picture shows above the bar when there is one for the water in view. It has the word **off**
 when the picture is off. Press the name for the list.
 

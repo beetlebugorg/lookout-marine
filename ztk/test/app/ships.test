@@ -250,7 +250,7 @@ test bar.scale-1 {a tap on the scale asks for another one, and one beside it bel
     set out
 } -result {scale {} {}}
 
-test bar.goto-1 {the position opens "Go to a place" on the bar, and the search has all charts} -body {
+test bar.goto-1 {the position opens "Go to a place" on the bar, and the button beside the settings opens it too} -body {
     set out {}
     foreach size {320x568 390x844 1280x800} {
         fleet $size {}
@@ -262,7 +262,7 @@ test bar.goto-1 {the position opens "Go to a place" on the bar, and the search h
         goto::close
     }
     lsort -unique $out
-} -result {{0 0 1 0} {0 1}}
+} -result {{0 1 1 1} {1 1}}
 
 test bar.alarm-1 {what opens on the bar never lies on an alarm at the foot} -body {
     set bad {}
