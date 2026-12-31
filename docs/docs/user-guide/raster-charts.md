@@ -66,7 +66,7 @@ Ctrl+I goes to the next picture, then to none.
 ## Grouping pictures by their maker
 
 Files of one maker belong together, and show as one picture. Lookout takes the
-maker from the name of the file, such as ArcGIS, Bing, or Google.
+maker from the name of the file.
 
 Of two makers for the same water, one shows at a time. Pictures of other waters
 stay as they are.
