@@ -238,7 +238,7 @@ proc facts::Web {} {
 
 # The lines break at the width of the card (screen::layout).
 proc facts::wrap {room} {
-    letters::whole .goto.title [expr {$room - 137}] 20
+    letters::whole .goto.title [expr {$room - 144}] 20
     set b .goto.view.facts
     set most [expr {$room - 40}]
     set names 0
