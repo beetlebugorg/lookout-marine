@@ -518,6 +518,24 @@ test bar.scale-1 {the scale stands on the chart just above the bar at each size,
     lappend out [bindtags .scale]
 } -result {{LookoutChart all}}
 
+test bar.scale-4 {in a wide window a zoom moves nothing in the bar, and the longest scale is whole} -body {
+    set out {}
+    foreach size {1024x768 1280x800} {
+        bar $size
+        set places {}
+        set t .bar.scale.text
+        foreach n {12000 7138165 14271769 120000000 12000} {
+            set ::core::scale $n.0
+            core::tell View
+            drive::Settle
+            lappend places [lmap w {.bar.scale .bar.numbers.speed .bar.numbers.depth} { box $w }]
+            if {[string map {1: "" , ""} [$t cget -text]] != $n || [winfo reqwidth $t] > [winfo width $t]} { lappend out "$size [$t cget -text]: [winfo reqwidth $t] in [winfo width $t]" }
+        }
+        if {[llength [lsort -unique $places]] != 1} { lappend out "$size moves: [lsort -unique $places]" }
+    }
+    set out
+} -result {}
+
 test bar.scale-2 {the scale is quiet, a zoom makes it clear with its number for two seconds, and the way of the boat does not} -body {
     bar 390x844
     set look { list [expr {"quiet" in [ztk::class .scale]}] [.scale itemcget says -text] }
