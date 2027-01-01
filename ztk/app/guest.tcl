@@ -469,14 +469,26 @@ proc guest::Silent {id on} {
     after cancel plugin::Hear
     after idle plugin::Hear
 }
+# The words for the plugins that should raise alarms and can not, or "": first one that
+# stopped just now, then one that did not start, then one whose file changed.
 proc guest::Silence {} {
     variable silent
     variable allowed
-    # An installed plugin that did not start, or whose file changed: the ID is the name of the file.
-    set off [dict map {id about} $::package::lost { lindex $about 0 }]
-    dict for {path name} $::package::changed { dict set off [file rootname [file tail $path]] $name }
-    dict for {id name} $off { if {[dict getdef $allowed $id alarm 0]} { return "[string range $name 0 29] does not run: no alarm from it" } }
-    foreach id [dict keys $silent] { return "[string range [Name $id] 0 29] stopped: no alarm from it now" }
+    set mute [dict map {id on} $silent { list [Name $id] stopped " now" }]
+    dict for {id about} $::package::lost { if {[dict getdef $allowed $id alarm 0] && ![dict exists $mute $id]} { dict set mute $id [list [lindex $about 0] "does not run" ""] } }
+    # The app gave each file the ID for a name.
+    dict for {path name} $::package::changed {
+        set id [file rootname [file tail $path]]
+        if {[dict getdef $allowed $id alarm 0] && ![dict exists $mute $id]} { dict set mute $id [list $name "does not run" ""] }
+    }
+    if {$mute eq ""} return
+    lassign [lindex [dict values $mute] 0] name how now
+    set more [expr {[dict size $mute] - 1}]
+    set text [expr {$more ? "$how, and $more more: no alarm from them" : "$how: no alarm from it$now"}]
+    # A phone has room for some 54 letters, and the end must not be what goes.
+    set room [expr {max(8, 53 - [string length $text])}]
+    if {[string length $name] > $room} { set name "[string trimright [string range $name 0 $room-2]]…" }
+    return "$name $text"
 }
 
 # The boat needs its position and its alarms, so a plugin that works with no panel starts

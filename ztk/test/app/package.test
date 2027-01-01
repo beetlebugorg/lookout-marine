@@ -209,6 +209,27 @@ test package-5.9 {an installed plugin whose file changed says that no alarm come
     lappend out $::package::changed [guest::Silence]
 } -cleanup { page::close; guest::Rest org.example.tides; drive::reset } -result {Tides {} Tides {Tides does not run: no alarm from it} {} {}}
 
+test package-5.10 {with more than one plugin that raises no alarm, the line names the one that stopped first} -setup clean -body {
+    set out [list [guest::Silence]]
+    foreach id {org.example.surf org.example.wind} { guest::allow $id alarm }
+    set ::package::changed [dict create [file join $::package::folder org.example.wind.lkplug] Wind]
+    lappend out [guest::Silence]
+    set ::package::lost {org.example.surf {Surf "Its file is gone."} org.example.view {View "Its file is gone."}}
+    lappend out [guest::Silence]
+    guest::offer {id org.example.tides name Tides rights alarm origin installed work 1} ""
+    dict set ::guest::silent org.example.tides 1
+    lappend out [guest::Silence]
+    set ::package::changed {}
+    lappend out [guest::Silence]
+    # One that the person uninstalled, and one with no right to alarms, count for nothing.
+    set ::package::lost {org.example.view {View "Its file is gone."}}
+    lappend out [guest::Silence]
+    # A long name gets shorter, and not the words about the alarm.
+    dict set ::package::lost org.example.surf {{Tides and currents of the whole coast} "Its file is gone."}
+    set ::guest::silent {}
+    lappend out [guest::Silence]
+} -cleanup { set ::guest::silent {}; drive::reset } -result {{} {Wind does not run: no alarm from it} {Surf does not run, and 1 more: no alarm from them} {Tides stopped, and 2 more: no alarm from them} {Tides stopped, and 1 more: no alarm from them} {Tides stopped: no alarm from it now} {Tides and currents of… does not run: no alarm from it}}
+
 # A plugin in Tcl with the module of the app. TEXT is its main.tcl.
 proc scripted {origin more text} {
     set path [author $more]
