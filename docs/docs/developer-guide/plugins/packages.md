@@ -23,8 +23,7 @@ A plugin can do nothing until the person says yes. Then it can do what its manif
 - **Ask for what you use, and no more.** The person reads each line before the yes.
 - The person can switch off each right later. The work part then starts again, and a call without its right fails. A good plugin goes on with less.
 - An update that wants more asks again. A new host is more too.
-- The yes is for exactly the files that the person saw: the manifest and the code. When another program changes an installed plugin, Lookout does not run it, and the page Plugins asks again. Only a plugin that runs from your own folder starts again with no question.
-- This protects against a changed file. A program that runs as the same person can also change the settings of Lookout, where the yes stands.
+- The yes is for exactly the files that the person saw: the manifest and the code. When another program changes an installed plugin, Lookout does not run it, and the page Plugins asks again. Only a plugin that runs from your own folder starts again with no question. This finds a changed file. It is no shield against a program that runs as the same person: such a program can change the settings of Lookout too, and the yes stands there.
 
 ## The record of what a plugin did
 
@@ -52,8 +51,6 @@ An alarm of your plugin starts with "Plugin", its name, and its id. So the perso
 
 The panel runs in the thread of the window, so a slow panel stops all else in Lookout, also an alarm. Put long work into the work part.
 
-A panel uses the functions of ztk, and it runs no Tcl. So `call` of `tk.wit` always fails, and `set-var` is the only way to give a variable to a widget.
-
 After a fault, the work part starts again after 1, 5, and 30 seconds. Then Lookout says that it stopped, and the person can start it again.
 
 ## The manifest
@@ -65,19 +62,21 @@ After a fault, the work part starts again after 1, 5, and 30 seconds. Then Looko
 | `version` | Three numbers. An older version than the one that is there gets a warning |
 | `api` | The version of the interface that you use, `1.0.0` |
 | `rights`, `hosts` | What it may do, and where. 20 hosts at most for each right |
-| `work` | `true` for a module with `work_init` |
-| `panel` | `{"height": 330}` for a module with `app_init` |
+| `work` | `true` for a plugin with a work part |
+| `panel` | `{"height": 330}` for a plugin with a panel part. The number is its height at the start |
 | `settings` | Read [Settings](settings.md) |
 
 A wrong manifest gets one sentence that says what is wrong. An unknown key is wrong too, so a typing mistake does not stay hidden.
 
 ## Making a package
 
-A package is a zip file with the ending `.lkplug`, and two files are in it: `manifest.json` and `plugin.wasm`. `ztk/plugins/make.sh` makes one, and so does each zip program:
+A package is a zip file with the ending `.lkplug`, and two files are in it: `manifest.json` and `main.tcl`. Each zip program makes one:
 
 ```sh
-zip tides.lkplug manifest.json plugin.wasm
+zip tides.lkplug manifest.json main.tcl
 ```
+
+A [plugin in Zig](zig.md) has `plugin.wasm` in place of `main.tcl`, and `ztk/plugins/make.sh` makes its package.
 
 The person opens the file with Lookout, drops it on the chart, or presses "Install a plugin…" on the page "Plugins". Lookout keeps a copy, so the file can go.
 

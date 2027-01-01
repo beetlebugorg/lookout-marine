@@ -1,0 +1,18 @@
+{
+  "id": "org.example.sounder",
+  "name": "My sounder",
+  "version": "1.0.0",
+  "api": "1.0.0",
+  "rights": ["tcp", "write-boat"],
+  "hosts": {"tcp": ["local"]},
+  "work": true,
+  "settings": [
+    {"key": "connections", "label": "Connections", "kind": "list", "max": 8, "add": "Add a sounder", "switch": "enabled",
+     "fields": [
+       {"key": "name", "label": "Name", "kind": "text", "optional": true},
+       {"key": "host", "label": "Address", "kind": "text"},
+       {"key": "port", "label": "Port", "kind": "number", "min": 1, "max": 65535, "default": 10110},
+       {"key": "enabled", "label": "On", "kind": "switch", "default": true}
+     ]}
+  ]
+}

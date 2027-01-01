@@ -99,7 +99,7 @@ Many boats have no AIS, so keep a lookout with your eyes too.
 **Settings** always stays at the right end. While the chart is turned, **North** is in the bar,
 also when you took it out.
 
-Switch **Words under the signs** off, and the buttons show only their signs. The bar is a little
+Switch **Words under the symbols** off, and the buttons show only their symbols. The bar is a little
 lower then. The numbers and the position keep their names.
 
 **Day and night** is a button for the colors. It is not in the bar until you put it there.
@@ -148,9 +148,9 @@ as a whole. Do not take gray ground for free water.
 ## Using a small window or a phone
 
 A narrow window has the settings, the position, and the buttons for your boat and for north
-in one line at the foot of the bar. There they are signs with no word. The ships and the chart
+in one line at the foot of the bar. There they are symbols with no word. The ships and the chart
 have a line at the top of it. The position of the cross has the
-sign of the cross. In each window a warning has a line of its own at the top of the bar.
+symbol of the cross. In each window a warning has a line of its own at the top of the bar.
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)
 
@@ -161,7 +161,7 @@ sign of the cross. In each window a warning has a line of its own at the top of 
 5. **AIS.** The ship that comes closest, and how many there are.
 6. **Sensors.** What your boat sends, or the numbers that you choose.
 7. **Go to.** The magnifying glass with a pin in it. Type a position, and the chart shows that place.
-8. **Position.** Of the cross or of your boat. The sign before it shows which.
+8. **Position.** Of the cross or of your boat. The symbol before it shows which.
 9. **Boat.** Shows your boat, and keeps it on the screen.
 10. **North.** The needle points north. Press it to choose what is at the top of the chart.
 11. **Settings.** Charts, Boat data, the colors, and more.

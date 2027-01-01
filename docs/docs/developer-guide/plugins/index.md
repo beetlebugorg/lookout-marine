@@ -8,7 +8,9 @@ A plugin adds something of your own to Lookout: a panel, a line on the chart, a 
 
 ![The plugin of the guide: a ring around the boat, and its panel](../../img/plugin-ring.webp)
 
-[Build your first plugin](build-your-first.md) makes the ring of this picture in 54 lines.
+**A plugin is two text files: a manifest, and a script in Tcl.** You need no compiler. Save the script, and Lookout runs the new one at once.
+
+[Build your first plugin](build-your-first.md) makes the ring of this picture in 43 lines.
 
 ## What a plugin can do
 
@@ -21,15 +23,16 @@ A plugin adds something of your own to Lookout: a panel, a line on the chart, a 
 | Give the person something to choose | [Settings](settings.md) |
 | Hand your plugin to somebody else | [Rights and packages](packages.md) |
 | Look up a function | [Plugin reference](reference.md) |
+| Draw thousands of things, or decode a fast stream | [Plugins in Zig](zig.md) |
 
 ## The two parts of a plugin
 
-A plugin is one WebAssembly module and one file `manifest.json`. The module can have two parts, and you can leave one out.
+The script can have two parts, and you can leave one out.
 
 ```
  the boat ──► work part ── tell ──► panel part
               always runs            runs while its panel is open
-              `work_init`            `app_init`
+              `lookout::work`        `lookout::panel`
                  │                      │
                  ├─ the chart           ├─ widgets
                  ├─ alarms              ├─ the chart
@@ -37,12 +40,12 @@ A plugin is one WebAssembly module and one file `manifest.json`. The module can 
 ```
 
 - **The work part** runs from the start of the app to its end, in a thread of its own. It has no widgets. A slow plugin cannot hold up the chart.
-- **The panel part** runs while the person has the panel open. It has the widgets of ztk too.
+- **The panel part** runs while the person has the panel open. It has widgets too, such as a label and a button.
 - Each part has a memory of its own. They talk with `tell`.
 
 ## What Lookout does for you
 
-- It draws your lines and signs, and moves them with the chart. Your plugin does nothing while a finger moves the chart.
+- It draws your lines and symbols, and moves them with the chart. Your plugin does nothing while a finger moves the chart.
 - It changes the colors at night.
 - It writes each number in the units of the person.
 - It says when a value is too old to use.
@@ -62,4 +65,6 @@ The interface is `lookout:plugin@1.0.0`. It can still change until the first rel
 - **A change that breaks a plugin makes version 2.0.0.** Lookout refuses a plugin for another first number, or for a newer version than its own, before any of its code runs.
 - **To close a security hole, a function can give less or refuse in any version.** It keeps its name and its types, and the release notes say it. So check the result of each call.
 
-You write a plugin in any language that makes WebAssembly. The module `lookout` for Zig is in `ztk/plugins/lookout`, and this guide uses it. For another language, read [Plugin reference](reference.md): each function is an import of the WebAssembly module `lookout`.
+## When to write a plugin in Zig
+
+Write your plugin in Tcl first. Zig is for the few that need the top speed, such as one that draws each ship of a busy harbor. The functions are the same, so you can move a plugin later. Read [Plugins in Zig](zig.md).

@@ -24,7 +24,7 @@ proc bar::Page {} {
         page::apart on [hud::title $id] "[hud::title $id] in the bar"
     }
     page::head "How it looks"
-    page::on "Words under the signs" "In a wide window. The numbers keep their names" [hud::words] bar::Words
+    page::on "Words under the symbols" "In a wide window. The numbers keep their names" [hud::words] bar::Words
     page::buttons {{"Let Lookout choose" bar::Auto}}
 }
 

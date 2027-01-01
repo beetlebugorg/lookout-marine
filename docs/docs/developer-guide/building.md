@@ -1,7 +1,7 @@
 ---
 id: building
 title: Building Lookout
-sidebar_position: 2
+sidebar_position: 3
 ---
 
 # Building Lookout

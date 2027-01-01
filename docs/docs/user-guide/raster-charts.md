@@ -38,7 +38,7 @@ Outside of the picture, and in its holes, you see the whole ENC.
 ## Choosing which picture shows
 
 Press the chart in the bar. A card opens with your favorites side by side. Each has a small
-picture or a sign. Press one, and it shows. The place of the chart stays the same.
+picture or a symbol. Press one, and it shows. The place of the chart stays the same.
 
 - **Your charts** is the chart that Lookout draws from the charts on this device. When they are
   all off, its picture is gray and has the word **Off**. Press it, and they are on again.

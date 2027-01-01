@@ -12,6 +12,7 @@
 | `make.sh` | Builds a plugin from a folder, and its package |
 | `reference.tcl` | Writes the reference page of the guide from the WIT file |
 | `ring/` | The first plugin of the guide. It is no part of the app |
+| `tcl/` | The module that runs a plugin in Tcl, and three plugins: `ring`, `test-boat`, and `sounder`. `tcl/links.tcl` is `lookout::links`, as `lookout/links.zig` is for Zig. `zig build guests` builds the module too |
 | `lookout.tcl`, `lookout/` | Writes the Zig module from the two WIT files, with their comments |
 | `wind/` | The wind panel, 110 lines. `../app/guests` has its manifest |
 | `laylines/` | The laylines, 98 lines |
@@ -23,6 +24,8 @@
 | `../app/guest/package.tcl` | A plugin from a file: the checks, the question, and its place on the disk |
 | `../app/guest/record.tcl` | The record of what each plugin did |
 | `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
+
+Use exactly Zig 0.17.0, from [ziglang.org](https://ziglang.org/download/): another version gives other bytes, so nobody could check a package against the source.
 
 `zig build` in `ztk/` builds the plugins of the app, and `zig build guests` only them. Both write them into `../app/guests`, where `ztk test` reads them. Git has no wasm file:
 

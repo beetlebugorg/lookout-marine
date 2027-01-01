@@ -35,62 +35,65 @@ The manifest names each host, and the person sees them before the yes:
 
 ## Keeping the connections of the person
 
-The module `lookout` does the work for a list of connections. It dials each one, tries again after 2 seconds, and drops one that is silent for 30 seconds. It also writes the state of each one on the page.
+`lookout::links` does the work for a list of connections. Write this as `main.tcl`:
 
-```zig
-const std = @import("std");
-const lookout = @import("lookout");
+```tcl
+# A sounder that sends the depth over TCP: one number in meters on each line.
+package require lookout
 
-const Links = lookout.Links(struct {
-    /// The key of the list in the manifest
-    pub const list = "connections";
-    /// What the plugin keeps for each connection
-    pub const State = struct {};
+lookout::work {
+    lookout::links connections -line depth
+}
 
-    pub fn data(link: *Links.Link, bytes: []const u8) void {
-        const meters = std.fmt.parseFloat(f64, std.mem.trim(u8, bytes, " \r\n")) catch return;
-        _ = lookout.boat.publish(link.id(), &.{"environment.depth.belowTransducer"}, &.{meters}, 0);
-        link.count(1);
-    }
-});
-
-export fn work_init() void {
-    Links.start();
+proc depth {id line} {
+    if {![string is double -strict $line]} return
+    lookout::publish $id environment.depth.belowTransducer $line 0
 }
 ```
 
-This one takes each piece as one number. A real stream comes in pieces of any length, and a line can be cut in two. Keep the rest in `State` until its end comes, as `plugins/nmea0183/work.zig` does.
+`connections` is the key of the list in the manifest. Lookout calls `depth` for each whole line that comes, with the ID of the connection first. For each connection, `lookout::links`
+
+- dials the host and the port, and tries again 2 seconds after it ends,
+- drops one that is silent for 30 seconds,
+- dials again when the person changes the address, and ends it when they switch it off,
+- writes its state on the page of the plugin, such as "2 msg/s".
+
+With `-data` in place of `-line`, you get each piece as it comes, and count with `lookout::link count $id`. To send something, such as a question to an instrument, use `lookout::link send $id "text\n"`. Each option stands in the [Plugin reference](reference.md#short-forms).
 
 ## Giving values to the boat
 
-- `publish(source, paths, values, age)` gives all of them together.
-- The source is the id of the connection. Lookout takes the first good source, in the order of the person.
-- **`age` must be true.** A server can send a value that is an hour old. Say so, and nobody takes it for a live one.
-- NaN takes a value back, as when the sounder has no bottom.
-- `publishPosition` is for the position, so latitude and longitude always belong together.
-- `shipPublish` gives a ship.
+- `lookout::publish SOURCE PATHS VALUES AGE` gives all of them together.
+- **SOURCE is the ID of the connection.** Lookout takes the first good source, in the order of the person.
+- **AGE must be true.** It is in seconds. A server can send a value that is an hour old. Say so, and nobody takes it for a live one.
+- `NaN` takes a value back, as when the sounder has no bottom.
+- `lookout::publish-position` is for the position, so latitude and longitude always belong together.
+- `lookout::ship-publish` gives a ship.
 
 ## Getting something from the internet
 
-```zig
-const lookout = @import("lookout");
-const boat = lookout.boat;
-var room: [65536]u8 = undefined;
+```tcl
+package require lookout
 
-export fn work_init() void {
-    _ = boat.httpGet("https://tides.example.org/annapolis.json", answer);
-}
+lookout::work { ask }
 
-fn answer() void {
-    if (boat.eventNet() != .closed) return;
-    if (boat.eventStatus() != 200) return boat.status("main", .waiting, "No tides now");
-    const body = boat.eventData(&room);
-    boat.log(body);
+proc ask {} { lookout::http-get https://tides.example.org/annapolis.txt answer }
+
+proc answer {} {
+    if {[lookout::event-net] ne "closed"} return
+    if {[lookout::event-status] == 200} {
+        lookout::store-set tides [lookout::event-data]
+        lookout::status main running "The tides are here"
+    } else {
+        lookout::status main waiting "No tides now"
+        lookout::timer 600 0 ask
+    }
 }
 ```
 
-The body comes with `closed`, and the status is 0 when no answer came. A boat is often offline. Keep the last answer with `storeSet`, show how old it is, and try again with a timer.
+The manifest needs the rights `http` and `store`, and the host: `"hosts": {"http": ["tides.example.org"]}`. The body comes with `closed`, and the status is 0 when no answer came.
+
+A boat is often offline. So this one keeps the last answer, and asks again after 10 minutes. Show the person how old an answer is.
 
 ## Saying how it goes
 
-`status` writes one line on the page of the plugin. A `.notice` also stands on the chart, such as "Plugin Tides: High water at 14:20". Lookout writes the name of the plugin before it.
+`lookout::status SOURCE STATE TEXT` writes one line on the page of the plugin. A `notice` also stands on the chart, such as "Plugin Tides: High water at 14:20". Lookout writes the name of the plugin before it.

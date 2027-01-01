@@ -135,16 +135,16 @@ survey. What lies under them is larger, not more accurate. The lines come only w
 more detailed chart is near. With one chart alone there are none, and the words
 **Zoomed in ×1.4 past the survey** beside the scale tell you.
 
-**Dangers in shallow water.** Shows the danger sign also in water that is not safe
+**Dangers in shallow water.** Shows the danger symbol also in water that is not safe
 already.
 
 **Quality of the survey.** Shows which surveys are old or have gaps.
 
-**Information signs** and **Edges of the data** show the notes of the
+**Information symbols** and **Edges of the data** show the notes of the
 chart, and where a survey or a buoyage system ends.
 
 **Seasonal objects.** Shows them only on the days when they are there, such as a
-buoy in summer. **Mark seasonal objects** puts a sign on them.
+buoy in summer. **Mark seasonal objects** puts a symbol on them.
 
 **Date of the chart.** Shows the chart as it is on another day, for a trip in
 another season. **Back to today** ends it.
