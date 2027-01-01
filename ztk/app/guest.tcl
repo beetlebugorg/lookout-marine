@@ -469,12 +469,14 @@ proc guest::Silent {id on} {
     after cancel plugin::Hear
     after idle plugin::Hear
 }
-# The words for the plugins that should raise alarms and can not, or "": first one that
-# stopped just now, then one that did not start, then one whose file changed.
+# The words for the plugins that should raise alarms and can not, or "": first the one
+# that stopped last, then one that did not start, then one whose file changed.
 proc guest::Silence {} {
     variable silent
     variable allowed
-    set mute [dict map {id on} $silent { list [Name $id] stopped " now" }]
+    set mute {}
+    # `silent` has the newest one at its end.
+    foreach id [lreverse [dict keys $silent]] { dict set mute $id [list [Name $id] stopped " now"] }
     dict for {id about} $::package::lost { if {[dict getdef $allowed $id alarm 0] && ![dict exists $mute $id]} { dict set mute $id [list [lindex $about 0] "does not run" ""] } }
     # The app gave each file the ID for a name.
     dict for {path name} $::package::changed {
