@@ -474,7 +474,7 @@ pub const Host = struct {
     /// had, and the picture stays until the new tiles are here.
     ///
     /// With CHANGED only the tiles near these places are asked for again: the places of
-    /// the charts that came or went. All others are the same in both compositions.
+    /// the charts with a new edition. All others are the same in both compositions.
     ///
     /// It takes the place of a file that is bound. That archive stays open until
     /// deinit, as a build can still read it.

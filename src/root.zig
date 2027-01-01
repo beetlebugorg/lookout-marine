@@ -1015,8 +1015,8 @@ pub const Lookout = struct {
     /// The composition the last one replaced. Closed once the new one is
     /// adopted: the render thread may still be drawing from it until then.
     compose_prev: ?*cc.tile57_compose = null,
-    /// The charts of the composition that draws now, each with its place.
-    composed: std.AutoHashMapUnmanaged(*cc.tile57_chart, ?undrawn.Rect) = .empty,
+    /// The charts of the composition that draws now, each with its ground.
+    composed: std.AutoHashMapUnmanaged(*cc.tile57_chart, ?Ground) = .empty,
     /// The producer withdrew what is open, so there is no composition of it. The
     /// worker writes `compose_withdrawn`, and pollCompose takes it over.
     withdrawn: bool = false,
@@ -2550,29 +2550,74 @@ pub const Lookout = struct {
         return now - since >= ms;
     }
 
-    /// Takes the charts of now as the composed ones. `changed` gets the place of each
-    /// chart that came or went. False when one of these places is not known.
+    /// What decides where a chart draws. Two editions with the same ground share the map
+    /// with the other charts in the same way.
+    const Ground = struct {
+        box: undrawn.Rect,
+        min_zoom: u8,
+        scale: i32,
+        outline: u64,
+
+        fn of(ch: *cc.tile57_chart) ?Ground {
+            const place = placeOfChart(ch) orelse return null;
+            var info: cc.tile57_info = undefined;
+            cc.tile57_chart_get_info(ch, &info);
+            var hash = std.hash.Wyhash.init(0);
+            const cb: cc.tile57_coverage_cb = .{ .ctx = &hash, .ring = addRing };
+            if (cc.tile57_chart_coverage(ch, &cb, null) != cc.TILE57_OK) return null;
+            return .{ .box = place.box, .min_zoom = place.min_zoom, .scale = info.native_scale, .outline = hash.final() };
+        }
+
+        fn addRing(ctx: ?*anyopaque, lonlat: [*c]const f64, n: usize) callconv(.c) void {
+            const hash: *std.hash.Wyhash = @ptrCast(@alignCast(ctx.?));
+            hash.update(std.mem.asBytes(&n));
+            hash.update(std.mem.sliceAsBytes(lonlat[0 .. n * 2]));
+        }
+
+        /// Where two charts of one scale lie over each other, the newer one draws.
+        fn contests(a: Ground, b: Ground) bool {
+            const r = a.box.and_(b.box) orelse return false;
+            const metre = 1.0 / 40_000_000.0;
+            return a.scale == b.scale and r.x1 - r.x0 > metre and r.y1 - r.y0 > metre;
+        }
+    };
+
+    /// Takes the charts of now as the composed ones. `changed` gets the place of each new
+    /// edition. False when the change can reach further than these places: when a chart
+    /// joins or goes, the symbol of a large area below it can move far away.
     fn noteComposed(self: *Lookout, changed: *std.ArrayList(undrawn.Rect)) bool {
         var before = self.composed;
         defer before.deinit(self.alloc);
         self.composed = .empty;
-        var known = true;
+        var came: std.ArrayList(*cc.tile57_chart) = .empty;
+        defer came.deinit(self.alloc);
+        var near_only = true;
         for (self.charts.items) |ch| {
-            const place = if (placeOfChart(ch)) |p| p.box else null;
-            self.composed.put(self.alloc, ch, place) catch {
-                known = false;
+            const was = before.fetchRemove(ch);
+            const ground = if (was) |w| w.value else Ground.of(ch);
+            self.composed.put(self.alloc, ch, ground) catch {
+                near_only = false;
                 continue;
             };
-            if (before.remove(ch)) continue;
-            known = addPlace(self.alloc, changed, place) and known;
+            if (was == null) came.append(self.alloc, ch) catch {
+                near_only = false;
+            };
         }
-        var gone = before.valueIterator();
-        while (gone.next()) |place| known = addPlace(self.alloc, changed, place.*) and known;
-        return known;
-    }
-
-    fn addPlace(a: std.mem.Allocator, list: *std.ArrayList(undrawn.Rect), place: ?undrawn.Rect) bool {
-        list.append(a, place orelse return false) catch return false;
+        if (!near_only or came.items.len != before.count()) return false;
+        for (came.items) |ch| {
+            const g = self.composed.get(ch).? orelse return false;
+            var gone = before.iterator();
+            const old = while (gone.next()) |e| {
+                if (std.meta.eql(e.value_ptr.*, @as(?Ground, g))) break e.key_ptr.*;
+            } else return false;
+            _ = before.remove(old);
+            var all = self.composed.iterator();
+            while (all.next()) |e| {
+                if (e.key_ptr.* == ch) continue;
+                if (g.contests(e.value_ptr.* orelse return false)) return false;
+            }
+            changed.append(self.alloc, g.box) catch return false;
+        }
         return true;
     }
 
@@ -3061,15 +3106,15 @@ pub const Lookout = struct {
             std.debug.print("composed {d} charts\n", .{self.charts.items.len});
             // The tiles on screen came from the old composition, so they hold
             // none of the charts just added. Point the tile workers at the new
-            // one. Only the tiles near a chart that came or went are made again.
+            // one. After a new edition, only the tiles near it are made again.
             //
             // The compositor serves RAW MLT, whatever the archives underneath
             // it hold, so the source's encoding is fixed at the seam.
             const was_file = self.ct.bound == .file;
             var changed: std.ArrayList(undrawn.Rect) = .empty;
             defer changed.deinit(self.alloc);
-            const known = self.noteComposed(&changed);
-            self.ct.bindComposed(c, .mlt, if (known) changed.items else null) catch |e| {
+            const near_only = self.noteComposed(&changed);
+            self.ct.bindComposed(c, .mlt, if (near_only) changed.items else null) catch |e| {
                 std.debug.print("chart source: {s}\n", .{@errorName(e)});
             };
             self.refreshLibraryFacts();
@@ -6976,7 +7021,6 @@ test "a new edition takes the place of its chart, and only its place is made aga
     var changed: std.ArrayList(undrawn.Rect) = .empty;
     defer changed.deinit(l.alloc);
     _ = l.noteComposed(&changed);
-    changed.clearRetainingCapacity();
     try std.testing.expect(l.noteComposed(&changed));
     try std.testing.expectEqual(@as(usize, 0), changed.items.len);
 
@@ -6997,10 +7041,22 @@ test "a new edition takes the place of its chart, and only its place is made aga
     try std.testing.expectEqual(@as(usize, 2), l.charts.items.len);
     try std.testing.expectEqualStrings(names[1], l.chartPath(1).?);
     try std.testing.expect(l.charts.items[1] != before);
-    // The chart of before and the chart of now lie at the same place.
     try std.testing.expect(l.noteComposed(&changed));
-    try std.testing.expectEqual(@as(usize, 2), changed.items.len);
-    try std.testing.expectEqual(changed.items[0], changed.items[1]);
+    try std.testing.expectEqual(@as(usize, 1), changed.items.len);
+
+    // A chart that goes or joins can move the symbols of areas far away from it.
+    const last = l.charts.pop().?;
+    try std.testing.expect(!l.noteComposed(&changed));
+    l.charts.appendAssumeCapacity(last);
+    try std.testing.expect(!l.noteComposed(&changed));
+    // So can one with the same box and another coverage, or with a rival for its ground.
+    l.composed.getPtr(last).?.*.?.outline +%= 1;
+    const ground = Lookout.Ground.of(last).?;
+    try std.testing.expect(!std.meta.eql(l.composed.get(last).?.?, ground));
+    var rival = ground;
+    try std.testing.expect(ground.contests(rival));
+    rival.scale += 1;
+    try std.testing.expect(!ground.contests(rival));
 }
 
 test "charts at a new place leave the line and come before the others" {

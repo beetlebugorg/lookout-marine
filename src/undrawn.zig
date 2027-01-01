@@ -19,7 +19,7 @@ pub const Rect = struct {
     x1: f64,
     y1: f64,
 
-    fn and_(a: Rect, b: Rect) ?Rect {
+    pub fn and_(a: Rect, b: Rect) ?Rect {
         const r: Rect = .{ .x0 = @max(a.x0, b.x0), .y0 = @max(a.y0, b.y0), .x1 = @min(a.x1, b.x1), .y1 = @min(a.y1, b.y1) };
         return if (r.x1 > r.x0 and r.y1 > r.y0) r else null;
     }
