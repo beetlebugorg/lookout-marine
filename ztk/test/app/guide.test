@@ -24,6 +24,7 @@ test guide-2 {the plugins of the guide are the ones that the other tests run} -b
         build-your-first.md tcl 1 tcl/test-boat/main.tcl
         zig.md json 0 ring/manifest.json
         data.md json 0 tcl/sounder/manifest.json
+        data.md tcl 0 tcl/sounder/main.tcl
         zig.md zig 0 ring/main.zig
     } { if {[lindex [blocks $page $kind] $n] eq [guest::Read [file join $here plugins $file]]} continue; set file }
 } -result {}
@@ -94,7 +95,8 @@ test guide-8 {a plugin in Tcl keeps its connections with lookout::links, as one 
     hears data "4.2\r\n3."
     hears data "9\nno bottom\n7.7"
     lappend all [soon {4.2 3.9} depths]
-    # In one piece, as a beat can come between two
+    # The beats have counted what came before, so the next one has these three lines alone.
+    soon {running {no data}} { stated a }
     hears data "\n\n\n7.7"
     lappend all [soon {running {2 msg/s}} { stated a }] [soon {running {1 of 1 connected, 2 msg/s}} { stated main }]
     # The end dials again, and a new name does not. The half line of before is gone.
@@ -113,3 +115,25 @@ test guide-8 {a plugin in Tcl keeps its connections with lookout::links, as one 
     guest::Choose $::source connections {}
     lappend all [soon {waiting {It has no connection}} { stated main }] [dict exists $::guest::stopped $::source]
 } -cleanup { unplug; rename sounder ""; rename depths "" } -result {{10.0.0.5 10110} running {4.2 3.9} {running {2 msg/s}} {running {1 of 1 connected, 2 msg/s}} waiting 1.0 10.0.0.6 3 {waiting {It is off}} {waiting {It has no connection}} 0}
+
+test guide-9 {the example of the tides keeps the answer, and says when none came} -setup {
+    core::screen
+    set ::source org.example.tides
+    set ::way http
+    foreach id [dict keys $::guest::works] { guest::Rest $id }
+    foreach v {watches stopped statuses places stores chosen allowed sources} { set ::guest::$v {} }
+    set plugin {id org.example.tides name Tides version 1.0.0 api 1.0.0 rights {http store} hosts {http tides.example.org} work true}
+    guest::offer [dict replace $plugin origin bundled script [lindex [blocks data.md tcl] 1]] [module tcl]
+    set ::core::calls {}
+    guest::Work $::source
+    set ::link [dialed 1]
+} -body {
+    set all [list [regexp -inline {https:[^"]*} [asked http]]]
+    guest::Hear $::source $::link closed 0 ""; update
+    lappend all [soon {waiting {No tides now}} { stated main }]
+    guest::Rest $::source
+    guest::Work $::source
+    set ::link [dialed 2]
+    guest::Hear $::source $::link closed 200 "High 14:20"; update
+    lappend all [soon {running {The tides are here}} { stated main }] [lrange [lindex [core::calls {*High*}] 0] 5 6]
+} -cleanup { unplug } -result {https://tides.example.org/annapolis.txt {waiting {No tides now}} {running {The tides are here}} {tides {High 14:20}}}

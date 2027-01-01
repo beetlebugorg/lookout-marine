@@ -160,6 +160,34 @@ Each command of the [Plugin reference](reference.md) is a function of `lookout.b
 
 `make.sh` also wrote `ring.lkplug`. That one file is the plugin. Another person opens it with Lookout, reads what it wants to do, and presses "Install". It then starts with each start of the app.
 
+## Keeping connections in Zig
+
+`lookout.Links` does what [`lookout::links`](data.md#keeping-the-connections-of-the-person) does in Tcl, with the same manifest:
+
+```zig
+const std = @import("std");
+const lookout = @import("lookout");
+
+const Links = lookout.Links(struct {
+    /// The key of the list in the manifest
+    pub const list = "connections";
+    /// What the plugin keeps for each connection
+    pub const State = struct {};
+
+    pub fn data(link: *Links.Link, bytes: []const u8) void {
+        const meters = std.fmt.parseFloat(f64, std.mem.trim(u8, bytes, " \r\n")) catch return;
+        _ = lookout.boat.publish(link.id(), &.{"environment.depth.belowTransducer"}, &.{meters}, 0);
+        link.count(1);
+    }
+});
+
+export fn work_init() void {
+    Links.start();
+}
+```
+
+This one takes each piece as one number. A real stream comes in pieces of any length, and a line can be cut in two. Keep the rest in `State` until its end comes, as `plugins/nmea0183/work.zig` does.
+
 ## Building a panel in Zig
 
 `lookout.tk` has the functions of ztk, from `tk.wit`. They run no Tcl. So `call` always fails, and `set-var` is the only way to give a variable to a widget. The wind panel is a full example with a dial: `ztk/plugins/wind/main.zig`.

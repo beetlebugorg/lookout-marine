@@ -49,6 +49,32 @@ after cancel HANDLE
 ```
 
 Runs a script one time. The widgets of a panel are on the page [Panels and the bar](panels.md).
+
+```tcl
+lookout::links LIST -line CMD ?OPTION VALUE ...?
+lookout::link send ID BYTES                     ;# 1 or 0
+lookout::link field ID KEY                      ;# a text
+lookout::link count ID ?N?
+lookout::link drop ID
+```
+
+Keeps the connections of a list in the settings, as [Sources of data](data.md#keeping-the-connections-of-the-person) shows. A plugin has one `lookout::links`. It runs each command with the ID of the connection first:
+
+| Option | What it is |
+|---|---|
+| `-line CMD` | Runs with ID and LINE, for each whole line |
+| `-data CMD` | Runs with ID and BYTES, for each piece as it comes. Give this one or `-line` |
+| `-opened CMD`, `-closed CMD` | Run when a connection opens and when it ends |
+| `-changed CMD` | Runs when the person changed something in the list, and at the start |
+| `-gone CMD` | Runs when the person switched it off, removed it, or changed its address |
+| `-note CMD` | Gives words that stand after the rate |
+| `-beat CMD` | Runs every 2 seconds, with no ID |
+| `-dial CMD` | Runs with ID and SCRIPT, and gives the handle of a connection, such as the one of `lookout::web-socket` |
+| `-address KEYS` | The fields that say where it is: `host port` |
+| `-counts WORD` | What it counts: `msg` |
+| `-none TEXT` | The words for an empty list |
+
+`field` gives a field of the item, such as its name. `count` adds to the rate, which you need only with `-data`. `drop` ends a connection, and Lookout dials it again.
 }
     set inside 0
     set words {}
