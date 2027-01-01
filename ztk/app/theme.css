@@ -217,11 +217,12 @@ Frame.work.on { background: var(--work); }
 Frame.done { background: var(--go); border-radius: 4px;; }
 
 /* A field to type in */
-Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 6px; font-size: 17px; min-height: 48px; padding: 0 12px; }
+/* A wider line takes its room from the padding. Else the words jump, and with large text the whole page moves. */
+Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 6px; font-size: 17px; min-height: 48px; padding: 1px 12px; }
 Entry.command { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; min-height: 40px; padding: 0 12px; }
 Entry.command.small { font-size: 12px; padding: 0 8px; }
 Entry.command:focus { border-color: var(--go); outline: none; }
-Entry.field:focus { border: 2px solid var(--go); outline: none; }
+Entry.field:focus { border: 2px solid var(--go); padding: 0 11px; outline: none; }
 
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }

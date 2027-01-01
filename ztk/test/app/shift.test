@@ -2,6 +2,7 @@
 # and after, and these are the faults that it found (1 January 2027).
 
 source [file join [file dirname [file normalize [info script]]] shift.tcl]
+source [file join [file dirname [file normalize [info script]]] textsize.tcl]
 
 # What moves in the state NAME at SIZE when a person presses CONTROL, of the widgets
 # that match PATTERNS
@@ -29,3 +30,20 @@ test app.still-3 {a report with the data of the chart has its height at once} -b
 test app.still-4 {"Copied" takes no room of the button beside it} -body {
     concat {*}[lmap {size name control} {1280x800 "a report with more objects" Copy 390x844 "the same, after the copy" "Copy the report"} { moves $name $size $control .report.next }]
 } -result {}
+# A field gets a wider line with the focus. It is as high as its words only when they are large.
+test app.still-5 {the focus in a field moves nothing, also with the largest text} -body {
+    concat {*}[lmap scale {1.0 2.35} {
+        textsize $scale
+        concat {*}[lmap name {"a new connection" "go to a place"} {
+            foreach {n sees script core} $::states { if {$n eq $name} { shift::Start [list $n $sees $script $core] 1280x800 } }
+            set fields [lmap w [shown] { if {[winfo class $w] ne "Entry"} continue; set w }]
+            if {$fields eq ""} { error "no field in $name" }
+            focus .
+            drive::Settle
+            set a [shift::map]
+            focus [lindex $fields 0]
+            drive::Settle
+            lmap x [shift::moved $a [shift::map]] { lrange $x 0 1 }
+        }]
+    }]
+} -cleanup { textsize 1.0 } -result {}
