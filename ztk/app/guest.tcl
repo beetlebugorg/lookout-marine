@@ -65,7 +65,7 @@ namespace eval guest {
     foreach {right names} {
         read-boat {value age health-of watch position reading}
         draw {
-            layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind
+            layer-line layer-area layer-symbol layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind
             item-card item-delete view view-watch
         }
         panel bar
@@ -505,7 +505,7 @@ proc guest::Work {id} {
     set script "[ztk::wasm::worker]\n[list set id $id]\n[list set window [thread::id]]\n$worker"
     foreach name $near { append script [Copy do::$name] }
     foreach name $::guest::drawing { append script [Copy $name] }
-    foreach name {tokens signs most_items most_points} { append script [list set guest::$name [set ::guest::$name]] \n }
+    foreach name {tokens symbols most_items most_points} { append script [list set guest::$name [set ::guest::$name]] \n }
     append script [list proc guest::Name id [list return [Name $id]]] \n [list set guest::card [Shade card]] \n [list set guest::refused [Refused $id]]
     if {[catch { thread::create -memory 64000000 "$script\nthread::wait" } thread]} { Fault $id $thread; return }
     dict set works $id $thread
@@ -643,7 +643,7 @@ proc guest::Begun {id} {
 
 set guest::near {
     value age health-of position event-data event-net event-status now clock
-    layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind item-card item-delete
+    layer-line layer-area layer-symbol layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind item-card item-delete
 }
 
 # Ends it. A thread in a loop stops at its next step.

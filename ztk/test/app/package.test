@@ -161,6 +161,30 @@ test package-5.3 {the record has the hash of the manifest and the code, and not 
     list [llength [lsort -unique [concat $hashes $script]]] [string length [lindex $hashes 0]]
 } -cleanup { set ::guest::home $home; guest::Rest org.example.tides; drive::reset } -result {4 64}
 
+# A plugin in Tcl with the module of the app. TEXT is its main.tcl.
+proc scripted {origin more text} {
+    set path [author $more]
+    file delete [file join $::folder plugin.wasm]
+    put main.tcl $text
+    lassign [package::read $path] plugin module
+    foreach right [dict get $plugin rights] { guest::allow [dict get $plugin id] $right }
+    package::Run [dict replace $plugin origin $origin] $module
+    return [dict get $plugin id]
+}
+proc until {ms script} {
+    set end [expr {[clock milliseconds] + $ms}]
+    while {![set ok [uplevel #0 $script]] && [clock milliseconds] < $end} { after 10; update }
+    return $ok
+}
+test package-5.8 {lookout::setting-items gives a list of Tcl} -setup clean -body {
+    set id [scripted developer {settings {[{"key":"gates","label":"Gates","kind":"list","fields":[{"key":"host","label":"Host","kind":"text"}]}]}} {
+        lookout::work { lookout::timer 0.1 1 { set all [lookout::setting-items gates]; lookout::status a running "[llength $all]: [lmap i $all { lookout::setting gates/$i/host }]" } }
+    }]
+    set out [until 15000 [list apply {{id} { expr {[guest::Says $id] eq "0: "} }} $id]]
+    dict set ::guest::chosen $id gates {{id one host a} {id "two words" host b} {id "\u00e9" host c}}
+    lappend out [until 15000 [list apply {{id} { expr {[guest::Says $id] eq "3: a b c"} }} $id]] [guest::Says $id]
+} -cleanup { package::End org.example.tides; drive::reset } -result {1 1 {3: a b c}}
+
 test package-6 {an update says what is new, and what the person switched off stays off} -setup clean -body {
     accept [packed {}]
     guest::Switch org.example.tides read-boat 0

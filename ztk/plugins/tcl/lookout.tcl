@@ -1,5 +1,5 @@
 # What a plugin in Tcl has beside the functions of the interfaces: the two parts, a line and
-# a sign of the chart as a command, and the words of Tk for the panel.
+# a symbol of the chart as a command, and the words of Tk for the panel.
 namespace eval lookout { variable parts {work {} panel {}}; variable made {} }
 # A plugin is one file, and this is the one package that it has.
 proc package {what name args} {

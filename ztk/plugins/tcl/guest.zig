@@ -165,6 +165,12 @@ fn give(i: *Interp, r: anytype) Error!Value {
         i32, u32 => return .{ .int = r },
         bool => return .{ .int = @intFromBool(r) },
         []u8 => return .{ .str = try i.alloc().dupe(u8, r) },
+        boat.Words => {
+            var out: std.ArrayList(Value) = .empty;
+            var words_left = r;
+            while (words_left.next()) |w| try out.append(i.alloc(), .{ .str = try i.alloc().dupe(u8, w) });
+            return ztcl.value.newList(i.alloc(), out.items);
+        },
         []f64 => {
             const out = try i.alloc().alloc(Value, r.len);
             for (out, r) |*o, x| o.* = .{ .double = x };
