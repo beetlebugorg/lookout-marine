@@ -1,6 +1,6 @@
 {
-  "id": "org.example.ring-tcl",
-  "name": "Ring in Tcl",
+  "id": "org.example.ring",
+  "name": "Ring",
   "version": "1.0.0",
   "api": "1.0.0",
   "rights": ["read-boat", "draw", "panel"],

@@ -15,14 +15,20 @@ test guide-1 {the reference is the one of the WIT file: run plugins/reference.tc
     expr {[guest::Read [file join $guide reference.md]] eq [reference [guest::Read [file join $root app/guests/lookout.wit]]]}
 } -result 1
 
-test guide-2 {the first plugin is the one in plugins/ring} -body {
-    list [expr {[lindex [blocks build-your-first.md json] 0] eq [guest::Read [file join $here plugins/ring/manifest.json]]}] \
-        [expr {[lindex [blocks build-your-first.md zig] 0] eq [guest::Read [file join $here plugins/ring/main.zig]]}]
-} -result {1 1}
+test guide-2 {the plugins of the guide are the ones that the other tests run} -body {
+    lmap {page kind n file} {
+        build-your-first.md json 0 tcl/ring/manifest.json
+        build-your-first.md tcl 0 tcl/ring/main.tcl
+        build-your-first.md json 1 tcl/test-boat/manifest.json
+        build-your-first.md tcl 1 tcl/test-boat/main.tcl
+        zig.md json 0 ring/manifest.json
+        zig.md zig 0 ring/main.zig
+    } { if {[lindex [blocks $page $kind] $n] eq [guest::Read [file join $here plugins $file]]} continue; set file }
+} -result {}
 
 test guide-3 {each manifest of the guide is right} -body {
-    lmap page {build-your-first.md data.md settings.md} { dict get [package::Check [ztcl::json parse [lindex [blocks $page json] 0]]] id }
-} -result {org.example.ring org.example.sounder org.example.anchor}
+    concat {*}[lmap page {build-your-first.md zig.md data.md settings.md} { lmap block [blocks $page json] { dict get [package::Check [ztcl::json parse $block]] id } }]
+} -result {org.example.ring org.example.test-boat org.example.ring-zig org.example.sounder org.example.anchor}
 
 test guide-4 {the guide has each right, in the words of the app} -body {
     set text [guest::Read [file join $guide packages.md]]

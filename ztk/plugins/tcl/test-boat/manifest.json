@@ -1,0 +1,8 @@
+{
+  "id": "org.example.test-boat",
+  "name": "Test boat",
+  "version": "1.0.0",
+  "api": "1.0.0",
+  "rights": ["write-boat"],
+  "work": true
+}

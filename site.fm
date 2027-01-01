@@ -84,6 +84,7 @@ pages {
     docs/docs/developer-guide/plugins/settings.md  developer-guide/plugins/settings/  "Settings"
     docs/docs/developer-guide/plugins/packages.md  developer-guide/plugins/packages/  "Rights and packages"
     docs/docs/developer-guide/plugins/reference.md  developer-guide/plugins/reference/  "Plugin reference"
+    docs/docs/developer-guide/plugins/zig.md  developer-guide/plugins/zig/  "Plugins in Zig"
     group More
     docs/docs/roadmap.md  roadmap/  "Roadmap"
 }

@@ -6,7 +6,7 @@ title: Build your first plugin
 
 This plugin draws a ring around the boat, one mile away. The person can choose another distance, and the panel says how long the boat needs to the ring.
 
-You need Zig 0.17, this repository, and Lookout.
+You need Lookout on a computer, and a text editor. There is nothing to build.
 
 ## Writing the manifest
 
@@ -30,108 +30,130 @@ Make a folder `ring`. Write this file into it as `manifest.json`:
 
 - `id` is yours for all time. Start it with a domain that you own.
 - `rights` is what the plugin may do. Lookout shows them to the person, and a call without its right does nothing.
-- `work` says that the module has a part that always runs.
+- `work` says that the plugin has a part that always runs.
 - `panel` says that it has a panel, and how high it is at its start.
 - `settings` is all that you need for a page with this setting.
 
 ## Writing the plugin
 
-Write this file into the folder as `main.zig`:
+Write this file into the same folder as `main.tcl`:
 
-```zig
-//! A ring around the boat, at a distance that the person chooses.
+```tcl
+# A ring around the boat, at a distance that the person chooses.
+package require lookout
 
-const std = @import("std");
-const lookout = @import("lookout");
-const boat = lookout.boat;
-const tk = lookout.tk;
-
-// ---- The part that always runs: the ring on the chart
-
-var ring: lookout.Line = .{ .color = .boat, .dash = true };
-
-export fn work_init() void {
-    draw();
-    _ = boat.watch(&.{"navigation.position"}, draw);
-    _ = boat.settingsWatch(draw);
+# The part that always runs: the ring on the chart
+lookout::work {
+    lookout::line ring -color boat -dash 1
+    lookout::watch navigation.position draw
+    lookout::settings-watch draw
+    draw
 }
 
-fn draw() void {
-    // An old position is no place for a ring.
-    const at = lookout.place() orelse return ring.hide();
-    // One minute of latitude is one nautical mile.
-    const far = lookout.number("miles") / 60;
-    var points: [2 * 73]f64 = undefined;
-    for (0..73) |i| {
-        const angle = std.math.degreesToRadians(@as(f64, @floatFromInt(i)) * 5);
-        const north = far * @cos(angle);
-        const east = far * @sin(angle);
-        points[2 * i] = at[0] + north;
-        points[2 * i + 1] = at[1] + east / @cos(std.math.degreesToRadians(at[0]));
+proc draw {} {
+    lassign [lookout::place] lat lon
+    # An old position is no place for a ring.
+    if {$lat eq ""} { ring hide; return }
+    # One minute of latitude is one nautical mile.
+    set far [expr {[lookout::setting miles] / 60.0}]
+    set turn [expr {acos(-1) / 180}]
+    set points {}
+    for {set a 0} {$a <= 360} {incr a 5} {
+        lappend points [expr {$lat + $far * cos($a * $turn)}] \
+            [expr {$lon + $far * sin($a * $turn) / cos($lat * $turn)}]
     }
-    ring.show(&points);
+    ring show $points
 }
 
-// ---- The panel, while it is open
-
-var words: tk.Widget = .none;
-
-export fn app_init() void {
-    words = tk.label(tk.root());
-    tk.pack(words, .top, .none, false, 0, 40);
-    say();
-    _ = boat.watch(&.{"navigation.speedOverGround"}, say);
-    _ = boat.settingsWatch(say);
+# The panel, while it is open
+lookout::panel {
+    label .words -textvariable words
+    pack .words -pady 40
+    lookout::watch navigation.speedOverGround say
+    lookout::settings-watch say
+    say
 }
 
-fn say() void {
-    var room: [80]u8 = undefined;
-    const speed = boat.value("navigation.speedOverGround");
-    if (boat.healthOf("navigation.speedOverGround") != .good or speed < 0.1) {
-        return tk.setStr(words, .text, "The boat does not move.");
+proc say {} {
+    set speed [lookout::value navigation.speedOverGround]
+    if {[lookout::health-of navigation.speedOverGround] ne "good" || $speed < 0.1} {
+        set ::words "The boat does not move."
+    } else {
+        set ::words "The ring is [format %.0f [expr {[lookout::setting miles] * 1852 / $speed / 60}]] minutes away."
     }
-    const minutes = lookout.number("miles") * 1852 / speed / 60;
-    tk.setStr(words, .text, std.fmt.bufPrint(&room, "The ring is {d:.0} minutes away.", .{minutes}) catch return);
 }
 ```
 
-- `work_init` runs one time, when the plugin starts. It draws the ring and says what it wants to hear about.
-- `boat.watch` calls `draw` when the position changes, and also when it gets old. So the ring goes away when the GPS stops.
-- `ring.show` makes the line at the first call, and moves it at each next one.
-- `app_init` runs when the person opens the panel.
+- `lookout::work` runs one time, when the plugin starts. It draws the ring and says what it wants to hear about.
+- `lookout::line` makes a line with the name `ring`. `ring show` draws it or moves it, and `ring hide` takes it away.
+- `lookout::watch` calls `draw` when the position changes, and also when it gets old. So the ring goes away when the GPS stops.
+- `lookout::panel` runs when the person opens the panel. It has the widgets of Tk, such as `label` and `button`.
 
-## Running it
+## Trying the plugin
 
-1. Build the plugin:
+1. Open Lookout.
+2. Drag the file `manifest.json` onto the chart.
+3. Read what the plugin wants to do, and press **Install**.
 
-   ```sh
-   ztk/plugins/make.sh ring
-   ```
+Lookout runs the plugin from your folder until you close the app. **Save a file, and the plugin starts again by itself.** Lookout says so on the chart.
 
-2. Open its manifest with Lookout:
+## Sailing at your desk
 
-   ```sh
-   lookout ring/manifest.json
-   ```
+With no instruments the boat has no position, so the ring stays away. This second plugin gives Lookout a boat. Make a folder `test-boat` with these two files, and open its `manifest.json` in the same way.
 
-3. Press "Install".
+`manifest.json`:
 
-Lookout runs the plugin from your folder until you close the app. **Build it again, and it starts again by itself.** Lookout says so on the chart.
-
-With no instruments at hand, the plugin has no position and the ring stays away. `ztk/test/core/boat.sh` starts Lookout with a boat that sails near Annapolis:
-
-```sh
-cd ztk
-ZTK_HEADLESS= test/core/boat.sh zig-out/bin/lookout app/main.tcl ../ring/manifest.json
+```json
+{
+  "id": "org.example.test-boat",
+  "name": "Test boat",
+  "version": "1.0.0",
+  "api": "1.0.0",
+  "rights": ["write-boat"],
+  "work": true
+}
 ```
+
+`main.tcl`:
+
+```tcl
+# A boat that is not there. It sails north from Annapolis, to try a plugin at a desk.
+package require lookout
+
+lookout::work {
+    set start [lookout::now]
+    lookout::status main running "This boat is not real."
+    lookout::timer 1 1 sail
+    sail
+}
+
+proc sail {} {
+    # 5 knots are 5 minutes of latitude in an hour.
+    set north [expr {([lookout::now] - $::start) * 5 / 3600 / 60}]
+    lookout::publish-position main [expr {38.95 + $north}] -76.45 0
+    # The speed is in meters per second, and the course in degrees.
+    lookout::publish main {navigation.speedOverGround navigation.courseOverGroundTrue} {2.57 0} 0
+}
+```
+
+The ring is around the boat near Annapolis now, and it moves with the boat.
+
+**Use this only at your desk.** The position is not real. It goes when you close Lookout.
 
 ## Finding a fault
 
-- When the plugin stops with a fault, its page says why, and so does the terminal.
-- `boat.log("text")` writes a line to the terminal.
-- After a function that failed, `boat.lastError` says why in one sentence, such as "it has no right to draw".
-- The page "What it did" of the plugin shows what Lookout refused.
+- When the plugin stops with a fault, its page in **Settings**, **Plugins** says why.
+- `lookout::log "text"` writes a line to the terminal that started Lookout. So does `puts`.
+- After a function that failed, `lookout::last-error` says why in one sentence, such as "it has no right to draw".
+- The page **What it did** of the plugin shows what Lookout refused.
 
-## Giving it to somebody else
+## Giving the plugin to somebody else
 
-`make.sh` also wrote `ring.lkplug`. That one file is the plugin. Another person opens it with Lookout, reads what it wants to do, and presses "Install". It then starts with each start of the app.
+Put the two files into one zip file with the ending `.lkplug`:
+
+```sh
+cd ring
+zip ../ring.lkplug manifest.json main.tcl
+```
+
+That one file is the plugin. Another person opens it with Lookout, reads what it wants to do, and presses **Install**. It then starts with each start of the app.
