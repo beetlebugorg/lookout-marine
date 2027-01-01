@@ -22,7 +22,7 @@ proc crowded {} {
     update idletasks
     set bad {}
     set seen {}
-    foreach w [list .bar.fix.text .bar.fix.who .bar.turn .compass .bar.numbers.zoom.out .bar.numbers.zoom.in .follow .bar.words .bar.lost .bar.numbers.light.value .bar.ships.who .bar.ships.text .bar.ships.sub .bar.ships.count {*}[concat {*}[lmap id [hud::Counted $::hud::cells] { list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
+    foreach w [list .bar.fix.text .bar.fix.who .bar.turn .compass .bar.numbers.zoom.out .bar.numbers.zoom.in .follow .bar.words .bar.lost .bar.numbers.light.value .bar.ships.who .bar.ships.text .bar.ships.sub .bar.ships.count .bar.scale.who .bar.scale.text {*}[concat {*}[lmap id [hud::Counted $::hud::cells] { list .bar.numbers.$id.name .bar.numbers.$id.value .bar.numbers.$id.unit .bar.numbers.$id.age }]]] {
         if {![winfo ismapped $w]} continue
         lassign [box $w] x y r b
         if {[winfo width $w] < [winfo reqwidth $w] || $r > [lindex [box .bar] 2]} { lappend bad "$w is cut" }
@@ -97,7 +97,7 @@ test bar.form-1 {speed, depth, and the position are there at each size, whole, o
 
 test bar.form-2 {a wide window has one line and more numbers, a narrow one has the position below three numbers} -body {
     lmap size {390x844 1024x768 1920x1080} { bar $size; list [hud::uppers] $::hud::cells [expr {[winfo rooty .bar.fix] > [winfo rooty .bar.numbers.speed]}] }
-} -result {{{} {speed depth wind} 1} {{} {speed depth wind course zoom} 0} {{} {speed depth wind course heading water warmth zoom} 0}}
+} -result {{{} {speed depth wind} 1} {scale {speed depth wind zoom} 0} {scale {speed depth wind course heading water warmth zoom} 0}}
 
 test bar.form-3 {a boat with no wind has its course there, and no empty places} -body {
     bar 390x844
@@ -355,7 +355,7 @@ test bar.press-1 {a finger that slides away from the position opens nothing, and
         lappend out [goto::shown]
     }
     set out
-} -cleanup { set ::app::finger 0 } -result {0 1}
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off } -result {0 1}
 
 test bar.settings-1 {the button at the left end of the bar opens the settings and closes them, and it is lit while they are open} -body {
     set out {}
@@ -920,3 +920,131 @@ test bar.high-2 {what has no room waits, its switch says so, a press in the tray
     change::done
     lappend out [::lookout::setup bar]
 } -result {{speed depth} {wind course} 1 2 {speed course} {depth wind} {speed course depth wind} {} speed,depth,wind,chart,noships}
+
+# ---- The scale of the chart
+
+test bar.scaled-2 {with a boat the bar shows the scale beside the position, it follows the chart, and it moves and cuts nothing} -body {
+    set out {}
+    foreach size {360x640 390x844 1024x768 1280x800} {
+        bar $size fix {state live lon -76.4596 lat 38.9671}
+        set ::core::values {speed_over_ground {value 3.2 age 0.3 state live} depth {value 4.2 age 0.3 state live}}
+        core::tell Boat
+        drive::Settle
+        set high [winfo height .bar]
+        set was [.bar.scale.text cget -text]
+        if {![winfo ismapped .bar.scale] || $was ne [::lookout::format scale [::lookout::chart scale]]} { lappend out "$size: $was" }
+        foreach x [crowded] { lappend out "$size $x" }
+        change::Take scale
+        drive::Settle
+        if {[winfo ismapped .bar.scale] || [winfo height .bar] != $high} { lappend out "$size: not out, or another height" }
+        change::Keep {}
+        drive::Settle
+        if {![winfo ismapped .bar.scale]} { lappend out "$size: not back" }
+    }
+    join $out \n
+} -cleanup { hud::chosen {} } -result {}
+
+test bar.scaled-3 {with no boat the bar has no scale, until a person puts it there} -body {
+    bar 1280x800 fix {state none}
+    core::boat {state none} {state none} {state none}
+    core::tell Boat
+    drive::Settle
+    set out [winfo ismapped .bar.scale]
+    change::Add scale
+    drive::Settle
+    lappend out [winfo ismapped .bar.scale]
+} -cleanup { hud::chosen {} } -result {0 1}
+
+test bar.scaled-4 {a press on the scale opens the field on the bar and lights it, the next press closes it, and a typed scale goes to the chart} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        bar $size fix {state live lon -76.4596 lat 38.9671} scale 50000.0
+        drive::click "Scale of the chart, 1:50,000, Harbor"
+        drive::Wait 400
+        drive::Settle
+        set foot [expr {[winfo rooty .goto] + [winfo height .goto] - [winfo rooty .bar]}]
+        lappend out $::goto::kind [expr {abs($foot) <= 1}] [expr {"chosen" in [ztk::class .bar.scale]}]
+        drive::click "Scale of the chart, 1:50,000, Harbor"
+        drive::Wait 400
+        drive::Settle
+        lappend out [winfo exists .goto] [expr {"chosen" in [ztk::class .bar.scale]}]
+        drive::click "Scale of the chart, 1:50,000, Harbor"
+        drive::Wait 400
+        drive::Settle
+        .goto.text insert 0 1:25k
+        goto::Go
+        drive::Wait 400
+        drive::Settle
+        lappend out [core::calls {chart zoom *}]
+    }
+    set out
+} -result {scale 1 1 0 0 {{chart zoom 1.0}} scale 1 1 0 0 {{chart zoom 1.0}}}
+
+test bar.scaled-5 {after a person changed the bar the scale is a button with its name again} -body {
+    bar 1280x800 fix {state live lon -76.4596 lat 38.9671}
+    change::show
+    drive::Settle
+    change::done
+    drive::Settle
+    list [dict get [ztk::accessible .bar.scale] -name] [.bar.scale cget -takefocus]
+} -result {{Scale of the chart, 1:25,000, Harbor} 1}
+
+# ---- The cursor of a mouse on the chart
+
+# {MIDDLE REACH} of the lines: the free points at the middle, and how far the four go
+proc cross_now {x y} {
+    if {![winfo ismapped .chart.plinew]} { return none }
+    lmap {side at from} [list w $x [expr {[winfo x .chart.plinew] + [winfo width .chart.plinew] - 1}] e $x [winfo x .chart.plinee] n $y [expr {[winfo y .chart.plinen] + [winfo height .chart.plinen] - 1}] s $y [winfo y .chart.plines]] {
+        list [expr {abs($from - $at)}] [expr {$side in {w e} ? [winfo width .chart.pline$side] : [winfo height .chart.pline$side]}]
+    }
+}
+
+test pointer.cross-1 {a mouse on the chart has a small cross with an open middle and no arrow, and a panel keeps the arrow} -body {
+    bar 1280x800
+    pointer::Hide
+    set out [list [cross_now 0 0]]
+    event generate .chart <Motion> -x 500 -y 300
+    drive::Settle
+    lappend out [lsort -unique [cross_now 500 300]] [ztk::style get .chart cursor] [ztk::style get .bar.turn cursor]
+    event generate .chart <Leave> -detail NotifyAncestor
+    drive::Settle
+    lappend out [cross_now 0 0]
+} -result {none {{5 12}} none default none}
+
+test pointer.cross-2 {the long lines are off at the start, go to each edge of the chart, and lie below the bar and the panels} -body {
+    bar 1280x800
+    set out [pointer::long]
+    pointer::long 1
+    event generate .chart <Motion> -x 500 -y 300
+    drive::Settle
+    lappend out [cross_now 500 300] $::core::setup_lines [string match .bar* [winfo containing [expr {[winfo rootx .] + 500}] [expr {[winfo rooty .bar] + 20}]]]
+    wm geometry . 1000x700
+    drive::Settle
+    lappend out [expr {[winfo x .chart.plinee] + [winfo width .chart.plinee]}]
+} -cleanup { pointer::long 0 } -result {0 {{5 495} {5 775} {5 295} {5 495}} 1 1 1000}
+
+test pointer.hand-1 {a drag has a closed hand and no cross, and with the end of it the cross is back at the mouse} -body {
+    bar 1280x800
+    event generate .chart <Motion> -x 500 -y 300
+    event generate .chart <ButtonPress-1> -x 500 -y 300
+    set out [ztk::style get .chart cursor]
+    event generate .chart <B1-Motion> -x 540 -y 330
+    drive::Settle
+    lappend out [ztk::style get .chart cursor] [cross_now 0 0]
+    event generate .chart <ButtonRelease-1> -x 540 -y 330
+    drive::Settle
+    lappend out [ztk::style get .chart cursor] [lsort -unique [cross_now 540 330]]
+} -result {none grabbing none none {{5 12}}}
+
+test pointer.touch-1 {a finger brings no cross of the mouse, and takes away one that is there} -body {
+    bar 1280x800
+    event generate .chart <Motion> -x 500 -y 300
+    drive::Settle
+    event generate .chart <<TouchBegan>> -x 400 -y 300 -data 1
+    drive::Settle
+    set out [list [cross_now 0 0]]
+    event generate .chart <<TouchMoved>> -x 460 -y 340 -data 1
+    event generate .chart <<TouchEnded>> -x 460 -y 340 -data 1
+    drive::Settle
+    lappend out [cross_now 0 0]
+} -result {none none}

@@ -35,7 +35,7 @@ proc change::All {} { concat [Fixed] $::hud::order $::hud::moves }
 proc change::Fixed {} { concat fix [dict keys $::hud::upper] }
 proc change::Part {id} { expr {[hud::act $id] ne "" ? [hud::act $id] : $id in [Fixed] ? ".bar.$id" : ".bar.numbers.$id"} }
 # 1 when the bar shows it
-proc change::In {id} { expr {$id eq "fix" ? [hud::fixes] : $id in [Fixed] ? [hud::upper $id shows] : $id in [concat [Now] {*}[hud::sides]]} }
+proc change::In {id} { expr {$id eq "fix" ? [hud::fixes] : $id eq "scale" ? [scales::wants] : $id in [Fixed] ? [hud::upper $id shows] : $id in [concat [Now] {*}[hud::sides]]} }
 # 1 for a button that can stand at a side of the bar now
 proc change::Moves {id} { expr {$id in [hud::acts]} }
 
@@ -89,6 +89,7 @@ proc change::done {} {
         $f configure -takefocus [expr {$id in $::hud::moves}]
     }
     choose::Role
+    scales::Role
     # The two others get their names again.
     set ::hud::form ""
     hud::Follow
@@ -123,7 +124,7 @@ proc change::menu {id x} {
 # The name as it stands in the bar
 proc change::Short {id} {
     if {[dict exists $::hud::data $id]} { return [lindex [dict get $::hud::data $id] 0] }
-    dict get {fix Position chart Chart ships Ships light Colors zoom Zoom goto "Go to" boat Boat north North} $id
+    dict get {fix Position chart Chart scale Scale ships AIS light Colors zoom Zoom goto "Go to" boat Boat north North} $id
 }
 proc change::shut {} { if {[shown]} { motion::out .edit } }
 # Above the place of the press, and on the bar
@@ -190,7 +191,7 @@ proc change::Push {id} {
     if {$id in $::hud::waits} { Keep [concat [lrange [Now] 0 end-1] $id [lindex [Now] end] [lsearch -all -inline -exact -not $::hud::waits $id]] }
 }
 # 1 when a person chose it and this window has no room for it
-proc change::Waits {id} { expr {$id in $::hud::waits || ($id eq "chart" && $::hud::nochart && "chart" in [hud::marks])} }
+proc change::Waits {id} { expr {$id in $::hud::waits || ($id eq "chart" && $::hud::nochart && "chart" in [hud::marks]) || ($id eq "scale" && "scale" in [hud::marks] && [winfo manager .bar.scale] eq "")} }
 proc change::Mark {id on} {
     set marks [lsearch -all -inline -not -regexp [hud::marks] "^(no)?$id$"]
     Keep [hud::chosen] [concat $marks [expr {!$on ? "no$id" : $id eq "fix" ? "" : $id}]]

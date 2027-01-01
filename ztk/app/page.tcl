@@ -322,6 +322,8 @@ proc page::Fill {} {
         .page.top.close configure -text $word -image [expr {$size ? "icon-close" : ""}] -width $size -height [expr {$size ? 56 : 0}]
         ztk::class .page.top.close [expr {$word eq "" ? "remove" : "add"}] word
         ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
+        # A button with an edge ends where the rows end.
+        pack configure .page.top.close -padx [expr {$word eq "" ? 0 : {0 19}}]
     }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
     pack forget .page.top.back
@@ -964,7 +966,7 @@ proc page::Wrap {} {
     # The width at the end of its way: a page grows out of a small button.
     variable across
     set low [expr {[Split] && [winfo exists .page.beside] ? $across * 49 / 100 : $all}]
-    set room [expr {max(40, $across - ([Beside] ? [winfo reqwidth .page.side] + 3 : 0) - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66))}]
+    set room [expr {max(40, $across - ([Beside] ? [winfo reqwidth .page.side] + 3 : 0) - [winfo reqwidth .page.top.close] - ($::page::guide eq "" ? 0 : 19) - ([winfo manager .page.top.back] eq "" ? 25 : 66))}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {

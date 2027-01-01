@@ -51,8 +51,8 @@ proc here::show {{now ""}} {
     label $w.at -text [hud::Table $text] -justify left
     label $w.when -text "At [clock format [clock seconds] -format %H:%M:%S]"
     foreach {part class} {title title at here when sub} { ztk::class $w.$part add $class }
-    grid $w.title -row 0 -column 0 -sticky w -padx 20 -pady {14 6}
-    grid $w.close -row 0 -column 1 -sticky ne -pady {6 0}
+    grid $w.title -row 0 -column 0 -sticky w -padx {20 8} -pady {12 8}
+    grid $w.close -row 0 -column 1 -sticky ne -padx {0 20} -pady {12 8}
     grid $w.at -row 1 -column 0 -columnspan 2 -sticky w -padx 20
     grid $w.when -row 2 -column 0 -columnspan 2 -sticky w -padx 20 -pady {4 10}
     # A window with little height has no room for the code.
