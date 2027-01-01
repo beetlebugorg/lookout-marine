@@ -115,7 +115,7 @@ lets you choose it.
 
 ## Setting the ships and the alarm
 
-**Ships** and **Alarms** belong to the traffic around you. See
+**AIS** and **Alarms** belong to the traffic around you. See
 [AIS traffic](ais-traffic.md).
 
 ## Adding a plugin

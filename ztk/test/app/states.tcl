@@ -153,7 +153,7 @@ state "the settings" "" { at Settings }
 foreach {page sees} {Display Dusk Depths "Safety line: more" Text Lights Advanced "Seasonal objects" Date "Year: more" About Licenses Licenses "Find a part" Plugins "Install a plugin…" Waters Northeast Terms "I agree"} {
     state "the page $page" $sees [list at Settings $page]
 }
-state "the page Ships" "Ships around you" { at Settings Ships }
+state "the page AIS" "Ships around you" { at Settings AIS }
 state "the page Alarms" "" { at Settings Alarms }
 state "the page Text with a language" Japanese { at Settings Text } languages jpn
 state "the languages" Chinese { at Settings Text Language } languages {jpn zho}

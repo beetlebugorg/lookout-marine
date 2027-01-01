@@ -2,7 +2,7 @@
 #
 # A plugin says for each of its settings which page it belongs to, how it is
 # called, and which values it can have. So these pages know no plugin by name:
-# "Boat data", "Ships", and "Alarms" show what the plugins have for them.
+# "Boat data", "AIS", and "Alarms" show what the plugins have for them.
 #
 #   plugin::Section NAME     writes the rows for vessels, alarms, connections, ...
 #   plugin::Set ID KEY VALUE
@@ -29,18 +29,18 @@ namespace eval plugin {
         org.beetlebug.signalk servers "Signal K on this device" {name "" host localhost port 3000 websocket 1 enabled 1}
     }
     # The pages that show the state of a plugin, and ask for it while they are open
-    variable live {Settings "Boat data" Ships Alarms Plugins Plugin Display}
+    variable live {Settings "Boat data" AIS Alarms Plugins Plugin Display}
 }
 
 page::define "Boat data" plugin::Boat {expr {[setup::on] ? "Connect" : "Boat data"}}
-page::define Ships plugin::Ships
+page::define AIS plugin::Ships
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
 page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked signal
-page::section Ships "" ships
+page::section AIS "" ships
 # Its page is in app/settings/bar.tcl.
 page::section "Boat bar" bar::Now list
 page::section Alarms plugin::Alarm alarm
