@@ -7,7 +7,8 @@
 # draft that the public does not see. It makes no tag and pushes nothing.
 #
 # Usage:
-#   scripts/draft-release.sh build VERSION       makes the files that this computer can make
+#   scripts/draft-release.sh build VERSION       makes the files that this computer can make,
+#                                                in a fresh checkout of the commit
 #   scripts/draft-release.sh check VERSION       looks whether all are there, and shows them
 #   scripts/draft-release.sh send VERSION POST   puts them into the draft
 #
@@ -16,6 +17,9 @@
 # makes those of Linux and Windows, and a Mac with Apple silicon the dmg. Copy the
 # files of the other computer there, and add the lines of its made.txt. All must
 # come from one commit.
+#
+# Who builds also posts the lines of made.txt, and who sends compares them, so nobody
+# changes a file on its way.
 #
 # WITHOUT="NAME ..." leaves files out on purpose. Each draft needs its own typed
 # yes of the owner, and POST is the number of the post where it stands.
@@ -28,6 +32,9 @@
 # only on the Mac that built it, so this makes no dmg for others then.
 set -euo pipefail
 repo=beetlebugorg/lookout-marine
+# The Zig of scripts/try-on-a-mac.sh is not in the fresh checkout.
+mac_zig=$(cd "$(dirname "$0")/.." && pwd)/zig-out/tools/zig-aarch64-macos-0.17.0/zig
+if [ -z "${ZIG:-}" ] && [ -x "$mac_zig" ]; then export ZIG=$mac_zig; fi
 zig=${ZIG:-zig}
 
 names() {
@@ -47,15 +54,16 @@ notes() {
 # Gives the packages of the pins to Zig, from the checkouts beside this one. Zig
 # finds a package by its hash, and then asks GitHub for nothing.
 pins() {
+  local beside; beside=$(dirname "$top")
   local cache name pin hash got tmp
   cache=$("$zig" env | sed -n 's/.*global_cache_dir[" =:]*"\([^"]*\)".*/\1/p')
   [ -n "$cache" ] || die "$zig env does not name its cache"
   while read -r name pin hash; do
     if [ -e "$cache/p/$hash" ] || [ -e "$cache/p/$hash.tar.gz" ]; then continue; fi
-    git -C "../$name" cat-file -e "$pin^{commit}" 2> /dev/null || { echo "$name $pin: no checkout beside this one has it, so Zig asks GitHub"; continue; }
+    git -C "$beside/$name" cat-file -e "$pin^{commit}" 2> /dev/null || { echo "$name $pin: no checkout beside this one has it, so Zig asks GitHub"; continue; }
     echo "==> $name $pin from ../$name"
     tmp=$(mktemp -d)
-    git -C "../$name" archive --prefix="$name/" "$pin" | tar -xf - -C "$tmp"
+    git -C "$beside/$name" archive --prefix="$name/" "$pin" | tar -xf - -C "$tmp"
     got=$("$zig" fetch "$tmp/$name")
     rm -rf "$tmp"
     [ "$got" = "$hash" ] || die "$name $pin has the hash $got, and the pin says $hash"
@@ -76,11 +84,13 @@ build() {
     ready "LookoutMarine-$version-macos-arm64.dmg"
     return
   fi
-  local arch deb
+  local arch deb tree
   for arch in x86_64 aarch64; do
     echo "==> Linux $arch"
     scripts/package-linux.sh "$version" "$arch"
-    says "zig-out/linux-package/tree/usr/lib/lookout-marine/lookout"
+    # The files for the other kind have a folder of their own.
+    tree=zig-out/linux-package; [ $arch = x86_64 ] || tree=$tree-$arch
+    says "$tree/tree/usr/lib/lookout-marine/lookout"
     deb=amd64; [ $arch = x86_64 ] || deb=arm64
     ready "LookoutMarine-$version-linux-$arch.tar.gz"
     ready "lookout-marine_${version}_$deb.deb"
@@ -177,8 +187,19 @@ send() {
   echo "the draft $tag is at https://github.com/$repo/releases, by the yes in >>$post"
 }
 
+# Builds in a fresh checkout of the commit, which goes away at the end. A file that is
+# in no commit, such as a note or a damaged package of zig-pkg, gets into no package so.
+build_fresh() {
+  mkdir -p "$top/zig-out/draft"
+  work=$(mktemp -d "$top/zig-out/draft/build.XXXXXX")
+  trap 'git -C "$top" worktree remove --force "$work"' EXIT
+  git -c core.hooksPath=/dev/null worktree add --quiet --detach "$work" "$commit"
+  cd "$work"
+  build
+}
+
 case $step in
-  build) build ;;
+  build) build_fresh ;;
   check) check ;;
   send) check; send ;;
 esac

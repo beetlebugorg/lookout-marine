@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The checks of scripts/draft-release.sh, with made-up files and a false gh. It
-# builds nothing and sends nothing:
+# The checks of scripts/draft-release.sh, with made-up files, a false Zig, and a
+# false gh. It sends nothing:
 #
 #   scripts/draft-release-test.sh
 set -euo pipefail
@@ -74,4 +74,37 @@ is "it is a draft, with all files" 0 "release create v$v" grep '^release create.
 is "a second try" 0 ">>7" env RELEASE=true scripts/draft-release.sh send $v 7
 is "fills the same draft" 0 "--draft" grep '^release edit' "$LOG"
 is "and makes no second one" 1 "" grep '^release create' "$LOG"
+
+# The build, with a false Zig and false packages, on a made-up x86-64 Linux. A note that
+# is in no commit lies in the folder.
+cat > "$t/bin/uname" <<'END'
+#!/bin/sh
+case $1 in -sm) echo "Linux x86_64" ;; -s) echo Linux ;; -m) echo x86_64 ;; *) echo Linux ;; esac
+END
+cat > "$t/bin/zig" <<'END'
+#!/bin/sh
+echo '.global_cache_dir = "/nowhere",'
+END
+cat > scripts/package-linux.sh <<'END'
+#!/bin/sh
+[ "$2" = x86_64 ] && tree=zig-out/linux-package deb=amd64 || tree=zig-out/linux-package-$2 deb=arm64
+mkdir -p $tree/tree/usr/lib/lookout-marine
+[ "$2" = aarch64 ] && [ -n "$OLD" ] && echo 0.9.0 > $tree/tree/usr/lib/lookout-marine/lookout || echo "$1" > $tree/tree/usr/lib/lookout-marine/lookout
+tar -czf "LookoutMarine-$1-linux-$2.tar.gz" ztk/app; echo deb > "lookout-marine_$1_$deb.deb"
+END
+cat > scripts/package-windows.sh <<'END'
+mkdir -p ztk/zig-out/package/LookoutMarine; echo "$1" > ztk/zig-out/package/LookoutMarine/LookoutMarine.exe
+echo zip > "LookoutMarine-$1-windows-x64.zip"
+END
+chmod +x "$t"/bin/* scripts/*.sh
+mkdir -p ztk/app; echo code > ztk/app/main.tcl; touch build.zig.zon ztk/build.zig.zon
+printf 'zig-out/\nNOTES*\n' > .gitignore
+git add -A; git -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm two
+rm -rf "$t/files"
+echo secret > ztk/app/NOTES.txt; echo secret > ztk/app/other.txt
+is "it builds" 0 "ready: " draft build $v
+is "a file that is in no commit is in no package" 1 "" sh -c "tar -tzf '$t/files/LookoutMarine-$v-linux-x86_64.tar.gz' | grep -E 'NOTES|other'"
+is "the ones of the commit are" 0 "main.tcl" tar -tzf "$t/files/LookoutMarine-$v-linux-x86_64.tar.gz"
+is "an ARM program of another version" 1 "linux-package-aarch64/tree/usr/lib/lookout-marine/lookout does not say" env OLD=1 scripts/draft-release.sh build $v
+is "the fresh checkout is gone" 0 "1" sh -c "test \$(git worktree list | wc -l) = 1 && test -z \"\$(ls zig-out/draft)\" && echo 1"
 exit $bad
