@@ -456,6 +456,7 @@ const Core = struct {
     refuses: bool = false,
     waiting: u32 = 0,
     later: usize = 0,
+    renewed: usize = 0,
     /// The colors of the picture, or -1 for those of the settings
     shown: c_int = -1,
     w: u32 = 0,
@@ -597,6 +598,7 @@ const Core = struct {
         .charts_add = addCharts,
         .charts_add_behind = addBehind,
         .chart_outdated = isOutdated,
+        .charts_renew = renew,
         .charts_refused = refusals,
         .charts_sooner = sooner,
         .charts_loading = loading,
@@ -1248,6 +1250,10 @@ const Core = struct {
         of(h).later += n;
         return 0;
     }
+    fn renew(h: *c.Handle, _: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
+        of(h).renewed += n;
+        return 0;
+    }
     fn sooner(h: *c.Handle, paths: [*]const [*:0]const u8, n: usize) callconv(.c) c_int {
         for (paths[0..n]) |p| {
             if (std.mem.eql(u8, std.mem.span(p), "/c/away.000")) of(h).later += 100;
@@ -1813,8 +1819,8 @@ test "new charts come to the open one, and only another list starts the plugins 
         .{ .paths = "a c", .adds = 3, .closed = 3, .charts = 2, .cores = "3" },
         .{ .paths = "a c gone", .adds = 4, .closed = 3, .charts = 2, .cores = "3" },
         .{ .paths = "a c gone $file", .adds = 5, .closed = 3, .charts = 3, .cores = "3" },
-        // That file was made again.
-        .{ .paths = "a c gone $file d", .adds = 5, .closed = 4, .charts = 4, .cores = "4" },
+        // That file was made again. The plugins and the picture stay.
+        .{ .paths = "a c gone $file d", .adds = 6, .closed = 3, .charts = 4, .cores = "3" },
     };
     _ = try r.it.eval(try std.fmt.allocPrint(r.it.alloc(), "set file .zig-cache/tmp/{s}/x", .{tmp.sub_path[0..]}));
     for (steps, 0..) |s, i| {
@@ -1825,6 +1831,7 @@ test "new charts come to the open one, and only another list starts the plugins 
         try testing.expectEqual(s.adds, r.core.adds);
         try testing.expectEqual(s.closed, r.core.closed);
         try testing.expectEqual(s.charts, r.core.charts);
+        try testing.expectEqual(@as(usize, if (i == steps.len - 1) 1 else 0), r.core.renewed);
         try r.expect("lookout::guest cores", s.cores);
     }
     // The languages of the ones that came

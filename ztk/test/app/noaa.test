@@ -452,6 +452,16 @@ test noaa.look-3 {the work that nobody ordered locks no button, and its end is n
     lappend out [dict get [noaa::Progress] state] [drive::sees "did not come"]
 } -result {1 0 working {Getting 4 charts for this place} {0 0} stopped 0}
 
+test noaa.left-over {charts that no download ordered count as work while the core makes them} -body {
+    waters phone
+    set out {}
+    foreach {work preparing} {none 1 none 0 done 1 done 0 stopped 1} {
+        set ::core::noaa [list work $work preparing $preparing prepared 30 toprepare 118]
+        lappend out [dict get [noaa::Progress] state]
+    }
+    set out
+} -result {working idle working done stopped}
+
 test noaa.look-4 {the app asks when the chart rests, and no sooner} -setup { network 0 } -body {
     looks noaa {looks 1}
     looked

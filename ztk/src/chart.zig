@@ -423,8 +423,8 @@ pub const Chart = struct {
     /// for these words (app/nodraw.tcl).
     const no_graphics = "no graphics";
 
-    /// Opens `paths`. When only new files come to the open ones, they come to the
-    /// chart that is there: another chart starts the plugins again, and then each
+    /// Opens `paths`. When files only come to the open ones, or are new editions of
+    /// them, they go to the chart that is there: another chart starts the plugins again, and then each
     /// ship and each alarm is gone until the ship reports once more. When a chart
     /// does not open, the old one stays. The files after the first `near` open behind
     /// the picture, and come to it when they are ready.
@@ -509,8 +509,8 @@ pub const Chart = struct {
         _ = ch.api.charts_sooner(h, names.ptr, names.len);
     }
 
-    /// Gives the files of `paths` that are not open yet to the open chart. False when
-    /// one of the open files must go or was made again, and when nothing is new.
+    /// Gives the files of `paths` that are not open yet, or that were made again, to the
+    /// open chart. False when one of the open files must go, and when nothing is new.
     fn addFiles(ch: *Chart, paths: []const [:0]const u8, near: usize) Allocator.Error!bool {
         const h = ch.h orelse return false;
         const a = ch.gpa;
@@ -518,6 +518,8 @@ pub const Chart = struct {
         defer new.deinit(a);
         var far: std.StringArrayHashMapUnmanaged([:0]const u8) = .empty;
         defer far.deinit(a);
+        var again: std.StringArrayHashMapUnmanaged([:0]const u8) = .empty;
+        defer again.deinit(a);
         var stay: std.StringHashMapUnmanaged(void) = .empty;
         defer stay.deinit(a);
         for (paths, 0..) |p, i| {
@@ -525,10 +527,10 @@ pub const Chart = struct {
                 if (i < near) try new.put(a, p, p) else if (!new.contains(p)) try far.put(a, p, p);
                 continue;
             };
-            if (!std.meta.eql(was, ch.stamp(p))) return false;
+            if (!std.meta.eql(was, ch.stamp(p))) try again.put(a, p, p);
             try stay.put(a, p, {});
         }
-        if (new.count() + far.count() == 0 or stay.count() < ch.files.count()) return false;
+        if (new.count() + far.count() + again.count() == 0 or stay.count() < ch.files.count()) return false;
         const names = try a.alloc([*:0]const u8, new.count());
         defer a.free(names);
         for (new.values(), names) |p, *n| n.* = p.ptr;
@@ -541,7 +543,20 @@ pub const Chart = struct {
             break;
         };
         try ch.addBehind(h, far.values());
+        try ch.renew(h, again.values());
         return true;
+    }
+
+    fn renew(ch: *Chart, h: *c.Handle, paths: []const [:0]const u8) Allocator.Error!void {
+        if (paths.len == 0) return;
+        const names = try ch.gpa.alloc([*:0]const u8, paths.len);
+        defer ch.gpa.free(names);
+        // Before the files open, so a file that changes once more meanwhile is not missed.
+        for (paths, names) |p, *n| {
+            n.* = p.ptr;
+            ch.files.getPtr(p).?.* = ch.stamp(p);
+        }
+        if (ch.api.charts_renew(h, names.ptr, names.len) != 0) return error.OutOfMemory;
     }
 
     fn stamp(ch: *Chart, path: []const u8) ?Stamp {

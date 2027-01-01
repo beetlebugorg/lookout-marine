@@ -27,6 +27,14 @@ export fn lookout_charts_add_behind(h: ?*lookout, paths: [*]const [*:0]const u8,
     return 0;
 }
 
+/// New files with the names of open charts. See lookout-library.h.
+export fn lookout_charts_renew(h: ?*lookout, paths: [*]const [*:0]const u8, n: usize) c_int {
+    const l = locked(h);
+    defer l.apiUnlock();
+    l.chartsRenew(paths[0..n]) catch return -1;
+    return 0;
+}
+
 export fn lookout_charts_add(h: ?*lookout, paths: [*]const [*:0]const u8, n: usize) c_int {
     const l = locked(h);
     defer l.apiUnlock();
