@@ -8,8 +8,8 @@
         // needs its hash too. A folder beside this one never counts by itself, as an
         // old one would stop the build: name it with `zig build --fork=../tile57`.
         .tile57 = .{
-            .url = "git+https://github.com/beetlebugorg/tile57#5c2a8f183f2946bdc393122f22097857b93d7429",
-            .hash = "tile57-0.0.0-dev-SAveCFYtlwH4e_cEhelzfaalzi9zRccjWllub_dbzwad",
+            .url = "git+https://github.com/beetlebugorg/tile57#aa3ebc9d541e6c48cec4a7fae48e9bace8ce1a81",
+            .hash = "tile57-0.0.0-dev-SAveCAe4oAH7e7nGqpTctkvgPpGjgNmM-AkJpDBwpfPJ",
             .lazy = true,
         },
         // charttable draws the chart: it holds the style, the tile sources, the
