@@ -11,7 +11,7 @@
 #   nodata    "No AIS data"      nobody was heard since the start
 #   none      "No AIS targets"   reports come, and none of them is a ship
 #   lost      "AIS lost" and for how long
-#   off       "Ships are off"    the plugin that knows them does not run
+#   off       "AIS off"         the plugin that knows them does not run
 #
 # A ship counts with the distance at which it passes, and one with no pass ahead with
 # its distance now. The least of them stands here, but an alarm goes before all others.
@@ -155,7 +155,7 @@ proc ships::now {} {
     set reports [Reports]
     set state [dict get $reports state]
     if {$state eq "none"} { return {nodata AIS "No AIS data" "" ""} }
-    if {$known eq "off"} { return {off AIS "Ships are off" "" ""} }
+    if {$known eq "off"} { return {off AIS "AIS off" "" ""} }
     set all [Ships]
     # One that must be met comes first, then somebody in need, then the last place of a ship
     # that went silent in an alarm. Silence ends none of them.
@@ -194,7 +194,7 @@ proc ships::Write {} {
     lassign $now state who text sub count
     hud::Set $part.who -text $who
     # Below the name "AIS" the word does not stand again. A narrow bar has no name.
-    hud::Set $part.text -text [expr {$narrow ? $text : [string map {"AIS lost" Lost "No AIS data" "No data" "No AIS targets" "No targets" "Ships are off" Off} $text]}]
+    hud::Set $part.text -text [expr {$narrow ? $text : [string map {"AIS lost" Lost "No AIS data" "No data" "No AIS targets" "No targets" "AIS off" Off} $text]}]
     # In the bar of a wide window the last line has both.
     if {$narrow} { hud::Set $part.count -text $count } else {
         if {$sub ne "" && $count ne ""} { set sub "in $sub · $count" } elseif {$count ne ""} { set sub "$count [expr {$count == 1 ? {ship} : {ships}}]" }
