@@ -26,7 +26,8 @@ guest::Begin
 if {[info exists folder] && $folder ne ""} { package::start $folder }
 bind . <Destroy> {+if {"%W" eq "."} { catch { record::sums } }}
 set files [expr {[info exists argv] ? [lmap f $argv { file normalize $f }] : ""}]
-if {[lsearch -not -glob [string tolower $files] *.lkplug] < 0} {
+# A plugin, and a chart that asks for its folder first, leave the charts of the person.
+if {[lmap f $files { if {[plugin::Is $f] || [chart::Alone $f]} continue; set f }] eq ""} {
     ready::open
     if {![::lookout::setup done]} { start::show }
 }

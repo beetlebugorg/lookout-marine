@@ -1,5 +1,5 @@
 //! A plugin that does what it must not, for test/app/guest.test.
-//! `plugins/build.sh` builds it too.
+//! `zig build guests` builds it too.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 

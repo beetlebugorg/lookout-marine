@@ -2877,6 +2877,52 @@ test library.opened-file-2 {a file of another kind goes to the page Charts, whic
     list [core::calls {library prepare *}] [page::at]
 } -result {{{library prepare /d/GFS.grib2} {library prepare /d/a.031}} Charts}
 
+# In a Flatpak, a file that a person gives by itself has a folder of its own
+proc in_flatpak {answer script} {
+    set was $::chart::sandbox
+    set ::chart::sandbox 1
+    set ::asked {}
+    set ::answer $answer
+    rename tk_messageBox was_box; rename tk_chooseDirectory was_folder
+    proc tk_messageBox {args} { lappend ::asked [dict get $args -message]; return $::answer }
+    proc tk_chooseDirectory {args} { return /run/user/1000/doc/f6/with }
+    try { uplevel 1 $script; update } finally {
+        rename tk_messageBox {}; rename was_box tk_messageBox
+        rename tk_chooseDirectory {}; rename was_folder tk_chooseDirectory
+        set ::chart::sandbox $was
+    }
+    list $::asked [core::calls {library prepare *}]
+}
+
+test library.flatpak-1 {a chart that comes alone asks for its folder, and only the folder is read} -body {
+    screen_on phone
+    in_flatpak ok { chart::Dropped {/run/user/1000/doc/a1b2/US5MD1MC.000} }
+} -result {{{Choose the folder of US5MD1MC.000}} {{library prepare /run/user/1000/doc/f6/with}}}
+
+test library.flatpak-2 {two charts ask one time, and a file with all of its data is read} -body {
+    screen_on phone
+    in_flatpak cancel { chart::Dropped {/run/user/1000/doc/a1/A.000 /run/flatpak/doc/b2/B.000 /run/user/1000/doc/c3/all.zip} }
+} -result {{{Choose the folder of these charts}} {{library prepare /run/user/1000/doc/c3/all.zip}}}
+
+test library.flatpak-3 {a start with a chart that is not in the sandbox asks, and Cancel leaves the start page} -body {
+    screen_on phone
+    start::show
+    list [in_flatpak cancel { chart::Given {/home/ann/Charts/US5MD1MC.000} }] [winfo exists .start]  [in_flatpak ok { chart::Given {/home/ann/Charts/US5MD1MC.000} }] [winfo exists .start]
+} -result {{{{Choose the folder of US5MD1MC.000}} {}} 1 {{{Choose the folder of US5MD1MC.000}} {{library prepare /run/user/1000/doc/f6/with}}} 0}
+
+test library.flatpak-4 {a folder that a person gave, and a chart in it, are read} -body {
+    screen_on phone
+    in_flatpak ok { chart::Dropped {/run/user/1000/doc/a1/Charts /run/user/1000/doc/a1/Charts/A.000} }
+} -result {{} {{library prepare /run/user/1000/doc/a1/Charts} {library prepare /run/user/1000/doc/a1/Charts/A.000}}}
+
+test library.flatpak-5 {outside of a Flatpak, a chart by itself is read} -body {
+    screen_on phone
+    set ::chart::sandbox 0
+    chart::Dropped {/d/US5MD1MC.000}
+    update
+    core::calls {library prepare *}
+} -result {{library prepare /d/US5MD1MC.000}}
+
 test plugin.install-2 {an update says what is new, and an older version says so} -body {
     screen_on computer file [dict merge $::tides {installed {version 2.0 origin installed adds {"Raise alarms"} off {"Draw on the chart"} drops {} older 1}}]
     plugin::Offer /d/Tides.lkplug
