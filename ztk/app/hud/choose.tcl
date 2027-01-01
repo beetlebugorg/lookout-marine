@@ -415,7 +415,7 @@ proc choose::Row {} {
     if {$new} {
         frame $w.row
         ztk::class $w.row add across
-        grid $w.row -sticky ew
+        grid $w.row -sticky ew -pady {2 0}
         grid columnconfigure $w 0 -weight 1
     }
     Tiles $w.row .page

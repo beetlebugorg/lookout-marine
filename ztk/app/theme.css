@@ -229,7 +229,7 @@ Entry.field:focus { border: 2px solid var(--go); padding: 0 11px; outline: none;
 
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
-Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 20px 12px 20px; }
+Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 20px 8px 20px; }
 /* In a card, which has a border of its own */
 Frame.across.near { padding: 0 19px 16px 19px; }
 Button.look { flex-shrink: 0; min-width: 110px; padding: 4px; font-size: 14px; font-weight: 600; border: 3px solid transparent; border-radius: 6px; }

@@ -507,7 +507,7 @@ proc page::head {text} {
     if {!$new} return
     label $w.text -text $text -anchor w -justify left
     ztk::class $w.text add group
-    grid $w.text -sticky w -padx 20 -pady [expr {$::app::mouse ? {20 4} : {14 2}}]
+    grid $w.text -sticky w -padx 20 -pady {13 2}
 }
 
 proc page::say {text} {
@@ -515,7 +515,7 @@ proc page::say {text} {
     if {$new} {
         label $w.text -justify left -anchor w
         ztk::class $w.text add sub
-        grid $w.text -sticky w -padx 20 -pady {6 10}
+        grid $w.text -sticky w -padx 20 -pady {6 7}
     }
     Set $w.text $text
 }
@@ -862,7 +862,7 @@ proc page::buttons {list} {
         if {$new} {
             button $w.b$n -text $text
             ztk::class $w.b$n add [expr {$main eq "main" ? "main" : "press"}]
-            grid $w.b$n -row 0 -column $n -sticky ew -padx [list [expr {$n ? 6 : 20}] [expr {$n == [llength $list] - 1 ? 20 : 6}]] -pady 8
+            grid $w.b$n -row 0 -column $n -sticky ew -padx [list [expr {$n ? 4 : 20}] [expr {$n == [llength $list] - 1 ? 20 : 4}]] -pady 8
             grid columnconfigure $w $n -weight 1 -uniform one
         }
         $w.b$n configure -command $command -state [expr {$command eq "" ? "disabled" : "normal"}]
@@ -938,14 +938,14 @@ proc page::Buttons {w all} {
     foreach b $list { if {[$b cget -wraplength] != $all - 60} { $b configure -wraplength [expr {$all - 60}] } }
     set n [llength $list]
     set one [tcl::mathfunc::max {*}[lmap b $list { winfo reqwidth $b }]]
-    set line [expr {$n * ($one + 12) + 28 <= $all ? $n : 1}]
+    set line [expr {$n * ($one + 8) + 32 <= $all ? $n : 1}]
     if {[dict getdef [array get value $w,form] $w,form $n] == $line} return
     set value($w,form) $line
     grid columnconfigure $w [lsearch -all $list *] -weight 0 -uniform ""
     set i 0
     foreach b $list {
         set c [expr {$i % $line}]
-        grid $b -row [expr {$i / $line}] -column $c -sticky ew -padx [list [expr {$c ? 6 : 20}] [expr {$c == $line - 1 ? 20 : 6}]] -pady 8
+        grid $b -row [expr {$i / $line}] -column $c -sticky ew -padx [list [expr {$c ? 4 : 20}] [expr {$c == $line - 1 ? 20 : 4}]] -pady 8
         grid columnconfigure $w $c -weight 1 -uniform one
         incr i
     }
