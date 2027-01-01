@@ -25,6 +25,8 @@
 | `../app/guest/record.tcl` | The record of what each plugin did |
 | `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
 
+Use exactly Zig 0.17.0, from [ziglang.org](https://ziglang.org/download/). The built modules are in git, and another version gives other bytes, so nobody could check them against the source.
+
 `build.sh` builds the plugins of the app into `../app/guests`. The app and its tests then need no Zig for them:
 
 ```sh

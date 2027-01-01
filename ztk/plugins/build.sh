@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the plugins with a panel, with Zig 0.17: ./build.sh OUT. OUT gets NAME.wasm.
+# Builds the plugins with a panel, with Zig 0.17.0: ./build.sh OUT. OUT gets NAME.wasm.
 # With no OUT it writes the modules of the repository: the ones of the app in app/guests,
 # and the bad one of the tests. The app and its tests need no Zig for them then.
 set -eu

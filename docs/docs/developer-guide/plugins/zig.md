@@ -24,7 +24,7 @@ Zig is right for a plugin that
 - decodes a fast stream, such as AIS of a whole coast, or
 - does long work with numbers.
 
-You need Zig 0.17, the source of Lookout, and Lookout.
+You need Zig 0.17.0, the source of Lookout, and Lookout.
 
 ## Writing the manifest
 
