@@ -83,6 +83,8 @@ proc shift::each {state size} {
         }
     }
     foreach w $all {
+        # The name for a fault: the control can be gone by then.
+        set name $w
         if {[catch {
             Start $state $size
             if {![winfo exists $w] || [drive::Why $w] ne ""} continue
@@ -105,7 +107,7 @@ proc shift::each {state size} {
             # Not the way back, such as "more": other parts are there
             if {$back eq "again" && ($gone ne "" || $new ne "")} continue
             if {$m ne "" || $gone ne "" || $new ne ""} { lappend out [list $back $name $m [llength $gone] [llength $new]] }
-        } why opt]} { if {[dict get $opt -code] == 1} { lappend out [list error [drive::Name $w] $why] } }
+        } why opt]} { if {[dict get $opt -code] == 1} { lappend out [list error $name $why] } }
     }
     return $out
 }
