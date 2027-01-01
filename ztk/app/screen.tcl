@@ -773,11 +773,11 @@ proc screen::Bar {width h} {
     set over [expr {$free - [choose::shows] * [hud::across chart] - [hud::across scale] - [tcl::mathop::+ {*}[lmap id $mine { hud::own $id }]]}]
     set ::scales::room [expr {$one && $over >= $keep * $least * .95}]
     # The number of a plugin stays, too: the scale does not take the last room of it.
-    if {$::scales::room && "scale" ni [hud::marks] && [dict size [hud::given]]} {
+    if {$::scales::room && "scale" ni [hud::marks] && [llength [hud::heard]]} {
         set free [expr {$over - 104 * ($mine eq "" || "zoom" in $mine)}]
         set sent [expr {min([llength [hud::Counted [hud::shows 99]]], int(($free + [hud::across scale]) / $least))}]
         set places [lmap points [list $free [expr {$free + [hud::across scale]}]] { expr {max(0, int($points / (145 * $grown)) - $sent)} }]
-        if {[lindex $places 0] < min([lindex $places 1], [dict size [hud::given]])} { set ::scales::room 0 }
+        if {[lindex $places 0] < min([lindex $places 1], [llength [hud::heard]])} { set ::scales::room 0 }
     }
     # Beside the ships and the like a small window has less free room at the position and at the numbers.
     set upper [hud::uppers]

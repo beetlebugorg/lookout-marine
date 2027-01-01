@@ -331,6 +331,22 @@ proc shows {text {w .page}} {
     return 0
 }
 
+test guest.bar-first-1 {the number of a plugin comes into the bar with its first value, and stays when it loses it} -body {
+    screen_on computer
+    wm geometry . 1500x800
+    drive::Settle
+    set seen { set f [lindex [dict values $::hud::places] 0]; expr {$f eq "" ? "none" : [$f.value cget -text]} }
+    hud::other w Wind "" none
+    drive::Settle
+    set out [list [eval $seen] [dict keys [hud::given]]]
+    foreach words {"12 kn" "" "9 kn"} { hud::other w Wind $words [expr {$words eq "" ? "none" : "good"}]; drive::Settle; lappend out [eval $seen] }
+    # A plugin that stopped and came again is a new one.
+    hud::other w
+    hud::other w Wind "" none
+    drive::Settle
+    lappend out [eval $seen]
+} -cleanup { hud::other w; drive::reset } -result {none w 12 {– –} 9 none}
+
 test guest-15 {the page Boat data has each number, in the order in which they were allowed} -setup {
     core::screen
     set ::screen::opened 1
