@@ -137,15 +137,15 @@ test guest-53 {a loop in the module of a panel ends after 250 ms, and no sooner}
 } -cleanup { set ::guest::saved $was; page::close; drive::reset } -result {1 {a moment} {it took too much time} 1}
 
 # A clock that goes back in the middle of a call moves the end of its time away. The count of
-# the steps ends it then.
-test guest-54 {a loop in the module of a panel ends also when its time does not come} -setup { set was [list $::guest::saved $::guest::longest] } -body {
-    lassign {1e9 1e9} ::guest::saved ::guest::longest
+# the steps ends it then. It is smaller here, so that the test does not take seconds.
+test guest-54 {a loop in the module of a panel ends also when its time does not come} -setup { set was [list $::guest::saved $::guest::longest $::guest::compute_panel] } -body {
+    lassign {1e9 1e9 200000000} ::guest::saved ::guest::longest ::guest::compute_panel
     plugged phone bad read-boat
     dict set ::guest::time org.example.bad {1e9 0 0 0}
     set longest [press Loop]
     drive::Settle
     list [expr {$longest < 10000 ? "it ends" : "$longest ms"}] [dict get $::guest::stopped org.example.bad] [drive::sees "Bad had a fault"]
-} -cleanup { lassign $was ::guest::saved ::guest::longest; page::close; drive::reset } -result {{it ends} {it took too much time} 1}
+} -cleanup { lassign $was ::guest::saved ::guest::longest ::guest::compute_panel; page::close; drive::reset } -result {{it ends} {it took too much time} 1}
 
 test guest-55 {a panel has the functions of the two interfaces, and no others} -setup { plugged phone bad read-boat } -body {
     set all [[lindex $::guest::running 1] eval { ztk::wasm::Window "" }]

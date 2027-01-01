@@ -105,10 +105,11 @@ namespace eval guest {
     }
     # How much one call of the module may work in the work part, which has a thread of its
     # own. All ships of a busy harbor need up to 5,000,000. A panel holds the
-    # window, so it has a limit of time (`longest`). Its count is for a clock that goes back
-    # in the middle of a call, and is about half a second on a computer of a desk.
+    # window, so it has a limit of time (`longest`). Its count is only for a clock that goes back
+    # in the middle of a call. So it must be far more than the fastest computer does in
+    # `longest`: a server of GitHub does 200,000,000 in less than 200 ms.
     variable compute 50000000
-    variable compute_panel 200000000
+    variable compute_panel 2000000000
     # A panel works in the thread of the window, so while it works nothing else does: no
     # alarm and no finger. One call has 250 ms, and all calls together a quarter of the
     # time. What a panel does not use it saves, up to one second, as its start needs more.
