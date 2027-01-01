@@ -66,7 +66,7 @@ pub fn build(b: *std.Build) void {
     const lib = given orelse coreFolder(b, target.result.os.tag);
     // A script that names the folder has just built the core itself.
     const fits: ?*std.Build.Step = if (given == null and code == 0) coreFits(b) else null;
-    if (target.result.abi.isAndroid()) return android(b, ztk_dep, made, text, lib);
+    if (target.result.abi.isAndroid()) return android(b, ztk_dep, made, text, lib, version);
     const os = target.result.os.tag;
     // The notes on each system are in chart/build.zig, which has the same lines.
     mod.addObjectFile(lib.path(b, coreName(os)));
@@ -175,7 +175,7 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile, made: Guests, version: ?
 /// The runtime of ztk for an Android app, with the commands of Lookout from
 /// `register` of src/android.zig. The runtime makes the window, copies the files
 /// of the app, and runs `main.tcl`. Its renderer is Vulkan, as that of the core.
-fn android(b: *std.Build, dep: *std.Build.Dependency, made: Guests, text: std.Build.LazyPath, core: std.Build.LazyPath) void {
+fn android(b: *std.Build, dep: *std.Build.Dependency, made: Guests, text: std.Build.LazyPath, core: std.Build.LazyPath, version: ?[]const u8) void {
     const base = ztk_build.androidBase(dep);
     const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = base.target, .optimize = base.optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = base.ztk }} });
     const ext = b.createModule(.{
@@ -206,8 +206,9 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, made: Guests, text: std.Bu
     const lib = ztk_build.androidRuntime(b, base, .{ .extensions = ext });
     b.getInstallStep().dependOn(ztk_build.installAndroid(b, base, lib));
 
-    // `zig build package`: zig-out/LookoutMarine.apk, signed with the debug key
-    // of this computer. The files of the app are in one folder, so they keep
+    // `zig build package`: zig-out/LookoutMarine.apk. With no key of ours it gets the
+    // debug key of this computer, and such an app is open for a debugger: give it
+    // to no tester. The files of the app are in one folder, so they keep
     // their paths, with `main.tcl` at the top.
     const all = b.addWriteFiles();
     _ = all.addCopyDirectory(made.app, "", .{});
@@ -219,13 +220,25 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, made: Guests, text: std.Bu
     bundle.addArtifactArg(lib);
     // Not the id of the old app, so a phone can have both.
     bundle.addArgs(&.{ "--id", "org.beetlebug.lookout_marine.preview", "--name", "Lookout Marine", "--allow", "file,channels,clock,event,socket,audio,device" });
+    bundle.addArgs(&.{ "--version", version orelse "0.0.0" });
+    // Android takes an update only with the same key, and a code that is not lower than that of the app on the device.
+    if (b.option(u32, "version-code", "The version code of the Android app, a number that grows with each release")) |n| bundle.addArgs(&.{ "--version-code", b.fmt("{d}", .{n}) });
+    const cert = b.option(std.Build.LazyPath, "sign-cert", "The certificate that signs the Android app (PEM)");
+    const key = b.option(std.Build.LazyPath, "sign-key", "The private key of that certificate (PEM)");
+    if ((cert == null) != (key == null)) return b.getInstallStep().dependOn(&b.addFail("-Dsign-cert and -Dsign-key go together").step);
+    if (cert) |f| {
+        bundle.addArg("--sign-cert");
+        bundle.addFileArg(f);
+        bundle.addArg("--sign-key");
+        bundle.addFileArg(key.?);
+    }
     bundle.addArg("--icon");
     bundle.addFileArg(b.path("../assets/icons/phone-1024.png"));
     bundle.addArg("-o");
     const apk = bundle.addOutputFileArg("LookoutMarine.apk");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
-    const step = b.step("package", "LookoutMarine.apk for Android, with the debug key of this computer");
+    const step = b.step("package", "LookoutMarine.apk for Android, signed with -Dsign-cert and -Dsign-key, or with the debug key of this computer");
     step.dependOn(&b.addInstallFile(apk, "LookoutMarine.apk").step);
 }
 
