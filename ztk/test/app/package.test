@@ -230,6 +230,13 @@ test package-5.10 {with more than one plugin that raises no alarm, the line name
     lappend out [guest::Silence]
 } -cleanup { set ::guest::silent {}; drive::reset } -result {{} {Wind does not run: no alarm from it} {Surf does not run, and 1 more: no alarm from them} {Tides stopped, and 2 more: no alarm from them} {Tides stopped, and 1 more: no alarm from them} {Tides stopped: no alarm from it now} {Tides and currents of… does not run: no alarm from it}}
 
+test package-5.11 {of two plugins that stopped, the line names the one that stopped last} -setup clean -body {
+    foreach {id name} {org.example.tides Tides org.example.wind Wind} { guest::offer [list id $id name $name rights alarm origin installed work 1] "" }
+    set out {}
+    foreach {id on} {org.example.tides 1 org.example.wind 1 org.example.tides 0 org.example.tides 1 org.example.tides 0} { guest::Silent $id $on; lappend out [guest::Silence] }
+    set out
+} -cleanup { set ::guest::silent {}; after cancel plugin::Hear; drive::reset } -result {{Tides stopped: no alarm from it now} {Wind stopped, and 1 more: no alarm from them} {Wind stopped: no alarm from it now} {Tides stopped, and 1 more: no alarm from them} {Wind stopped: no alarm from it now}}
+
 # A plugin in Tcl with the module of the app. TEXT is its main.tcl.
 proc scripted {origin more text} {
     set path [author $more]
