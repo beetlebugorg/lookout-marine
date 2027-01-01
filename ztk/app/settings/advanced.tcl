@@ -10,7 +10,7 @@ proc settings::Advanced {} {
     On "Zoomed in too far" "Lines where the chart is enlarged" overscale
     On "Dangers in shallow water" "Also where it is too shallow for you" isolated-dangers
     On "Quality of the survey" "" data-quality
-    On "Information signs" "" callouts
+    On "Information symbols" "" callouts
     On "Edges of the data" "Where a buoyage system or a survey ends" meta-bounds
     page::head Dates
     On "Seasonal objects" "Shown only in season" dates

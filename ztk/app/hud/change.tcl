@@ -66,7 +66,7 @@ proc change::show {} {
         $f configure -takefocus 1
     }
     # A narrow window has the signs alone.
-    checkbutton .tray.words -text "Words under the signs" -command {hud::words $::change::words}
+    checkbutton .tray.words -text "Words under the symbols" -command {hud::words $::change::words}
     set ::change::words [hud::words]
     .tray.words configure -variable ::change::words
     grid .tray.all -row 1 -column 0 -columnspan 3 -sticky ew -padx 9 -pady {0 6}

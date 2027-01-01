@@ -3821,7 +3821,7 @@ test settings.quality-1 {the five switches of the warnings} -body {
     page::open Advanced
     lmap {text name} {
         "Zoomed in too far" overscale "Dangers in shallow water" isolated-dangers "Quality of the survey" data-quality
-        "Information signs" callouts "Edges of the data" meta-bounds
+        "Information symbols" callouts "Edges of the data" meta-bounds
     } { setting $name { drive::click $text -role "check box" } }
 } -result {0 1 1 1 1}
 

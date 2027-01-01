@@ -22,7 +22,7 @@ proc bar::Page {} {
         page::on [hud::title $id] [expr {$waits ? "No room in this window" : [dict getdef $about $id ""]}] [expr {$waits || [change::In $id]}] [list bar::Set $id]
     }
     page::head "How it looks"
-    page::on "Words under the signs" "In a wide window. The numbers keep their names" [hud::words] bar::Words
+    page::on "Words under the symbols" "In a wide window. The numbers keep their names" [hud::words] bar::Words
     page::buttons {{"Let Lookout choose" bar::Auto}}
 }
 
