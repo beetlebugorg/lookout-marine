@@ -24,6 +24,8 @@ namespace eval guest {
     variable allowed {}
     # ID -> the hash of the files of an installed plugin that the person said yes to
     variable agreed {}
+    # ID -> the name of an installed plugin, for when its file does not say it any more
+    variable named {}
     # ID -> the interpreter of its panel, and ID -> the thread of its work
     variable running {}
     variable works {}
@@ -238,7 +240,7 @@ proc guest::Switch {id right on} {
     Work $id
 }
 
-proc guest::Keep {} { variable allowed; variable chosen; variable agreed; ::lookout::setup guests [dict create rights $allowed settings $chosen files $agreed] }
+proc guest::Keep {} { variable allowed; variable chosen; variable agreed; variable named; ::lookout::setup guests [dict create rights $allowed settings $chosen files $agreed names $named] }
 
 # ---- The page
 
@@ -469,6 +471,8 @@ proc guest::Silent {id on} {
 }
 proc guest::Silence {} {
     variable silent
+    variable allowed
+    dict for {id about} $::package::lost { if {[dict getdef $allowed $id alarm 0]} { return "[string range [lindex $about 0] 0 29] does not run: no alarm from it" } }
     foreach id [dict keys $silent] { return "[string range [Name $id] 0 29] stopped: no alarm from it now" }
 }
 
@@ -1052,12 +1056,14 @@ proc guest::Begin {} {
     variable allowed
     variable chosen
     variable agreed
+    variable named
     # A text of another version: the person answers again.
     set text [::lookout::setup guests]
     if {![string is dict $text]} { set text "" }
     set allowed [dict getdef $text rights ""]
     set chosen [dict getdef $text settings ""]
     set agreed [dict getdef $text files ""]
+    set named [dict getdef $text names ""]
     foreach file [lsort [glob -nocomplain -directory [file join $home guests] *.json]] {
         if {[catch {
             set plugin [ztcl::json parse [Read $file]]

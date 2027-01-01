@@ -4,12 +4,14 @@
 #                            FOLDER/extensions, each one as the file that it came in. The
 #                            yes of the person is for these files: one that changed does
 #                            not run, and it is in `changed` until the person says yes
+#                            One whose file is gone, damaged, or not for this app is in `lost`
 #   package::read PATH       {PLUGIN MODULE} of a package or of a manifest.json, or an
 #                            error with one sentence for the person
 #   package::offer PATH      what the page with the question shows (`plugin::Question`)
 #   package::install PATH    the person said yes. It takes only the bytes of the question
 #   package::remove ID       takes it away, with its settings and all that it kept
 #   package::drop PATH       takes the file of a changed plugin away
+#   package::leave ID        takes one of `lost` away, with its settings and all that it kept
 #
 # A package is a zip file with the name NAME.lkplug, and two files are in it:
 #
@@ -37,18 +39,34 @@ namespace eval package {
     variable offered {}
     # PATH -> the name of an installed plugin whose file is not the one of the yes
     variable changed {}
+    # ID -> {NAME WHY} of an installed plugin that did not start
+    variable lost {}
 }
 
 proc package::start {where} {
     variable folder [file join $where extensions]
     variable changed {}
+    variable lost {}
+    set faults {}
     foreach path [lsort [glob -nocomplain -directory $folder *.lkplug]] {
         if {[catch {
             lassign [Load $path] plugin module hash
             if {[dict getdef $::guest::agreed [dict get $plugin id] ""] ne $hash} {
                 dict set changed $path [dict get $plugin name]
             } else { Run [dict replace $plugin origin installed] $module }
-        } why]} { puts stderr "plugin [file tail $path]: $why" }
+        } why options]} {
+            puts stderr "plugin [file tail $path]: $why"
+            # An error of the disk is no sentence for a person.
+            dict set faults [file normalize $path] [expr {[lindex [dict get $options -errorcode] 0] in {NONE ""} ? $why : "The app cannot read its file."}]
+        }
+    }
+    # The person said yes to each one in `agreed`, and trusts that it runs.
+    foreach id [dict keys $::guest::agreed] {
+        set path [file join $folder $id.lkplug]
+        if {[dict exists $::guest::all $id] || [dict exists $changed $path]} continue
+        set why [expr {[file exists $path] ? [dict getdef $faults [file normalize $path] "The app cannot read its file."] : "Its file is gone."}]
+        dict set lost $id [list [dict getdef $::guest::named $id $id] $why]
+        record::did $id stops "" [expr {[file exists $path] ? "the app could not use its file" : "its file is gone"}]
     }
 }
 
@@ -242,6 +260,9 @@ proc package::install {path} {
         file rename -force [file join $folder $id.new] [file join $folder $id.lkplug]
         dict unset watched $id
         dict set ::guest::agreed $id $hash
+        dict set ::guest::named $id [dict get $plugin name]
+        variable lost
+        dict unset lost $id
         variable changed
         dict unset changed [file join $folder $id.lkplug]
         # A changed file with another name has its plugin under the right name now.
@@ -294,10 +315,19 @@ proc package::drop {path} {
     if {$id eq "" || [dict exists $::guest::all $id]} return
     Forget $id
 }
+proc package::leave {id} {
+    variable folder
+    variable lost
+    if {![dict exists $lost $id]} return
+    file delete [file join $folder $id.lkplug]
+    dict unset lost $id
+    record::did $id stops "" "You uninstalled it"
+    Forget $id
+}
 proc package::Forget {id} {
     # Its own data are in the core, one key at a time.
     foreach key [dict keys [dict getdef $::guest::stores $id {}]] { ::lookout::guest call $id save 0 $key "" }
-    foreach v {all allowed chosen agreed} { dict unset ::guest::$v $id }
+    foreach v {all allowed chosen agreed named} { dict unset ::guest::$v $id }
     guest::Keep
 }
 

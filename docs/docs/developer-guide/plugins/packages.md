@@ -24,6 +24,7 @@ A plugin can do nothing until the person says yes. Then it can do what its manif
 - The person can switch off each right later. The work part then starts again, and a call without its right fails. A good plugin goes on with less.
 - An update that wants more asks again. A new host is more too.
 - The yes is for exactly the files that the person saw: the manifest and the code. When another program changes an installed plugin, Lookout does not run it, and the page Plugins asks again. Only a plugin that runs from your own folder starts again with no question.
+- This protects against a changed file. A program that runs as the same person can also change the settings of Lookout, where the yes stands.
 
 ## The record of what a plugin did
 

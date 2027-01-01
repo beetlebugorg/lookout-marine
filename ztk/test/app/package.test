@@ -32,10 +32,11 @@ proc clean {} {
     set ::screen::stay 1
     screen::open
     foreach id [dict keys $::guest::works] { guest::Rest $id }
-    foreach v {all running watches bars stopped allowed agreed chosen statuses read items sends places stores tries} { set ::guest::$v {} }
+    foreach v {all running watches bars stopped allowed agreed named chosen statuses read items sends places stores tries} { set ::guest::$v {} }
     set ::package::folder [file join $::folder extensions]
     set ::package::watched {}
     set ::package::changed {}
+    set ::package::lost {}
     guest::Listen
 }
 proc accept {path} { package::offer $path; package::install $path }
@@ -160,6 +161,43 @@ test package-5.3 {the record has the hash of the manifest and the code, and not 
     }
     list [llength [lsort -unique [concat $hashes $script]]] [string length [lindex $hashes 0]]
 } -cleanup { set ::guest::home $home; guest::Rest org.example.tides; drive::reset } -result {4 64}
+
+# One that the person installed, and then the app starts again. BODY runs between the two.
+proc reborn {more body} {
+    accept [packed $more]
+    set id org.example.tides
+    set at [file join $::package::folder $id.lkplug]
+    guest::Rest $id
+    dict unset ::guest::all $id
+    eval $body
+    package::start $::folder
+}
+test package-5.4 {an installed plugin whose file is cut says so, and goes with its settings when the person uninstalls it} -setup clean -body {
+    set id org.example.tides
+    reborn {} { set f [open $at rb]; set bytes [read $f 300]; close $f; set f [open $at wb]; puts -nonewline $f $bytes; close $f }
+    set out [list [dict exists $::guest::all $id] $::package::lost]
+    page::open Plugins
+    lappend out [shown Tides] [shown "It does not run. The file is damaged"]
+    plugin::Hear
+    lappend out [lindex [dict get $::hud::statuses notice] 0]
+    plugin::See $id
+    lappend out [shown "The file is damaged"] [shown Uninstall]
+    plugin::Leave $id
+    lappend out [file exists $at] [shown "Yes, uninstall it"]
+    plugin::Leave $id
+    lappend out [file exists $at] $::package::lost [dict exists $::guest::allowed $id] [dict exists $::guest::named $id] [shown Tides]
+} -cleanup { page::close; after cancel plugin::Hear; drive::reset } -result {0 {org.example.tides {Tides {The file is damaged, or it is no plugin.}}} 1 1 {Plugin Tides does not run} 1 1 1 1 0 {} 0 0 0}
+
+test package-5.5 {an installed plugin with no file says so, also that no alarm comes from it, and a new install brings it back} -setup clean -body {
+    set id org.example.tides
+    reborn {rights {["alarm"]}} { file delete $at }
+    set out [list $::package::lost [guest::Silence]]
+    page::open Plugins
+    lappend out [shown "It does not run. Its file is gone."]
+    accept [packed {rights {["alarm"]}}]
+    page::refresh
+    lappend out $::package::lost [guest::Silence] [dict exists $::guest::works $id] [shown "does not run"]
+} -cleanup { page::close; guest::Rest org.example.tides; drive::reset } -result {{org.example.tides {Tides {Its file is gone.}}} {Tides does not run: no alarm from it} 1 {} {} 1 0}
 
 # A plugin in Tcl with the module of the app. TEXT is its main.tcl.
 proc scripted {origin more text} {

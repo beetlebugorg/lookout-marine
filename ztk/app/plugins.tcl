@@ -38,6 +38,7 @@ page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
+page::define Lost plugin::Lost plugin::LostName
 page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked signal
 page::section Ships "" ships
@@ -68,6 +69,7 @@ proc plugin::Hear {} {
     hud::status silent [expr {$text ne "" ? $text : [Notice $own]}] {page::open Plugins}
     set text [Notice $others]
     if {$text eq "" && $::package::changed ne ""} { set text "Plugin [string range [lindex $::package::changed 1] 0 23] changed, and is off" }
+    if {$text eq "" && $::package::lost ne ""} { set text "Plugin [string range [lindex $::package::lost 1 0] 0 23] does not run" }
     hud::status notice $text {page::open Plugins}
 }
 
@@ -373,8 +375,9 @@ proc plugin::List {} {
     variable all
     Watch
     page::say "Plugins add things to the chart or read your instruments."
-    if {$all eq "" && $::package::changed eq ""} { page::say "This app has no plugins." }
+    if {$all eq "" && $::package::changed eq "" && $::package::lost eq ""} { page::say "This app has no plugins." }
     dict for {path name} $::package::changed { page::to $name "Its file changed after you installed it. It does not run before you say yes again." Changed [list plugin::Offer $path] }
+    dict for {id about} $::package::lost { page::to [lindex $about 0] "It does not run. [Line [lindex $about 1]]" Stopped [list plugin::See $id] }
     foreach p $all {
         lassign [Works $p] word sign why
         page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Opens [dict get $p id]]
@@ -425,6 +428,29 @@ proc plugin::One {id} {
 proc plugin::Grant {id right on} {
     guest::Switch $id $right $on
     page::refresh
+}
+
+# ---- An installed plugin that did not start
+
+proc plugin::See {id} { variable sure 0; page::go Lost $id }
+proc plugin::LostName {id} { lindex [dict getdef $::package::lost $id Plugin] 0 }
+proc plugin::Lost {id} {
+    variable sure
+    if {![dict exists $::package::lost $id]} { page::say "This plugin is not there any more."; return }
+    page::state State "It does not run. [Line [lindex [dict get $::package::lost $id] 1]]" Stopped bad
+    page::say "Install it again from its file, and it has its settings as before."
+    page::buttons [list [list "Install a plugin…" plugin::Choose main]]
+    page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Leave $id]]]
+    page::say "Its settings go too."
+}
+proc plugin::Leave {id} {
+    variable sure
+    if {!$sure} { set sure 1; page::refresh; return }
+    set sure 0
+    set name [LostName $id]
+    if {[catch { package::leave $id } why]} { screen::note "$name is still there: $why" 1; return }
+    Hear
+    page::back
 }
 
 # The first press asks, and the second one uninstalls.
