@@ -120,7 +120,7 @@ test pages.open-1 {the edges of a page that opens go one way, also with a new la
     set out {}
     foreach {device size} $pages::sizes {
         # The button of the bar opens the settings. The others open from another place.
-        foreach {name script} {Settings {.bar.turn invoke} Charts {} {Boat data} {} Ships {}} {
+        foreach {name script} {Settings {.bar.turn invoke} Charts {} {Boat data} {} AIS {}} {
             foreach act [list [list page::open $name] {*}[expr {$script eq "" ? "" : [list $script]}]] {
                 # A busy computer leaves a motion out, and here each one counts.
                 set pages::still 1

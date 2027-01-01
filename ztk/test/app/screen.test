@@ -1044,7 +1044,7 @@ test settings.open-4 {the arrows of all rows stand in one line, and a button end
         }
     }
     dict map {kind list} $ends { lsort -unique $list }
-} -cleanup { set ::chart::loose $::loose } -result {arrow {12 e} button {20 e}}
+} -cleanup { set ::chart::loose $::loose } -result {arrow {12 e} button {19 e}}
 
 test page.parts-1 {24 charts beside 7,060 others have a part that a person can see, and the parts fill the bar} -body {
     screen_on phone sets {{path /d/Big name Big on 1 read 1 charts 7084 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {Overview 24 General 0 Harbor 7060}}}
@@ -1361,6 +1361,46 @@ test chart.goto-4 {one panel at a time, and Escape closes it} -body {
     drive::key Escape
     lappend out [winfo exists .goto]
 } -result {0 {} 0}
+
+# The panels with a cross over a field, a button, or a picture
+proc crosses {check} {
+    set out {}
+    rename ::letters::scale ::letters::Scale
+    try {
+        foreach scale {1.0 1.5} {
+            proc ::letters::scale {} "return $scale"
+            foreach size {320x568 390x844 1280x800} {
+                screen_on [expr {[scan $size %d] < 800 ? "phone" : "computer"}] fix {state live lon -76.4596 lat 38.9671}
+                wm geometry . $size
+                letters::look
+                drive::Settle
+                foreach {name command below} {place goto::place .goto.go scale goto::scale .goto.text name {goto::name 1 Home} .goto.text charts choose::show .goto.row here {here::show [here::Now]} .goto.at} {
+                    uplevel #0 $command
+                    drive::Settle
+                    set got [{*}$check $below]
+                    if {$got ne ""} { lappend out "$scale $size $name: $got" }
+                    goto::close
+                    drive::Settle
+                }
+            }
+        }
+    } finally {
+        rename ::letters::scale ""
+        rename ::letters::Scale ::letters::scale
+        letters::look
+    }
+    return $out
+}
+proc cross_off {below} {
+    set w .goto.close
+    set end [expr {[winfo rootx .goto] + [winfo width .goto] - [winfo rootx $w] - [winfo width $w]}]
+    set free [expr {[winfo rooty $below] - [winfo rooty $w] - [winfo height $w]}]
+    if {$end in {20 21} && $free >= 8} { return "" }
+    return "$end from the edge, $free above $below"
+}
+test chart.goto-5 {the cross of a small panel ends where its buttons end, and touches nothing below it} -body {
+    crosses cross_off
+} -result {}
 
 test chart.goto-3 {a minus in a field does not zoom the chart} -body {
     screen_on computer
@@ -2783,7 +2823,7 @@ test boat.discovery-6 {when one search fails and another one finds a server, the
 
 test settings.plugin-rows-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
-    foreach {page name} {Ships "Course line" Alarms "Collision alarm" Display "Upwind angle"} {
+    foreach {page name} {AIS "Course line" Alarms "Collision alarm" Display "Upwind angle"} {
         screen_on computer
         page::open Settings
         drive::click $page -in .page.side
@@ -2822,7 +2862,7 @@ test plugin.list-1 {a plugin that stopped says why} -body {
     guest::offer {id org.example.tides name Tides version 2.1 origin installed} ""
     page::open Plugins
     set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
-    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of Lookout. It had a fault."] [drive::sees "Version 2.1. You installed it."]
+    list [apply $word "AIS plugin"] [apply $word Laylines] [drive::sees "Part of Lookout. It had a fault."] [drive::sees "Version 2.1. You installed it."]
 } -result {On Stopped 1 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
@@ -2837,7 +2877,7 @@ unpacked
 test plugin.grants-1 {a right goes off, and the page says so} -body {
     screen_on phone
     page::open Plugins
-    drive::click "Ships (AIS)" -role button
+    drive::click "AIS plugin" -role button
     # Its settings come first.
     flex scroll .page.view 0 2000
     drive::click "Read the ships around you." -role "check box"
@@ -3029,7 +3069,7 @@ test plugin.notice-2 {a plugin of the app that warns comes before what always st
     lappend out [lindex [hud::Status] 0]
     hud::status old ""
     lappend out [lindex [hud::Status] 0]
-} -result {{No ships heard for 4 min} Plugins {Old charts may be missing a danger} {Plugin Ships (AIS): No ships heard for 4 min}}
+} -result {{No ships heard for 4 min} Plugins {Old charts may be missing a danger} {Plugin AIS: No ships heard for 4 min}}
 
 test plugin.notice-3 {a plugin that is off says nothing, long words end, and the page of the plugin has them} -body {
     screen_on phone
@@ -3041,7 +3081,7 @@ test plugin.notice-3 {a plugin that is off says nothing, long words end, and the
     says org.beetlebug.ais notice "No ships heard for 3 min"
     page::open Plugins
     update
-    drive::click "Ships (AIS)" -role button
+    drive::click "AIS plugin" -role button
     lappend out [drive::sees On] [drive::sees "Part of Lookout. No ships heard for 3 min."]
 } -result {{} 60 {} 1 1}
 
@@ -3114,7 +3154,7 @@ test ais.line-1 {the name of each ship stands close above its line, and a thin l
     # The thin line below the first row is as wide as the row without its edges.
     set w [winfo parent [drive::find "BALTIMORE EXPRESS" -role button]]
     list {*}$out [expr {[winfo width $w] - [winfo width $w.rule]}]
-} -result {0 0 40}
+} -result {0 0 38}
 
 test ais.target-list-2 {a second press on a choice turns the order, and one with an alarm stays first} -body {
     screen_on computer
@@ -4478,7 +4518,7 @@ test page.mouse-1 {with a mouse the settings have the rows of the Mac, no word i
     page::Choose Text
     drive::Settle
     set out [list [apply $tall]]
-    foreach page {Display Depths Text Charts "Boat data" Ships "Boat bar" Alarms Plugins Advanced About} {
+    foreach page {Display Depths Text Charts "Boat data" AIS "Boat bar" Alarms Plugins Advanced About} {
         page::Choose $page
         drive::Settle
         lappend out {*}[lmap x [wrong] { list $page $x }]

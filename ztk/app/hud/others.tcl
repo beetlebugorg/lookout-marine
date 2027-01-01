@@ -3,15 +3,21 @@
 #   hud::other ID NAME WORDS HEALTH   the number of a plugin: WORDS as "12.4 kn", or ""
 #                                     with nothing known, and HEALTH as good, old, or none
 #   hud::other ID                     it has none any more
+#   hud::heard                        the ids of those that had a value since the plugin came
 #   hud::given                        {ID {NAME WORDS HEALTH} ...}, for a page with all
 #   hud::others ROOM                  the ids of at most ROOM cells in the bar
 #
 # They look like the numbers of the boat, with the name of the plugin in front: "Tides: Height".
 # So no plugin can pass a number of its own as one of the boat. A press opens its panel.
+#
+# A number is in the bar from its first value on. Before it dashes would tell a new person
+# nothing. One that lost its value stays, with dashes.
 
 namespace eval hud {
     # ID -> {NAME WORDS HEALTH}
     variable all_others {}
+    # The ids that had a value
+    variable had {}
     # ID -> its frame
     variable places {}
     variable places_next 0
@@ -20,11 +26,18 @@ namespace eval hud {
 proc hud::other {id args} {
     variable all_others
     variable numbers
-    set was [dict keys $all_others]
-    if {$args eq ""} { dict unset all_others $id } else { dict set all_others $id $args }
+    variable had
+    set was [heard]
+    if {$args eq ""} {
+        dict unset all_others $id
+        dict unset had $id
+    } else {
+        dict set all_others $id $args
+        if {[lindex $args 1] ne ""} { dict set had $id 1 }
+    }
     if {![winfo exists $numbers]} return
     # The bar has other columns when one comes or goes.
-    if {[dict keys $all_others] ne $was} { set ::screen::form ""; screen::layout }
+    if {[heard] ne $was} { set ::screen::form ""; screen::layout }
     Other $id
 }
 
@@ -49,12 +62,14 @@ proc hud::given {} {
     return [dict merge $all $all_others]
 }
 
+proc hud::heard {} { variable had; lmap id [dict keys [given]] { if {![dict exists $had $id]} continue; set id } }
+
 proc hud::others {room} {
     variable all_others
     variable places
     variable places_next
     variable numbers
-    set show [lrange [dict keys [given]] 0 [expr {min(3, $room) - 1}]]
+    set show [lrange [heard] 0 [expr {min(3, $room) - 1}]]
     dict for {id f} $places { if {$id ni $show} { dict unset places $id; destroy $f } }
     foreach id $show {
         if {[dict exists $places $id]} continue

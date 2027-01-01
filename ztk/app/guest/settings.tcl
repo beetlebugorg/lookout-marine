@@ -1,4 +1,4 @@
-# The settings of a plugin of the app, and its place on the pages "Boat data", "Ships",
+# The settings of a plugin of the app, and its place on the pages "Boat data", "AIS",
 # "Alarms", "Display", and "Plugins" (`app/plugins.tcl`).
 #
 #   guest::Listed          each plugin with its state, its rights, and its settings, for these pages

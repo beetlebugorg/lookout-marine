@@ -246,11 +246,20 @@ proc rest::Place {} {
     set n .bar.numbers
     foreach w {.what .picture} { if {[screen::Placed $w]} { place forget $w } }
     hud::away
-    grid forget $n.zoom
     foreach w {.bar.turn .bar.goto} { if {[winfo manager $w] ne ""} { [winfo manager $w] forget $w } }
     foreach w {.follow .compass} { if {[winfo manager $w] in {grid pack}} { [winfo manager $w] forget $w } }
     foreach side {left mid right} { pack forget .bar.strip.$side }
-    foreach r {begin end goto boat} { if {[winfo exists $n.rule$r]} { grid forget $n.rule$r } }
+    # The rules of the buttons that went, also with no cell beside them
+    foreach w [grid slaves $n] { if {[regexp {\.rule(end|[lr](goto|boat|north|zoom))$} $w]} { grid forget $w } }
+    if {[winfo manager $n.zoom] ne ""} {
+        # An empty column keeps its least width, and it is in no `all`. In one line its rule goes too.
+        set column [dict get [grid info $n.zoom] -column]
+        grid forget $n.zoom
+        if {[lindex [grid size $n] 1] == 1} {
+            grid columnconfigure $n $column -weight 0 -uniform "" -minsize 0
+            foreach w [grid slaves $n -column [expr {$column - 1}]] { if {[string match $n.rule* $w]} { grid forget $w } }
+        }
+    }
     lassign [screen::Room [winfo width .chart] [winfo height .chart]] x0 y0 x1 y1
     # The bar keeps its form and all of its numbers, and it is only as wide as they
     # need, so it has room to go to and fro. On a phone it goes up and down.

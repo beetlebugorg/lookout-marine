@@ -97,10 +97,10 @@ Gives one ship with its 13 fields. NaN leaves a field as it is, and so does an e
 
 ```wit
 enum color { boat, ship, danger, track, port, starboard, warning, own }
-enum sign { boat, ship, aid, virtual-aid, distress, mark, dot, ring }
+enum symbol { boat, ship, aid, virtual-aid, distress, mark, dot, ring }
 layer-line: func(points: list<f64>, c: color, width: f64, dash: bool) -> item
 layer-area: func(points: list<f64>, c: color, opacity: f64) -> item
-layer-sign: func(s: sign, lat: f64, lon: f64, turn: f64, c: color) -> item
+layer-symbol: func(s: symbol, lat: f64, lon: f64, turn: f64, c: color) -> item
 layer-text: func(lat: f64, lon: f64, text: string, c: color) -> item
 item-coords-set: func(i: item, points: list<f64>)
 ```
@@ -118,19 +118,19 @@ item-turn: func(i: item, turn: f64)
 item-color: func(i: item, c: color)
 ```
 
-Turns a sign: degrees clockwise from north.
+Turns a symbol: degrees clockwise from north.
 
 ```wit
 item-follow: func(i: item, on: bool)
 ```
 
-The item moves with the boat between two positions of the GPS. A sign and a text stand on the boat then. A line keeps its shape, and its first point is on the boat.
+The item moves with the boat between two positions of the GPS. A symbol and a text stand on the boat then. A line keeps its shape, and its first point is on the boat.
 
 ```wit
 item-ship: func(i: item, mmsi: f64)
 ```
 
-The sign is this ship. Its alarm and its row on the page "Ships around you" then open its card.
+The symbol is this ship. Its alarm and its row on the page "Ships around you" then open its card.
 
 ```wit
 item-bind: func(i: item, c: callback)
@@ -138,7 +138,7 @@ item-card: func(i: item, title: string, lines: list<string>)
 item-delete: func(i: item)
 ```
 
-A tap on a sign or a text. The app shows its card too: the title, or the name of the plugin, and the lines. "Speed: 5 kn" is a line with a name.
+A tap on a symbol or a text. The app shows its card too: the title, or the name of the plugin, and the lines. "Speed: 5 kn" is a line with a name.
 
 ```wit
 view: func() -> list<f64>
@@ -293,8 +293,14 @@ Seconds since 1970, and a clock that never jumps.
 ```wit
 enum state { starting, running, waiting, stopped, notice }
 status: func(source: string, s: state, text: string)
+```
+
+One line for the person, on the page of the plugin. `source` is the ID of an item of a list, such as one connection, or a name of the plugin. The text of a `notice` stands on the chart too, such as "No ships heard for 3 min".
+
+```wit
+script: func() -> string
 last-error: func() -> string
 log: func(text: string)
 ```
 
-One line for the person, on the page of the plugin. `source` is the ID of an item of a list, such as one connection, or a name of the plugin. The text of a `notice` stands on the chart too, such as "No ships heard for 3 min".
+The text of main.tcl of a plugin that is written in Tcl.

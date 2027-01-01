@@ -52,7 +52,7 @@ proc start::show {{back 0}} {
     foreach b $order {
         set first [expr {$b eq [lindex $order 0]}]
         ztk::class $w.$b add [expr {$first ? "main" : "press"}]
-        pack $w.$b -in $w.ways -fill x -pady [list [expr {$first ? 0 : 10}] 0]
+        pack $w.$b -in $w.ways -fill x -pady [list [expr {$first ? 0 : 8}] 0]
         raise $w.$b
     }
     foreach part [concat {title early} [expr {$kept ne "" ? "kept" : ""}] {warning version}] { raise $w.$part }
@@ -68,11 +68,11 @@ proc start::Place {x0 y0 x1 y1} {
     set side [expr {$room < 430 && $x1 - $x0 >= 544}]
     foreach part {warning kept} { if {[winfo exists $w.$part]} { $w.$part configure -wraplength [expr {$side ? 230 : min([letters::huge] ? 440 : 262, $x1 - $x0 - 52)}] } }
     if {$side} {
-        grid $w.words -row 0 -column 0 -padx {24 12} -pady 20
-        grid $w.ways -row 0 -column 1 -padx {12 24} -pady 20 -sticky ew
+        grid $w.words -row 0 -column 0 -padx [list $::screen::inside 12] -pady $::screen::inside
+        grid $w.ways -row 0 -column 1 -padx [list 12 $::screen::inside] -pady $::screen::inside -sticky ew
     } else {
-        grid $w.words -row 0 -column 0 -padx 24 -pady {20 0}
-        grid $w.ways -row 1 -column 0 -padx 24 -pady {18 22} -sticky ew
+        grid $w.words -row 0 -column 0 -padx $::screen::inside -pady {19 0}
+        grid $w.ways -row 1 -column 0 -padx $::screen::inside -pady {16 19} -sticky ew
     }
     grid columnconfigure $w $side -weight 1
     set words [expr {$side ? 230 : $x1 - $x0 - 52}]

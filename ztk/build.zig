@@ -146,6 +146,10 @@ fn guests(b: *std.Build) Guests {
         _ = app.addCopyFile(wasm, name);
         source.addCopyFileToSource(wasm, b.fmt("app/{s}", .{name}));
     }
+    // The module that runs a plugin written in Tcl has a build of its own, with its ztcl.
+    const tcl = b.dependency("lookout_tcl", .{}).artifact("tcl").getEmittedBin();
+    _ = app.addCopyFile(tcl, "guests/tcl.wasm");
+    source.addCopyFileToSource(tcl, "app/guests/tcl.wasm");
     return .{ .app = app.getDirectory(), .step = &source.step };
 }
 
@@ -252,7 +256,8 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, made: Guests, text: std.Bu
 
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
 /// iPad in zig-out. `ztk bundle` writes it round the program, as it does round its
-/// own. Only a Mac with Xcode can build it.
+/// own. Only a Mac with Xcode can build it. With `-Dios-ipa`, an identity, and a profile it is
+/// LookoutMarine.ipa, the file that App Store Connect takes.
 fn iphone(b: *std.Build, mod: *std.Build.Module, made: Guests, target: std.Build.ResolvedTarget, version: ?[]const u8) void {
     const device = target.result.abi != .simulator;
     const exe = b.addExecutable(.{ .name = "lookout", .root_module = mod });
@@ -269,22 +274,31 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, made: Guests, target: std.Build
     const bundle = b.addRunArtifact(host.artifact("ztk"));
     bundle.addArgs(&.{ "bundle", "--target", if (device) "aarch64-ios" else "aarch64-ios-simulator", "--runner" });
     bundle.addArtifactArg(exe);
-    // Not the name of the old app, so a phone can have both.
-    bundle.addArgs(&.{ "--id", b.option([]const u8, "id", "The bundle identifier") orelse "org.beetlebug.lookout-marine.preview", "--name", "Lookout Marine" });
-    bundle.addArgs(&.{ "--version", version orelse "0.0.0" });
+    // The name at Apple. It can not change after the first upload.
+    bundle.addArgs(&.{ "--id", b.option([]const u8, "id", "The bundle identifier") orelse "org.beetlebug.lookout-marine", "--name", "Lookout Marine" });
+    // Apple takes only numbers, so 1.0.0-prebeta1 is 1.0.0 there. The page About has it all.
+    const full = version orelse "0.0.0";
+    bundle.addArgs(&.{ "--version", full[0 .. std.mem.findScalar(u8, full, '-') orelse full.len] });
+    if (b.option(u32, "version-code", "The number of the build: larger with each upload")) |n| bundle.addArgs(&.{ "--version-code", b.fmt("{d}", .{n}) });
     bundle.addArg("--icon");
     bundle.addFileArg(b.path("../assets/icons/phone-1024.png"));
     bundle.addArg("--ios-plist");
     bundle.addFileArg(b.path("iphone.plist"));
+    bundle.addArg("--ios-privacy");
+    bundle.addFileArg(b.path("iphone-privacy.plist"));
     if (b.option([]const u8, "ios-identity", "The identity that signs the app for a device")) |x| bundle.addArgs(&.{ "--ios-identity", x });
     if (b.option([]const u8, "ios-profile", "The provisioning profile of that app")) |x| bundle.addArgs(&.{ "--ios-profile", x });
     bundle.addArg("-o");
-    const app = bundle.addOutputDirectoryArg("LookoutMarine.app");
+    const ipa = b.option(bool, "ios-ipa", "LookoutMarine.ipa for App Store Connect, in place of the folder LookoutMarine.app") orelse false;
+    const app = if (ipa) bundle.addOutputFileArg("LookoutMarine.ipa") else bundle.addOutputDirectoryArg("LookoutMarine.app");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
     b.installArtifact(exe);
     const step = b.step("package", "LookoutMarine.app for an iPhone or its simulator");
-    step.dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
+    step.dependOn(if (ipa)
+        &b.addInstallFile(app, "LookoutMarine.ipa").step
+    else
+        &b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
 }
 
 fn coreName(os: std.Target.Os.Tag) []const u8 {

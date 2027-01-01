@@ -17,7 +17,7 @@
 | `laylines/` | The laylines, 98 lines |
 | `../../plugins/nmea0183/work.zig` | NMEA 0183 in 180 lines. |
 | `../../plugins/signalk/work.zig` | Signal K over TCP and WebSocket, 220 lines, with the same `lookout.Links` for its connections |
-| `../../plugins/ownship/work.zig` | The boat, its two lines, and its track, 150 lines. `lookout.Line` and `lookout.Sign` show, move, and hide a drawing |
+| `../../plugins/ownship/work.zig` | The boat, its two lines, and its track, 150 lines. `lookout.Line` and `lookout.Symbol` show, move, and hide a drawing |
 | `../../plugins/ais/work.zig` | The ships on the chart and the collision alarm. The ruling is `../../plugins/ais/judge.zig` |
 | `../app/guest.tcl` | The host: the frame, the rights, and each function |
 | `../app/guest/package.tcl` | A plugin from a file: the checks, the question, and its place on the disk |

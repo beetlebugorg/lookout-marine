@@ -51,10 +51,10 @@ proc here::show {{now ""}} {
     label $w.at -text [hud::Table $text] -justify left
     label $w.when -text "At [clock format [clock seconds] -format %H:%M:%S]"
     foreach {part class} {title title at here when sub} { ztk::class $w.$part add $class }
-    grid $w.title -row 0 -column 0 -sticky w -padx 20 -pady {14 6}
-    grid $w.close -row 0 -column 1 -sticky ne -pady {6 0}
-    grid $w.at -row 1 -column 0 -columnspan 2 -sticky w -padx 20
-    grid $w.when -row 2 -column 0 -columnspan 2 -sticky w -padx 20 -pady {4 10}
+    grid $w.title -row 0 -column 0 -sticky w -padx [list $::screen::inside 8] -pady {15 8}
+    grid $w.close -row 0 -column 1 -sticky ne -padx [list 0 $::screen::inside] -pady {15 8}
+    grid $w.at -row 1 -column 0 -columnspan 2 -sticky w -padx $::screen::inside
+    grid $w.when -row 2 -column 0 -columnspan 2 -sticky w -padx $::screen::inside -pady {4 8}
     # A window with little height has no room for the code.
     if {[winfo height .] >= 480} {
         set size [llength [set m [qr::matrix [Link]]]]
@@ -67,7 +67,7 @@ proc here::show {{now ""}} {
         label $w.how -text "Scan it with a phone to open this place in its map." -justify left
         ztk::class $w.how add sub
         grid $w.code -row 3 -column 0 -columnspan 2 -sticky w -padx 8
-        grid $w.how -row 4 -column 0 -columnspan 2 -sticky w -padx 20 -pady {8 2}
+        grid $w.how -row 4 -column 0 -columnspan 2 -sticky w -padx $::screen::inside -pady {4 0}
     }
     frame $w.do
     ztk::class $w.do add clear
@@ -79,7 +79,7 @@ proc here::show {{now ""}} {
         ztk::class $w.do.share add main
         pack $w.do.share -side left -expand 1 -fill x -padx {8 0}
     }
-    grid $w.do -row 5 -column 0 -columnspan 2 -sticky ew -padx 20 -pady {10 18}
+    grid $w.do -row 5 -column 0 -columnspan 2 -sticky ew -padx $::screen::inside -pady {15 19}
     grid columnconfigure $w 0 -weight 1
     screen::layout
     focus $w.do.copy

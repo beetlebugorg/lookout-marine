@@ -41,7 +41,7 @@ till "nothing of it runs before the yes" {[plugin::Find org.example.test] eq "" 
 asks Install
 till "it runs" {[runs]}
 plugin::Set org.example.test length 9
-till "the plugins of the app are there" {[find "Ships (AIS)"] ne ""}
+till "the plugins of the app are there" {[find "AIS plugin"] ne ""}
 chart::Dropped [list $folder/text.lkplug]
 till "a damaged file says so" {[winfo exists .note.text] && [string match "The file is damaged, or it is no plugin*" [.note.text cget -text]]}
 destroy .note

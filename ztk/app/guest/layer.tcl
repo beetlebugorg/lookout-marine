@@ -1,4 +1,4 @@
-# What a plugin draws on the chart: lines, areas, signs, and texts. Its page and the
+# What a plugin draws on the chart: lines, areas, symbols, and texts. Its page and the
 # work thread draw into one layer.
 #
 #   guest::do::layer-* , item-* and view, as `guests/lookout.wit` says it
@@ -26,8 +26,8 @@ namespace eval guest {
     variable cores ""
     # The color of an item -> the name of the core
     variable tokens {boat ownship ship target danger target_danger track track port layline_port starboard layline_stbd warning warning own track}
-    # A sign -> what the core draws, and the same for an old one
-    variable signs {
+    # A symbol -> what the core draws, and the same for an old one
+    variable symbols {
         boat {ownship ownship_old} ship {target target_old} aid {aton aton_old}
         virtual-aid {aton_virtual aton_old} distress {distress distress}
     }
@@ -42,8 +42,8 @@ proc guest::do::layer-line {id points color width dash} {
 proc guest::do::layer-area {id points color opacity} {
     guest::Item $id [dict create kind area points [guest::Points $points 3] color $color opacity [guest::Within $opacity 0 1]]
 }
-proc guest::do::layer-sign {id sign lat lon turn color} {
-    guest::Item $id [dict create kind sign points [guest::Points [list $lat $lon] 1] color $color sign $sign turn [guest::Within $turn -1e6 1e6]]
+proc guest::do::layer-symbol {id symbol lat lon turn color} {
+    guest::Item $id [dict create kind symbol points [guest::Points [list $lat $lon] 1] color $color symbol $symbol turn [guest::Within $turn -1e6 1e6]]
 }
 proc guest::do::layer-text {id lat lon text color} {
     guest::Item $id [dict create kind text points [guest::Points [list $lat $lon] 1] color $color text [string range $text 0 79]]
@@ -86,7 +86,7 @@ proc guest::Field {id item args} {
 }
 proc guest::do::item-coords-set {id item points} {
     if {![dict exists $::guest::items $id $item]} { return -code error "it has no item $item" }
-    set least [dict get {line 2 area 3 sign 1 text 1} [dict get $::guest::items $id $item kind]]
+    set least [dict get {line 2 area 3 symbol 1 text 1} [dict get $::guest::items $id $item kind]]
     guest::Field $id $item points [guest::Points $points $least]
 }
 proc guest::do::item-old {id item on} { guest::Field $id $item old $on }
@@ -155,7 +155,7 @@ proc guest::Send {id} {
 # One item as the core takes it (`src/overlay.zig`)
 proc guest::Json {id n item} {
     variable tokens
-    variable signs
+    variable symbols
     set color [dict get $tokens [dict get $item color]]
     set points [dict get $item points]
     set old [dict get $item old]
@@ -173,8 +173,8 @@ proc guest::Json {id n item} {
         } else {
             lappend all {"kind":"polygon"} "\"ring\":\[[join $points ,]\]" "\"color\":\"$color\"" "\"alpha\":[dict get $item opacity]"
         }
-    } elseif {$kind eq "sign" && [dict exists $signs [dict get $item sign]]} {
-        lappend all {"kind":"symbol"} "\"sym\":\"[lindex [dict get $signs [dict get $item sign]] [expr {!!$old}]]\"" "\"at\":[lindex $points 0]" "\"rot_deg\":[dict get $item turn]" "\"color\":\"$color\""
+    } elseif {$kind eq "symbol" && [dict exists $symbols [dict get $item symbol]]} {
+        lappend all {"kind":"symbol"} "\"sym\":\"[lindex [dict get $symbols [dict get $item symbol]] [expr {!!$old}]]\"" "\"at\":[lindex $points 0]" "\"rot_deg\":[dict get $item turn]" "\"color\":\"$color\""
     } else {
         # The core has no picture for these. A light edge keeps them clear on land and
         # on water, as with the marks of the person.
@@ -185,10 +185,10 @@ proc guest::Json {id n item} {
             set cmds [list {["sa"]} {["font",12,"bold"]} {["ta","center"]} "\[\"fs\",$edge\]"]
             foreach {x y} {-1 3 1 3 -1 5 1 5} { lappend cmds "\[\"T\",$x,$y,$text\]" }
             lappend cmds "\[\"fs\",\"$color\"\]" "\[\"T\",0,4,$text\]"
-        } elseif {[dict get $item sign] eq "ring"} {
+        } elseif {[dict get $item symbol] eq "ring"} {
             # The end of a line of the boat, in its width
             set cmds [list "\[\"ss\",\"$color\"\]" {["lw",1.5]} {["P"]} {["A",0,0,4,0,360]} {["S"]}]
-        } elseif {[dict get $item sign] eq "dot"} {
+        } elseif {[dict get $item symbol] eq "dot"} {
             set cmds [list "\[\"fs\",$edge\]" {["P"]} {["A",0,0,5,0,360]} {["F"]} "\[\"fs\",\"$color\"\]" {["P"]} {["A",0,0,3.5,0,360]} {["F"]}]
         } else {
             set cmds [list "\[\"ss\",$edge\]" {["lw",4]} {["P"]} {["A",0,0,7,0,360]} {["S"]} "\[\"ss\",\"$color\"\]" {["lw",2]} {["P"]} {["A",0,0,7,0,360]} {["S"]}]
@@ -253,7 +253,7 @@ proc guest::Tapped {name} {
     Once $id [dict get $item part] [dict get $item callback]
 }
 
-# The core's name of the sign that is this ship, or "" when no plugin draws it
+# The core's name of the symbol that is this ship, or "" when no plugin draws it
 proc guest::Ship {mmsi} {
     variable items
     dict for {id all} $items { dict for {n item} $all { if {[dict get $item ship] == $mmsi} { return plugin:$id/$n } } }

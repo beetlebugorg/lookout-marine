@@ -35,7 +35,7 @@ proc change::All {} { concat [Fixed] $::hud::order $::hud::moves }
 proc change::Fixed {} { concat fix [dict keys $::hud::upper] }
 proc change::Part {id} { expr {[hud::act $id] ne "" ? [hud::act $id] : $id in [Fixed] ? ".bar.$id" : ".bar.numbers.$id"} }
 # 1 when the bar shows it
-proc change::In {id} { expr {$id eq "fix" ? [hud::fixes] : $id in [Fixed] ? [hud::upper $id shows] : $id in [concat [Now] {*}[hud::sides]]} }
+proc change::In {id} { expr {$id eq "fix" ? [hud::fixes] : $id eq "scale" ? [scales::wants] : $id in [Fixed] ? [hud::upper $id shows] : $id in [concat [Now] {*}[hud::sides]]} }
 # 1 for a button that can stand at a side of the bar now
 proc change::Moves {id} { expr {$id in [hud::acts]} }
 
@@ -69,7 +69,7 @@ proc change::show {} {
     checkbutton .tray.words -text "Words under the signs" -command {hud::words $::change::words}
     set ::change::words [hud::words]
     .tray.words configure -variable ::change::words
-    grid .tray.all -row 1 -column 0 -columnspan 3 -sticky ew -padx 9 -pady {0 6}
+    grid .tray.all -row 1 -column 0 -columnspan 3 -sticky ew -padx $::screen::inside -pady {0 8}
     grid columnconfigure .tray 0 -weight 1
     Fill
     set ::screen::form ""
@@ -89,6 +89,7 @@ proc change::done {} {
         $f configure -takefocus [expr {$id in $::hud::moves}]
     }
     choose::Role
+    scales::Role
     # The two others get their names again.
     set ::hud::form ""
     hud::Follow
@@ -111,19 +112,19 @@ proc change::menu {id x} {
     foreach class {card small docked} { ztk::class .edit add $class }
     label .edit.title -text "The bar"
     ztk::class .edit.title add name
-    pack .edit.title -anchor w -padx 16 -pady {12 6}
+    pack .edit.title -anchor w -padx $::screen::inside -pady {15 8}
     foreach {b text command} [list edit "Edit this bar" change::show \
             {*}[expr {$id ne "" && [In $id] ? [list less "Remove from bar" [list change::Take $id]] : ""}]] {
         button .edit.$b -text $text -anchor w -command "change::shut; $command"
-        ztk::class .edit.$b add way
-        pack .edit.$b -fill x -padx 4 -pady {0 4}
+        foreach class {way place} { ztk::class .edit.$b add $class }
+        pack .edit.$b -fill x -padx 2 -pady {0 8}
     }
     screen::layout
 }
 # The name as it stands in the bar
 proc change::Short {id} {
     if {[dict exists $::hud::data $id]} { return [lindex [dict get $::hud::data $id] 0] }
-    dict get {fix Position chart Chart ships Ships light Colors zoom Zoom goto "Go to" boat Boat north North} $id
+    dict get {fix Position chart Chart scale Scale ships AIS light Colors zoom Zoom goto "Go to" boat Boat north North} $id
 }
 proc change::shut {} { if {[shown]} { motion::out .edit } }
 # Above the place of the press, and on the bar
@@ -190,7 +191,7 @@ proc change::Push {id} {
     if {$id in $::hud::waits} { Keep [concat [lrange [Now] 0 end-1] $id [lindex [Now] end] [lsearch -all -inline -exact -not $::hud::waits $id]] }
 }
 # 1 when a person chose it and this window has no room for it
-proc change::Waits {id} { expr {$id in $::hud::waits || ($id eq "chart" && $::hud::nochart && "chart" in [hud::marks])} }
+proc change::Waits {id} { expr {$id in $::hud::waits || ($id eq "chart" && $::hud::nochart && "chart" in [hud::marks]) || ($id eq "scale" && "scale" in [hud::marks] && [winfo manager .bar.scale] eq "")} }
 proc change::Mark {id on} {
     set marks [lsearch -all -inline -not -regexp [hud::marks] "^(no)?$id$"]
     Keep [hud::chosen] [concat $marks [expr {!$on ? "no$id" : $id eq "fix" ? "" : $id}]]
@@ -233,11 +234,11 @@ proc change::Place {x0 x1 above} {
     place .tray -x $x0 -y $above -anchor sw -width [expr {$x1 - $x0}]
     # The words and the two buttons share a line where they have room.
     set one [expr {$x1 - $x0 >= $::screen::single - 12 && ![letters::huge]}]
-    .tray.title configure -wraplength [expr {$x1 - $x0 - ($one ? 290 : 30)}]
-    grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx 13 -pady 10
-    grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {2 10}}]
-    grid .tray.done -row [expr {$one ? 0 : 2}] -column 2 -sticky e -padx {8 9} -pady [expr {$one ? 8 : {2 10}}]
-    if {$::hud::narrow} { grid remove .tray.words } else { grid .tray.words -row 3 -column 0 -columnspan 3 -sticky w -padx 13 -pady {0 10} }
+    .tray.title configure -wraplength [expr {$x1 - $x0 - ($one ? 306 : 40)}]
+    grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx $::screen::inside -pady {15 8}
+    grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {8 19}}]
+    grid .tray.done -row [expr {$one ? 0 : 2}] -column 2 -sticky e -padx [list 8 $::screen::inside] -pady [expr {$one ? 8 : {8 19}}]
+    if {$::hud::narrow} { grid remove .tray.words } else { grid .tray.words -row 3 -column 0 -columnspan 3 -sticky w -padx $::screen::inside -pady {0 16} }
     foreach w {.picture .credit} { screen::Gone $w }
     raise .tray
     if {[winfo exists .alert]} { raise .alert }

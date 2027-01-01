@@ -34,14 +34,14 @@
 1.0.0 lookout enum color 5 starboard
 1.0.0 lookout enum color 6 warning
 1.0.0 lookout enum color 7 own
-1.0.0 lookout enum sign 0 boat
-1.0.0 lookout enum sign 1 ship
-1.0.0 lookout enum sign 2 aid
-1.0.0 lookout enum sign 3 virtual-aid
-1.0.0 lookout enum sign 4 distress
-1.0.0 lookout enum sign 5 mark
-1.0.0 lookout enum sign 6 dot
-1.0.0 lookout enum sign 7 ring
+1.0.0 lookout enum symbol 0 boat
+1.0.0 lookout enum symbol 1 ship
+1.0.0 lookout enum symbol 2 aid
+1.0.0 lookout enum symbol 3 virtual-aid
+1.0.0 lookout enum symbol 4 distress
+1.0.0 lookout enum symbol 5 mark
+1.0.0 lookout enum symbol 6 dot
+1.0.0 lookout enum symbol 7 ring
 1.0.0 lookout enum shade 0 card
 1.0.0 lookout enum shade 1 ink
 1.0.0 lookout enum shade 2 soft
@@ -84,7 +84,7 @@
 1.0.0 lookout ship-publish: func(source: string, name: string, fields: list<f64>) -> bool
 1.0.0 lookout layer-line: func(points: list<f64>, c: color, width: f64, dash: bool) -> item
 1.0.0 lookout layer-area: func(points: list<f64>, c: color, opacity: f64) -> item
-1.0.0 lookout layer-sign: func(s: sign, lat: f64, lon: f64, turn: f64, c: color) -> item
+1.0.0 lookout layer-symbol: func(s: symbol, lat: f64, lon: f64, turn: f64, c: color) -> item
 1.0.0 lookout layer-text: func(lat: f64, lon: f64, text: string, c: color) -> item
 1.0.0 lookout item-coords-set: func(i: item, points: list<f64>)
 1.0.0 lookout item-old: func(i: item, on: bool)
@@ -124,6 +124,7 @@
 1.0.0 lookout now: func() -> f64
 1.0.0 lookout clock: func() -> f64
 1.0.0 lookout status: func(source: string, s: state, text: string)
+1.0.0 lookout script: func() -> string
 1.0.0 lookout last-error: func() -> string
 1.0.0 lookout log: func(text: string)
 1.0.0 tk enum opt 0 -text

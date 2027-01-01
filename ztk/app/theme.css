@@ -38,6 +38,9 @@ Frame.card, Button.round, Frame.round {
 Frame.card.docked { box-shadow: none; border-color: var(--line); border-radius: 6px 6px 0 0; }
 /* The scale on the chart (app/hud/scale.tcl). It never goes away. */
 .onchart { background: transparent; }
+/* The cursor over the chart is drawn (app/hud/pointer.tcl). */
+.crossed { cursor: none; }
+.dragged { cursor: grabbing; }
 
 /* The scale of a small window at rest */
 Frame.small.line { border-radius: 4px; }
@@ -105,8 +108,9 @@ Button.way.on, Button.way.on:hover { background: var(--go); color: var(--goink);
 /* The name of the picture under the chart (app/hud/picture.tcl) */
 Button.picture { min-height: 44px; font-size: 14px; border-radius: 6px; padding: 0 14px; }
 Button.off { color: var(--warn); }
-/* "Later" in the place of the cross, in the steps of the first start */
-Button.word { color: var(--go); padding: 0 10px; min-height: 44px; }
+/* "Later" in the place of the cross, in the steps of the first start, and "All charts". No
+   word of the app looks like a link: what a person can press has an edge, or a row. */
+Button.word { padding: 0 14px; min-height: 44px; font-size: 16px; border: 1px solid var(--line); }
 /* The ends of the bar: the menu, the boat, and the compass. A press colors all of the end. */
 Button.end { font-size: 12px; font-weight: 600; border: 0; border-radius: 0; min-width: 44px; min-height: 56px; }
 /* In the line at the foot of a narrow window */
@@ -122,7 +126,6 @@ Label.place.foot.tight { font-size: 12px; }
 Label.place.low { font-size: 16px; }
 Label.place.small { font-size: 15px; }
 Label.place.lost { color: var(--warn); }
-Label.place.none { color: var(--go); }
 /* The ships beside it (app/hud/ships.tcl) */
 Label.danger { color: var(--badtext); }
 Label.place.words { font-size: 17px; }
@@ -158,7 +161,8 @@ Button.press, Button.main { min-height: 48px; }
 Button.two { min-height: 58px; font-size: 15px; padding: 0; }
 Button.press { border: 1px solid var(--line); }
 Button.unknown { color: var(--warn); }
-Button.on, Button.main { background: var(--go); border: 1px solid var(--go); color: var(--goink); }
+/* The color of the border only: a width here makes a button of the bar larger, and moves the ones beside it. */
+Button.on, Button.main { background: var(--go); border-color: var(--go); color: var(--goink); }
 Button.on:hover, Button.main:hover { background: var(--go); }
 /* Two buttons in one round frame */
 Button.half { min-width: 50px; min-height: 54px; border-radius: 6px; }
@@ -177,7 +181,7 @@ Menu::accelerator { color: var(--soft); }
 
 Frame.crosshalo { background: var(--halo); border-radius: 3px;; }
 Frame.crossline { background: var(--cross); border-radius: 1px;; }
-Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 0 0 13px; border-radius: 6px; font-size: 16px; font-weight: 700; transition: none; }
+Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 0 0 19px; border-radius: 6px; font-size: 16px; font-weight: 700; transition: none; }
 Label.holdname { font-size: 16px; font-weight: 700; }
 /* The report that grew out of the line has the words of the line as its first line. */
 Label.lined { font-size: 16px; font-weight: 700; }
@@ -197,7 +201,7 @@ Label.alerttitle { font-size: 18px; font-weight: 700; }
 Label.alertbody { font-size: 15px; }
 Button.show { background: transparent; border: 0; padding: 0; min-width: 24px; min-height: 44px; color: var(--ink); }
 Button.show.onbad { color: var(--badink); }
-Label.alertnote { padding: 0 15px 0 53px; }
+Label.alertnote { padding: 0 18px 0 56px; }
 /* An alarm that is over, below one that is there */
 Frame.over, Label.over { background: var(--card); }
 Frame.overend, Label.overend { border-radius: 0 0 4px 4px; }
@@ -216,23 +220,26 @@ Frame.work.on { background: var(--work); }
 Frame.done { background: var(--go); border-radius: 4px;; }
 
 /* A field to type in */
-Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 6px; font-size: 17px; min-height: 48px; padding: 0 12px; }
+/* A wider line takes its room from the padding. Else the words jump, and with large text the whole page moves. */
+Entry.field { background: var(--card); color: var(--ink); border: 1px solid var(--soft); border-radius: 6px; font-size: 17px; min-height: 48px; padding: 1px 12px; }
 Entry.command { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; min-height: 40px; padding: 0 12px; }
 Entry.command.small { font-size: 12px; padding: 0 8px; }
 Entry.command:focus { border-color: var(--go); outline: none; }
-Entry.field:focus { border: 2px solid var(--go); outline: none; }
+Entry.field:focus { border: 2px solid var(--go); padding: 0 11px; outline: none; }
 
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
-Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 20px 12px 20px; }
+Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 19px 8px 19px; }
+/* In a card, which has a border of its own */
+Frame.across.near { padding: 0 19px 16px 19px; }
 Button.look { flex-shrink: 0; min-width: 110px; padding: 4px; font-size: 14px; font-weight: 600; border: 3px solid transparent; border-radius: 6px; }
 /* The line of the card that leads to the facts of the chart, and those facts */
 /* The sign of a scan in the cell of the chart, and its switch while the scan shows */
 Button.over { color: var(--go); border: 0; border-radius: 6px; padding: 0; background: var(--card); }
 Button.over.chosen { background: var(--go); color: var(--card); }
-Button.ofchart { min-height: 56px; padding: 6px 12px 6px 20px; font-size: 16px; font-weight: 600; border: 0; border-radius: 0; }
+Button.ofchart { min-height: 56px; padding: 6px 12px 6px 19px; font-size: 16px; font-weight: 600; border: 0; border-radius: 0; }
 Frame.oneset { background: transparent; min-height: 64px; border: 0; }
-Frame.facts { background: transparent; flex-shrink: 0; padding: 0 20px 18px 20px; }
+Frame.facts { background: transparent; flex-shrink: 0; padding: 0 19px 19px 19px; }
 Label.fact { font-size: 16px; font-weight: 600; }
 Button.look.chosen { border-color: var(--go); color: var(--go); }
 Frame.foot { background: var(--card); border: 0; padding: 0; }
@@ -256,7 +263,7 @@ Button.chosen { color: var(--go); }
 Frame.tile { background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 Frame.tile.chosen { border: 3px solid var(--go); }
 Button.name { min-height: 48px; border-radius: 0; }
-Button.to.do { font-weight: 600; color: var(--ink); text-decoration: underline; }
+Button.to.do { font-weight: 600; color: var(--ink); padding: 0 14px; border: 1px solid var(--line); }
 Frame.side { background: var(--press); border: 0; }
 Frame.rows.beside { max-width: 640px; }
 Label.sign, Button.section { color: var(--soft); }

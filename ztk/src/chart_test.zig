@@ -515,6 +515,7 @@ const Core = struct {
     hidden_count: usize = 0,
     alone_saved: c_int = 0,
     full_saved: c_int = 0,
+    lines_saved: c_int = 0,
     mark: c.Marker = .{},
     /// The reads that nobody freed.
     open_reads: i32 = 0,
@@ -733,11 +734,12 @@ const Core = struct {
     }
     fn storeFlag(s: *c.Store, _: [*:0]const u8, key: [*:0]const u8, _: c_int) callconv(.c) c_int {
         const x = of(@ptrCast(s));
+        if (std.mem.eql(u8, std.mem.span(key), "lines")) return x.lines_saved;
         return if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved else x.alone_saved;
     }
     fn storeSetFlag(s: *c.Store, _: [*:0]const u8, key: [*:0]const u8, on: c_int) callconv(.c) void {
         const x = of(@ptrCast(s));
-        if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved = on else x.alone_saved = on;
+        if (std.mem.eql(u8, std.mem.span(key), "lines")) x.lines_saved = on else if (std.mem.eql(u8, std.mem.span(key), "full")) x.full_saved = on else x.alone_saved = on;
     }
 
     fn layerAdd(h: *c.Handle, path: [*:0]const u8) callconv(.c) c_int {
@@ -2541,6 +2543,22 @@ test "full screen is as it was left, and no other setting moves with it" {
     setup.recall(&r.ch);
     try r.expect("list [lookout::setup full] [lookout::setup done]", "1 0");
     try r.expect("lookout::setup full 0", "0");
+}
+
+test "the long lines of the cursor are off at the start, and stay as a person left them" {
+    var r: Rig = undefined;
+    try r.init();
+    defer r.deinit();
+    r.ch.store = @ptrCast(&r.core);
+    const setup = @import("areas/setup.zig");
+    setup.recall(&r.ch);
+    try r.expect("lookout::setup lines", "0");
+    try r.expect("lookout::setup lines 1; list [lookout::setup lines] [lookout::setup full]", "1 0");
+    _ = try r.it.eval("lookout::chart open {a}");
+    try r.until("lookout::chart state", "open");
+    setup.recall(&r.ch);
+    try r.expect("list [lookout::setup lines] [lookout::setup full]", "1 0");
+    try r.expect("lookout::setup lines 0", "0");
 }
 
 test "the numbers of the bar stay as a person chose them, and an empty text gives the choice back to the app" {

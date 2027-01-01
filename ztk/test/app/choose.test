@@ -414,3 +414,16 @@ test choose.picture-3 {the card asks less often for a picture that stays away, a
     foreach - {1 2 3 4 5 6 7 8 9 10} { drive::Wait 500 }
     list [expr {$asked in {3 4 5}}] [expr {$long > 300}] $after [llength [lsearch -all -glob $::core::calls {online picture *}]]
 } -result {1 1 0 0}
+
+test choose.button-1 {no word looks like a link: "All charts" and the work of a row are buttons with an edge} -body {
+    bar 390x844
+    choose::show
+    drive::Settle
+    set out [list [expr {"word" in [ztk::class .goto.all]}]]
+    set f [open [file join $root app/theme.css]]
+    set css [read $f]
+    close $f
+    lappend out [regexp {text-decoration: *underline} $css]
+    foreach rule {Button.word Button.to.do} { lappend out [string match "*border: 1px solid*" [lindex [split [lsearch -inline [split $css \n] "$rule *"] ";"] end-1]] }
+    set out
+} -cleanup { goto::close; drive::Settle } -result {1 0 1 1}

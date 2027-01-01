@@ -25,6 +25,10 @@
 namespace eval screen {
     # The least width of a bar with one line, and of the position in it
     variable single 680
+    # From the border of a panel to what is in it, left and right. With the border of 1 it
+    # is 20 for the eye. The other gaps: 4 inside one thing, 8 to what belongs to it, 16
+    # from words to a button, 24 to the next group. Letters have some air of their own.
+    variable inside 19
     variable place 206
     # The places of the parts at the right edge, while a layout runs (Stand)
     variable stands {}
@@ -94,6 +98,7 @@ proc screen::open {} {
     hud::numbers .bar.numbers
     hud::fix .bar.fix
     choose::cell .bar.chart
+    scales::part .bar.scale
     ships::part .bar.ships
     hud::top .top goto::place
     hud::what .what aim::open screen::layout
@@ -109,6 +114,7 @@ proc screen::open {} {
     # the cross. A click of a mouse does not. It has the menu.
     bind .chart <<ChartTap>> {+screen::Tap %x %y %d}
     tip::open
+    pointer::open
     set ::hud::names aim::look
     bind .chart <<ChartMenu>> {+screen::Hold %x %y %d}
 
@@ -463,7 +469,7 @@ proc screen::Place {} {
         foreach part {sub state how fit copy send} { if {[winfo exists $panel.$part]} { $panel.$part configure -wraplength [expr {$room - 40}] } }
         # The panel of the position stands above the position that opened it.
         if {[here::shown]} {
-            $panel.title configure -wraplength [expr {$room - 56 - [winfo reqwidth $panel.close]}]
+            $panel.title configure -wraplength [expr {$room - 68 - [winfo reqwidth $panel.close]}]
             # Large text on the smallest phone
             app::class $panel.at [expr {[winfo reqwidth $panel.at] > $room - 40 ? "add" : "remove"}] slim
             letters::whole $panel.at [expr {$room - 40}] 27 bold \n
@@ -487,9 +493,9 @@ proc screen::Place {} {
                 $panel.title configure -wraplength 0
                 foreach word {"All charts" All} {
                     $panel.all configure -text $word
-                    if {[winfo reqwidth $panel.title] + [winfo reqwidth $panel.all] <= $room - 96} break
+                    if {[winfo reqwidth $panel.title] + [winfo reqwidth $panel.all] <= $room - 115} break
                 }
-                $panel.title configure -wraplength [expr {max(60, $room - 96 - [winfo reqwidth $panel.all])}]
+                $panel.title configure -wraplength [expr {max(60, $room - 115 - [winfo reqwidth $panel.all])}]
                 if {[winfo exists $panel.chart]} { $panel.chart configure -wraplength [expr {$room - 64}] }
                 if {[winfo exists $panel.set]} { foreach l {name sub} { $panel.set.$l configure -wraplength [expr {$room - 60 - [winfo reqwidth $panel.set.c]}] } }
                 choose::Low 0
@@ -553,6 +559,7 @@ proc screen::Place {} {
     hud::Lit [expr {[goto::shown] && $::goto::bar eq ".bar.fix"}]
     app::class .bar.goto [expr {[goto::shown] && $::goto::bar eq ".bar.goto" ? "add" : "remove"}] on
     choose::Lit [choose::shown]
+    scales::Lit [scales::shown]
     ships::Lit [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Table"}]
     app::class .bar.turn [expr {[page::shown] && [lindex $::page::trail 0 0] eq "Settings" ? "add" : "remove"}] on
     Stood
@@ -763,6 +770,19 @@ proc screen::Bar {width h} {
     set ::hud::charts [expr {[choose::maps] && (!$one || int(($free - [hud::across chart]) / ($least * .95)) >= 2)}]
     # A small window has no room for the chart that a person put beside the ships and one number.
     set ::hud::nochart [expr {$one && $free - [hud::across chart] < $least}]
+    # The scale leaves room for three numbers, or for all that a person chose. One that a person
+    # put there needs room beside one number.
+    set mine [hud::chosen]
+    set keep [expr {"scale" in [hud::marks] ? 1 : $mine eq "" ? 3 : [llength [hud::Counted $mine]]}]
+    set over [expr {$free - [choose::shows] * [hud::across chart] - [hud::across scale] - [tcl::mathop::+ {*}[lmap id $mine { hud::own $id }]]}]
+    set ::scales::room [expr {$one && $over >= $keep * $least * .95}]
+    # The number of a plugin stays, too: the scale does not take the last room of it.
+    if {$::scales::room && "scale" ni [hud::marks] && [llength [hud::heard]]} {
+        set free [expr {$over - 104 * ($mine eq "" || "zoom" in $mine)}]
+        set sent [expr {min([llength [hud::Counted [hud::shows 99]]], int(($free + [hud::across scale]) / $least))}]
+        set places [lmap points [list $free [expr {$free + [hud::across scale]}]] { expr {max(0, int($points / (145 * $grown)) - $sent)} }]
+        if {[lindex $places 0] < min([lindex $places 1], [llength [hud::heard]])} { set ::scales::room 0 }
+    }
     # Beside the ships and the like a small window has less free room at the position and at the numbers.
     set upper [hud::uppers]
     set room [expr {max($place, $tight)}]
@@ -840,7 +860,7 @@ proc screen::Bar {width h} {
     # The numbers are as high as the position, where their cells have the room.
     set even [expr {$one && $lines == 1}]
     set tall [expr {$even && $rest / max(1, $across - $apart) >= 126 * $grown}]
-    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.fix.high .bar.ships.text .bar.chart.value] {
+    foreach w [list $n {*}[lmap id $numbers { set _ $n.$id.value }] .bar.fix.text .bar.fix.high .bar.ships.text .bar.chart.value .bar.scale.text] {
         foreach {class on} [list large [expr {!$one}] low $low slim $slim tall $tall] { app::class $w [expr {$on ? "add" : "remove"}] $class }
     }
     set y [expr {$one && ![hud::words] ? 3 : $low ? 5 : $h < 600 || $one ? 6 : 8}]
@@ -850,6 +870,10 @@ proc screen::Bar {width h} {
     # The buttons at the left and their rules are the first columns, then comes the position.
     set at [expr {2 * [llength $left]}]
     set begin [expr {$one ? $at + 2 + 2 * [llength $upper] : 1}]
+    # With no number the free room is before the zoom and the like, so they stand beside the
+    # buttons at the right.
+    set gap [expr {$one && $upper ne "" && $ids ne "" && ![llength $numbers] ? $begin : ""}]
+    if {$gap ne ""} { incr begin 2 }
     set i 0
     foreach id $ids {
         set column [expr {$begin + 2 * ($i % $across)}]
@@ -875,7 +899,7 @@ proc screen::Bar {width h} {
         set tail [expr {$begin + 2 * $across - 1}]
         # The free room is never at the right of the buttons, also with no number. Beside the
         # chart or the ships it is an empty column, so no part of them grows with the window.
-        if {![llength $numbers]} {
+        if {$gap ne ""} { grid columnconfigure $n $gap -weight 1 } elseif {![llength $numbers]} {
             if {[llength $upper]} { incr tail }
             grid columnconfigure $n [expr {[llength $upper] ? $tail - 1 : $at}] -weight 1
         }
@@ -1142,8 +1166,8 @@ proc screen::Under {x y room above} {
     } elseif {[winfo exists .report.close] && $::pick::top && $::pick::wide <= $room} { set room [expr {max(min($room, 370), $::pick::wide)}] }
     pick::shape 1 $room
     pick::inset 0 0
-    .report.title configure -wraplength [expr {$room - 52}]
-    .report.sub configure -wraplength [expr {$room - 28}]
+    .report.title configure -wraplength [expr {$room - $::screen::inside - 39}]
+    .report.sub configure -wraplength [expr {$room - 2 * $::screen::inside - 2}]
     # The words stand where the line has them.
     grid rowconfigure .report 0 -minsize [expr {$::hud::size - 1}]
     set need [pick::need $room]
@@ -1255,7 +1279,7 @@ proc screen::note {text {bad 0}} {
         label .note.text -justify left
         button .note.close -image icon-close -width 40 -height 40 -command { motion::out .note; screen::note "" }
         ztk::accessible .note.close -name "Close the message"
-        pack .note.text -side left -padx 16 -pady 12
+        pack .note.text -side left -padx $::screen::inside -pady 12
     }
     .note.text configure -text $text
     if {$bad} { pack .note.close -side right -padx {0 6} } else { pack forget .note.close }

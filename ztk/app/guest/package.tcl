@@ -1,17 +1,23 @@
 # A plugin from a file: what it is, its place on the disk, and its end.
 #
 #   package::start FOLDER    starts the plugins that the person installed. They are in
-#                            FOLDER/extensions, each one as the file that it came in
+#                            FOLDER/extensions, each one as the file that it came in. The
+#                            yes of the person is for these files: one that changed does
+#                            not run, and it is in `changed` until the person says yes
+#                            One whose file is gone, damaged, or not for this app is in `lost`
 #   package::read PATH       {PLUGIN MODULE} of a package or of a manifest.json, or an
 #                            error with one sentence for the person
 #   package::offer PATH      what the page with the question shows (`plugin::Question`)
 #   package::install PATH    the person said yes. It takes only the bytes of the question
 #   package::remove ID       takes it away, with its settings and all that it kept
+#   package::drop PATH       takes the file of a changed plugin away
+#   package::leave ID        takes one of `lost` away, with its settings and all that it kept
 #
 # A package is a zip file with the name NAME.lkplug, and two files are in it:
 #
 #   manifest.json   who it is, its rights, and its settings
-#   plugin.wasm     the module
+#   plugin.wasm     the module, or
+#   main.tcl        the plugin in Tcl. Lookout runs it in guests/tcl.wasm (plugins/tcl)
 #
 # With the path of a manifest.json, and plugin.wasm beside it, the plugin runs from that
 # folder until the app closes, and it starts again when one of the two changes. That is for
@@ -23,6 +29,7 @@ namespace eval package {
     variable folder ""
     variable most_module 8000000
     variable most_manifest 100000
+    variable most_script 1000000
     # The version of guests/lookout.wit
     variable api 1.0.0
     # ID -> {PATH TIMES} of a plugin that runs from the folder of its author
@@ -30,15 +37,36 @@ namespace eval package {
     variable mounts 0
     # PATH -> the hash of what the page with the question shows
     variable offered {}
+    # PATH -> the name of an installed plugin whose file is not the one of the yes
+    variable changed {}
+    # ID -> {NAME WHY} of an installed plugin that did not start
+    variable lost {}
 }
 
 proc package::start {where} {
     variable folder [file join $where extensions]
+    variable changed {}
+    variable lost {}
+    set faults {}
     foreach path [lsort [glob -nocomplain -directory $folder *.lkplug]] {
         if {[catch {
-            lassign [read $path] plugin module
-            Run [dict replace $plugin origin installed] $module
-        } why]} { puts stderr "plugin [file tail $path]: $why" }
+            lassign [Load $path] plugin module hash
+            if {[dict getdef $::guest::agreed [dict get $plugin id] ""] ne $hash} {
+                dict set changed $path [dict get $plugin name]
+            } else { Run [dict replace $plugin origin installed] $module }
+        } why options]} {
+            puts stderr "plugin [file tail $path]: $why"
+            # An error of the disk is no sentence for a person.
+            dict set faults [file normalize $path] [expr {[lindex [dict get $options -errorcode] 0] in {NONE ""} ? $why : "The app cannot read its file."}]
+        }
+    }
+    # The person said yes to each one in `agreed`, and trusts that it runs.
+    foreach id [dict keys $::guest::agreed] {
+        set path [file join $folder $id.lkplug]
+        if {[dict exists $::guest::all $id] || [dict exists $changed $path]} continue
+        set why [expr {[file exists $path] ? [dict getdef $faults [file normalize $path] "The app cannot read its file."] : "Its file is gone."}]
+        dict set lost $id [list [dict getdef $::guest::named $id $id] $why]
+        record::did $id stops "" [expr {[file exists $path] ? "the app could not use its file" : "its file is gone"}]
     }
 }
 
@@ -72,7 +100,10 @@ proc package::Load {path} {
 proc package::Files {folder} {
     variable most_module
     variable most_manifest
-    foreach {name most} [list manifest.json $most_manifest plugin.wasm $most_module] {
+    variable most_script
+    # A plugin with a module and a script is its module.
+    set code [expr {![file exists [file join $folder plugin.wasm]] && [file exists [file join $folder main.tcl]] ? "main.tcl" : "plugin.wasm"}]
+    foreach {name most} [list manifest.json $most_manifest $code [expr {$code eq "main.tcl" ? $most_script : $most_module}]] {
         set path [file join $folder $name]
         if {![file isfile $path]} { return -code error "It has no $name." }
         if {[file size $path] > $most} { return -code error "Its $name is larger than $most bytes." }
@@ -80,9 +111,16 @@ proc package::Files {folder} {
         set bytes($name) [::read $f [expr {$most + 1}]]
         close $f
     }
-    if {[string range $bytes(plugin.wasm) 0 7] ne "\0asm\1\0\0\0"} { return -code error "Its plugin.wasm is no WebAssembly module." }
+    if {$code eq "plugin.wasm" && [string range $bytes(plugin.wasm) 0 7] ne "\0asm\1\0\0\0"} { return -code error "Its plugin.wasm is no WebAssembly module." }
     if {[catch { ztcl::json parse [encoding convertfrom -profile strict utf-8 $bytes(manifest.json)] } plugin]} { return -code error "Its manifest.json is no JSON." }
-    return [list [Check $plugin] $bytes(plugin.wasm) [ztcl::crypto hash sha256 "[string length $bytes(manifest.json)] $bytes(manifest.json)$bytes(plugin.wasm)"]]
+    set plugin [Check $plugin]
+    # The hash of all the files of the plugin: the app reads no other one. The name keeps a
+    # script apart from a module.
+    set hash [binary encode hex [ztcl::crypto hash sha256 "[string length $bytes(manifest.json)] $code $bytes(manifest.json)$bytes($code)"]]
+    set plugin [dict replace $plugin hash $hash]
+    if {$code eq "plugin.wasm"} { return [list $plugin $bytes(plugin.wasm) $hash] }
+    if {[catch { encoding convertfrom -profile strict utf-8 $bytes(main.tcl) } script]} { return -code error "Its main.tcl is no UTF-8 text." }
+    return [list [dict replace $plugin script $script] [Bytes [file join $::guest::home guests tcl.wasm]] $hash]
 }
 
 # ---- What a manifest may say
@@ -221,6 +259,14 @@ proc package::install {path} {
         try { puts -nonewline $f $bytes } finally { close $f }
         file rename -force [file join $folder $id.new] [file join $folder $id.lkplug]
         dict unset watched $id
+        dict set ::guest::agreed $id $hash
+        dict set ::guest::named $id [dict get $plugin name]
+        variable lost
+        dict unset lost $id
+        variable changed
+        dict unset changed [file join $folder $id.lkplug]
+        # A changed file with another name has its plugin under the right name now.
+        if {[dict exists $changed $path]} { drop $path }
     }
     foreach right [dict get $plugin rights] { if {![dict exists $::guest::allowed $id $right]} { guest::allow $id $right } }
     Run [dict replace $plugin origin [expr {$own ? "developer" : "installed"}]] $module
@@ -251,20 +297,47 @@ proc package::remove {id} {
     variable folder
     variable watched
     if {[dict get $::guest::all $id origin] eq "bundled"} { return -code error "it is a part of the app" }
-    # Its own data are in the core, one key at a time.
-    foreach key [dict keys [dict getdef $::guest::stores $id {}]] { ::lookout::guest call $id save 0 $key "" }
     record::sums $id
     record::did $id stops "" "You uninstalled it"
     End $id
-    foreach v {all allowed chosen} { dict unset ::guest::$v $id }
+    Forget $id
     dict unset watched $id
-    guest::Keep
     if {$folder ne ""} { file delete [file join $folder $id.lkplug] }
+}
+
+proc package::drop {path} {
+    variable changed
+    if {![dict exists $changed $path]} return
+    file delete $path
+    dict unset changed $path
+    # The app gave the file the ID for a name. What the changed file says counts for nothing.
+    set id [file rootname [file tail $path]]
+    if {$id eq "" || [dict exists $::guest::all $id]} return
+    Forget $id
+}
+proc package::leave {id} {
+    variable folder
+    variable lost
+    if {![dict exists $lost $id]} return
+    file delete [file join $folder $id.lkplug]
+    dict unset lost $id
+    record::did $id stops "" "You uninstalled it"
+    Forget $id
+}
+proc package::Forget {id} {
+    # Its own data are in the core, one key at a time.
+    foreach key [dict keys [dict getdef $::guest::stores $id {}]] { ::lookout::guest call $id save 0 $key "" }
+    foreach v {all allowed chosen agreed named} { dict unset ::guest::$v $id }
+    guest::Keep
 }
 
 # ---- The folder of who writes a plugin
 
-proc package::Times {path} { lmap f [list $path [file join [file dirname $path] plugin.wasm]] { expr {[file exists $f] ? "[file mtime $f] [file size $f]" : ""} } }
+proc package::Times {path} {
+    set code [file join [file dirname $path] plugin.wasm]
+    if {![file exists $code]} { set code [file join [file dirname $path] main.tcl] }
+    lmap f [list $path $code] { expr {[file exists $f] ? "[file mtime $f] [file size $f]" : ""} }
+}
 proc package::Look {} {
     variable watched
     after cancel package::Look
