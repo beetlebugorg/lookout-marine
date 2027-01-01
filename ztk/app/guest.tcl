@@ -22,6 +22,8 @@ namespace eval guest {
     # ID -> {name wit ...}: the plugins, and what the person allows each one
     variable all {}
     variable allowed {}
+    # ID -> the hash of the files of an installed plugin that the person said yes to
+    variable agreed {}
     # ID -> the interpreter of its panel, and ID -> the thread of its work
     variable running {}
     variable works {}
@@ -236,7 +238,7 @@ proc guest::Switch {id right on} {
     Work $id
 }
 
-proc guest::Keep {} { variable allowed; variable chosen; ::lookout::setup guests [dict create rights $allowed settings $chosen] }
+proc guest::Keep {} { variable allowed; variable chosen; variable agreed; ::lookout::setup guests [dict create rights $allowed settings $chosen files $agreed] }
 
 # ---- The page
 
@@ -1032,11 +1034,13 @@ proc guest::Begin {} {
     variable home
     variable allowed
     variable chosen
+    variable agreed
     # A text of another version: the person answers again.
     set text [::lookout::setup guests]
     if {![string is dict $text]} { set text "" }
     set allowed [dict getdef $text rights ""]
     set chosen [dict getdef $text settings ""]
+    set agreed [dict getdef $text files ""]
     foreach file [lsort [glob -nocomplain -directory [file join $home guests] *.json]] {
         if {[catch {
             set plugin [ztcl::json parse [Read $file]]

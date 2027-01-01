@@ -202,7 +202,7 @@ proc record::Write {id name what right about times bytes} {
         if {![info exists ends($id,$name)] || ([file exists $file] ? [file size $file] : 0) != [lindex $ends($id,$name) 2]} { Last $id $name }
         if {$name eq "now" && [lindex $ends($id,$name) 2] > $most} { Turn $id }
         lassign $ends($id,$name) n prev
-        set line "\{\"n\":[incr n],\"file\":\"$name\",\"at\":[clock milliseconds],\"plugin\":[guest::Quote $id],\"module\":\"[Module $id]\""
+        set line "\{\"n\":[incr n],\"file\":\"$name\",\"at\":[clock milliseconds],\"plugin\":[guest::Quote $id],\"files\":\"[Files $id]\""
         append line ",\"what\":\"$what\",\"right\":[guest::Quote $right],\"about\":[guest::Quote $about]"
         append line ",\"times\":$times,\"bytes\":$bytes,\"prev\":\"$prev\",\"key\":\"$key\"\}"
         set line "[string range $line 0 end-1],\"sig\":\"[binary encode hex [ztcl::crypto sign ed25519 $seed [encoding convertto utf-8 $line]]]\"\}"
@@ -214,17 +214,20 @@ proc record::Write {id name what right about times bytes} {
     } why]} { Fails $why }
 }
 
-# The hash of the module: the code that did it
-proc record::Module {id} {
-    variable modules
-    if {![info exists modules($id)]} {
-        set modules($id) [binary encode hex [ztcl::crypto hash sha256 [dict getdef [dict getdef $::guest::all $id {}] module ""]]]
+# The hash of the files of the plugin, so a line says which code did it: the manifest with
+# the module or with main.tcl, as `package::Files` has it. A plugin of the app has the hash
+# of its module.
+proc record::Files {id} {
+    variable files
+    if {![info exists files($id)]} {
+        set plugin [dict getdef $::guest::all $id {}]
+        set files($id) [expr {[dict exists $plugin hash] ? [dict get $plugin hash] : [binary encode hex [ztcl::crypto hash sha256 [dict getdef $plugin module ""]]]}]
     }
-    return $modules($id)
+    return $files($id)
 }
 
-# Another version of the plugin has another module.
-proc record::forget {id} { variable modules; unset -nocomplain modules($id) }
+# Another version of the plugin has other files.
+proc record::forget {id} { variable files; unset -nocomplain files($id) }
 
 proc record::Turn {id} {
     variable old

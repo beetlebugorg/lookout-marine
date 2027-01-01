@@ -66,7 +66,9 @@ proc plugin::Hear {} {
     # covers no words of the app.
     set text [guest::Silence]
     hud::status silent [expr {$text ne "" ? $text : [Notice $own]}] {page::open Plugins}
-    hud::status notice [Notice $others] {page::open Plugins}
+    set text [Notice $others]
+    if {$text eq "" && $::package::changed ne ""} { set text "Plugin [string range [lindex $::package::changed 1] 0 23] changed, and is off" }
+    hud::status notice $text {page::open Plugins}
 }
 
 # The words of the first plugin that has some, or ""
@@ -371,7 +373,8 @@ proc plugin::List {} {
     variable all
     Watch
     page::say "Plugins add things to the chart or read your instruments."
-    if {$all eq ""} { page::say "This app has no plugins." }
+    if {$all eq "" && $::package::changed eq ""} { page::say "This app has no plugins." }
+    dict for {path name} $::package::changed { page::to $name "Its file changed after you installed it. It does not run before you say yes again." Changed [list plugin::Offer $path] }
     foreach p $all {
         lassign [Works $p] word sign why
         page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Opens [dict get $p id]]
@@ -461,6 +464,8 @@ proc plugin::Question {path} {
     set text [expr {$version eq "" ? "" : $update && [dict get $old version] ne "" ? "Version $version, in place of version [dict get $old version]." : "Version $version."}]
     # A plugin chooses its own name, so its id stands there too.
     page::state $name [string trim "Plugin [dict getdef $offer id ""]"][expr {$text eq "" ? "" : ". $text"}] "" none
+    set changed [dict exists $::package::changed $path]
+    if {$changed} { page::say "Its file changed after you installed it." }
     if {$update && [dict get $old older]} { page::say "You have a newer version." }
     if {$update} {
         set adds [dict get $old adds]
@@ -476,7 +481,9 @@ proc plugin::Question {path} {
     foreach line $rights { page::state [Line $line] "" "" none }
     page::say "Install only what you trust. You can turn these off later."
     page::buttons [list {Cancel page::back} [list [expr {$update ? "Update" : "Install"}] [list plugin::Install $path $name] main]]
+    if {$changed} { page::buttons [list [list "Uninstall" [list plugin::Drop $path]]] }
 }
+proc plugin::Drop {path} { if {[catch { package::drop $path } why]} { screen::note $why 1; return }; page::back }
 proc plugin::Asks {path} { variable offer; expr {[dict exists $offer installed] ? "Update" : "Install"} }
 
 proc plugin::Install {path name} {

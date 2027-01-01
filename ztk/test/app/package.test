@@ -32,13 +32,21 @@ proc clean {} {
     set ::screen::stay 1
     screen::open
     foreach id [dict keys $::guest::works] { guest::Rest $id }
-    foreach v {all running watches bars stopped allowed chosen statuses read items sends places stores tries} { set ::guest::$v {} }
+    foreach v {all running watches bars stopped allowed agreed chosen statuses read items sends places stores tries} { set ::guest::$v {} }
     set ::package::folder [file join $::folder extensions]
     set ::package::watched {}
+    set ::package::changed {}
     guest::Listen
 }
 proc accept {path} { package::offer $path; package::install $path }
 proc why {path} { catch { package::read $path } text; return $text }
+
+# 1 when TEXT stands somewhere in the window
+proc shown {text {w .}} {
+    if {![catch { $w cget -text } has] && [string first $text $has] >= 0} { return 1 }
+    foreach c [winfo children $w] { if {[shown $text $c]} { return 1 } }
+    return 0
+}
 
 test package-1 {a package gives its manifest and its module} -body {
     lassign [package::read [packed {}]] plugin module
@@ -94,6 +102,64 @@ test package-5 {nothing runs before the yes, and then it has its rights and star
     package::start $::folder
     lappend out [dict get $::guest::all org.example.tides origin] [dict exists $::guest::works org.example.tides]
 } -cleanup { page::close; guest::Rest org.example.tides; drive::reset } -result {Install 0 1 1 installed 1}
+
+test package-5.1 {an installed plugin whose file changed stays off until the person says yes again} -setup clean -body {
+    accept [packed {}]
+    set id org.example.tides
+    set at [file join $::package::folder $id.lkplug]
+    guest::Rest $id
+    dict unset ::guest::all $id
+    # Another program writes a module with one more byte, and the same manifest.
+    author {} "$::wasm\0\2\1x"
+    file mkdir $::package::folder
+    zipfs lmkzip $at [list [file join $::folder manifest.json] manifest.json [file join $::folder plugin.wasm] plugin.wasm]
+    package::start $::folder
+    set out [list [dict exists $::guest::all $id] [dict values $::package::changed]]
+    page::open Plugins
+    lappend out [shown "changed after you installed it"]
+    plugin::Hear
+    lappend out [lindex [dict get $::hud::statuses notice] 0]
+    plugin::Offer $at
+    plugin::Install $at Tides
+    lappend out [dict exists $::guest::works $id] $::package::changed
+    guest::Rest $id
+    dict unset ::guest::all $id
+    package::start $::folder
+    lappend out [dict exists $::guest::works $id] $::package::changed
+} -cleanup { page::close; guest::Rest org.example.tides; after cancel plugin::Hear; drive::reset } -result {0 Tides 1 {Plugin Tides changed, and is off} 1 {} 1 {}}
+
+test package-5.2 {a changed plugin goes with all that it had, and a file that nobody installed does not run} -setup clean -body {
+    accept [packed {}]
+    set id org.example.tides
+    guest::Rest $id
+    dict unset ::guest::all $id
+    dict unset ::guest::agreed $id
+    package::start $::folder
+    set at [lindex $::package::changed 0]
+    set out [list [dict exists $::guest::all $id] [dict exists $::guest::allowed $id]]
+    package::drop $at
+    lappend out [file exists $at] $::package::changed [dict exists $::guest::allowed $id]
+} -cleanup { page::close; drive::reset } -result {0 1 0 {} 0}
+
+test package-5.3 {the record has the hash of the manifest and the code, and not of the module alone} -setup clean -body {
+    set hashes {}
+    foreach more {{} {version {"1.0.1"}}} {
+        accept [packed $more]
+        lappend hashes [record::Files org.example.tides]
+    }
+    set script {}
+    set home $::guest::home
+    set ::guest::home $::folder
+    foreach text {{set a 1} {set a 2}} {
+        set path [author {}]
+        file delete [file join $::folder plugin.wasm]
+        put main.tcl $text
+        file mkdir [file join $::folder guests]
+        put guests/tcl.wasm $::wasm
+        lappend script [dict get [lindex [package::read $path] 0] hash]
+    }
+    list [llength [lsort -unique [concat $hashes $script]]] [string length [lindex $hashes 0]]
+} -cleanup { set ::guest::home $home; guest::Rest org.example.tides; drive::reset } -result {4 64}
 
 test package-6 {an update says what is new, and what the person switched off stays off} -setup clean -body {
     accept [packed {}]

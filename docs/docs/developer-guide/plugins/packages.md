@@ -23,10 +23,11 @@ A plugin can do nothing until the person says yes. Then it can do what its manif
 - **Ask for what you use, and no more.** The person reads each line before the yes.
 - The person can switch off each right later. The work part then starts again, and a call without its right fails. A good plugin goes on with less.
 - An update that wants more asks again. A new host is more too.
+- The yes is for exactly the files that the person saw: the manifest and the code. When another program changes an installed plugin, Lookout does not run it, and the page Plugins asks again. Only a plugin that runs from your own folder starts again with no question.
 
 ## The record of what a plugin did
 
-The page "What it did" shows what the plugin read, gave, and drew, each server that it reached, and what Lookout refused. Each line is signed, and tied to the line before it, so a changed line shows. The names of values are in the record, and never the values.
+The page "What it did" shows what the plugin read, gave, and drew, each server that it reached, and what Lookout refused. Each line has the hash of the files of the plugin, so it says which code did it. Each line is signed, and tied to the line before it, so a changed line shows. The names of values are in the record, and never the values.
 
 Each plugin has its own record. The answers of the person, the first time at each server, and the first time of each refused thing never get old in it.
 
