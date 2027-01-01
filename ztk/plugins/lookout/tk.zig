@@ -1,4 +1,4 @@
-//! The interface `tk` for Zig. Written by kit.tcl from tk.wit: do not edit.
+//! The interface `tk` for Zig. Written by lookout.tcl from tk.wit: do not edit.
 
 const std = @import("std");
 
@@ -500,6 +500,19 @@ pub fn result(out: []u8) []u8 {
 pub fn log(message: []const u8) void {
     imp.log(message.ptr, message.len);
 }
+
+/// The words of a list that a function gave: `while (words.next()) |word|`
+pub const Words = struct {
+    rest: []const u8,
+
+    pub fn next(w: *Words) ?[]const u8 {
+        if (w.rest.len < 4) return null;
+        const n = std.mem.readInt(u32, w.rest[0..4], .little);
+        if (n > w.rest.len - 4) return null;
+        defer w.rest = w.rest[4 + n ..];
+        return w.rest[4..][0..n];
+    }
+};
 
 /// The words of a list: for each one, its length and its bytes.
 fn packWords(words: []const []const u8) []u8 {

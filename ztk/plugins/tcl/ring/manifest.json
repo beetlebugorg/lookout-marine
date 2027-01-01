@@ -1,0 +1,13 @@
+{
+  "id": "org.example.ring-tcl",
+  "name": "Ring in Tcl",
+  "version": "1.0.0",
+  "api": "1.0.0",
+  "rights": ["read-boat", "draw", "panel"],
+  "work": true,
+  "panel": {"height": 120},
+  "settings": [
+    {"key": "miles", "label": "Distance", "help": "How far the ring is from the boat.",
+     "kind": "number", "unit": "nm", "min": 0.1, "max": 10, "default": 1}
+  ]
+}

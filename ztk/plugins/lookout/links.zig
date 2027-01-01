@@ -1,8 +1,8 @@
 //! The connections that a person keeps in a list of the settings: the gateways of a boat,
-//! or the servers of Signal K. The kit dials them, tries again, and says how each one goes.
+//! or the servers of Signal K. It dials them, tries again, and says how each one goes.
 //! The plugin reads the bytes.
 //!
-//!   const Links = kit.Links(struct {
+//!   const Links = lookout.Links(struct {
 //!       pub const list = "connections";                 // the key in the manifest
 //!       pub const State = struct { line: Line = .{} };  // what the plugin keeps for each
 //!       pub fn data(link: *Links.Link, bytes: []const u8) void { ... link.count(1); }
@@ -27,7 +27,7 @@
 //! an item is the source for `publish` too, and the app takes values in the order of the list.
 
 const std = @import("std");
-const boat = @import("lookout.zig");
+const boat = @import("boat.zig");
 
 /// The app allows this many in one list.
 const most = 8;
@@ -104,7 +104,7 @@ pub fn Links(comptime P: type) type {
         fn settings() void {
             for (&links) |*l| l.seen = false;
             var list: [most * 64]u8 = undefined;
-            var items: @import("kit.zig").Words = .{ .rest = boat.settingItems(P.list, &list) };
+            var items = boat.settingItems(P.list, &list);
             while (items.next()) |id| {
                 const l = find(id) orelse continue;
                 l.seen = true;

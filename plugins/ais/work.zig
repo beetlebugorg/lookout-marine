@@ -14,12 +14,12 @@
 //! Copyright (c) 2026 Jeremy Collins
 
 const std = @import("std");
-const kit = @import("kit");
+const lookout = @import("lookout");
 const nav = @import("nav");
 const jdg = @import("judge.zig");
 const vec = @import("vector.zig");
 const distress = @import("distress.zig");
-const boat = kit.boat;
+const boat = lookout.boat;
 
 const place = "navigation.position";
 const course = "navigation.courseOverGroundTrue";
@@ -228,14 +228,14 @@ fn tick() void {
 const Drawn = struct {
     mmsi: u32 = 0,
     seen: bool = false,
-    sign: kit.Sign = .{ .sign = .ship, .color = .ship },
-    heading: kit.Line = .{ .color = .ship, .width = vec.line_width_pt },
-    way: kit.Line = .{ .color = .ship, .width = vec.line_width_pt, .dash = true },
+    symbol: lookout.Symbol = .{ .symbol = .ship, .color = .ship },
+    heading: lookout.Line = .{ .color = .ship, .width = vec.line_width_pt },
+    way: lookout.Line = .{ .color = .ship, .width = vec.line_width_pt, .dash = true },
     /// Of the words on its card
     words: u64 = 0,
 
     fn hide(d: *Drawn) void {
-        d.sign.hide();
+        d.symbol.hide();
         d.heading.hide();
         d.way.hide();
         d.* = .{};
@@ -295,12 +295,12 @@ fn state(t: *const Target, g: *const judge.Gate) boat.ShipState {
 /// It stays red when it is old, as silence ends no danger.
 fn ship(d: *Drawn, t: *const Target, g: *const judge.Gate) void {
     const at = t.at.?;
-    // Somebody waits there. It keeps its sign when it is old: the search begins at the last
+    // Somebody waits there. It keeps its symbol when it is old: the search begins at the last
     // place.
-    if (distress.kind(t.mmsi) != null) return sign(d, t, .distress, .danger, 0, false);
+    if (distress.kind(t.mmsi) != null) return symbol(d, t, .distress, .danger, 0, false);
     const old = judge.isOld(t);
     const color: boat.Color = if (g.in_gate) .danger else .ship;
-    sign(d, t, .ship, color, t.heading_deg orelse t.cog_deg orelse 0, old);
+    symbol(d, t, .ship, color, t.heading_deg orelse t.cog_deg orelse 0, old);
     // A ship that sends no heading has no line for it: its course is another thing.
     line(&d.heading, color, if (old) null else vec.ray(at, t.heading_deg, vec.heading_line_m));
     line(&d.way, color, if (old) null else vec.ray(at, t.cog_deg, vec.vectorLengthFor(t.sog_mps orelse 0, set.vector_seconds)));
@@ -308,14 +308,14 @@ fn ship(d: *Drawn, t: *const Target, g: *const judge.Gate) void {
 
 /// One that left its place is a danger in the wrong place, so it has the color of a warning.
 fn aid(d: *Drawn, t: *const Target) void {
-    sign(d, t, if (t.virtual_aton) .virtual_aid else .aid, if (t.off_position orelse false) .warning else .ship, 0, judge.isOld(t));
+    symbol(d, t, if (t.virtual_aton) .virtual_aid else .aid, if (t.off_position orelse false) .warning else .ship, 0, judge.isOld(t));
 }
 
-fn sign(d: *Drawn, t: *const Target, what: boat.Sign, color: boat.Color, turn: f64, old: bool) void {
-    const s = &d.sign;
-    if (s.sign != what) {
+fn symbol(d: *Drawn, t: *const Target, what: boat.Symbol, color: boat.Color, turn: f64, old: bool) void {
+    const s = &d.symbol;
+    if (s.symbol != what) {
         s.hide();
-        s.sign = what;
+        s.symbol = what;
     }
     const new = s.item == .none;
     s.paint(color);
@@ -326,7 +326,7 @@ fn sign(d: *Drawn, t: *const Target, what: boat.Sign, color: boat.Color, turn: f
     boat.itemShip(s.item, @floatFromInt(t.mmsi));
 }
 
-fn line(l: *kit.Line, color: boat.Color, ray: ?[2]nav.Point) void {
+fn line(l: *lookout.Line, color: boat.Color, ray: ?[2]nav.Point) void {
     l.paint(color);
     const r = ray orelse return l.hide();
     l.show(&.{ r[0].lat, r[0].lon, r[1].lat, r[1].lon });
@@ -354,7 +354,7 @@ fn card(d: *Drawn, t: *const Target, g: *const judge.Gate) void {
     const words = hash.final() | 1;
     if (words == d.words) return;
     d.words = words;
-    boat.itemCard(d.sign.item, title, lines[0..n]);
+    boat.itemCard(d.symbol.item, title, lines[0..n]);
 }
 
 /// The line about all of them. It goes out when it is new.

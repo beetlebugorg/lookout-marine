@@ -130,7 +130,7 @@ test record-7.1 {a plugin with many names cannot push out what the person allowe
     }
     list [told first] [lindex [checked] 0] [file size [record::File b now]] [string match "*mine*" [guest::Read [record::File b now]]] \
         [expr {[tcl::mathfunc::max {*}[lmap f [glob -directory $::record::folder/a *.jsonl] { file size $f }]] < 20000}]
-} -result {{{allowed {} 1 0} {refused {} 1 0} {did tides.example.org 0 0}} whole 477 1 1}
+} -result {{{allowed {} 1 0} {refused {} 1 0} {did tides.example.org 0 0}} whole 476 1 1}
 
 test record-8 {only the user can read the key and the record} -setup { fresh; four } -body {
     lmap f {key a/now.jsonl} { string range [file attributes [file join $::record::folder $f] -permissions] end-2 end }

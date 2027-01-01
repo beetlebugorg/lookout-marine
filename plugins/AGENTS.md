@@ -1,7 +1,7 @@
 # The plugins that come with Lookout
 
 Each directory is a plugin, and `common/` is what more than one of them needs.
-The laylines and the kit are in `ztk/plugins/`. `ztk/plugins/README.md` is the map.
+The laylines and the module `lookout` are in `ztk/plugins/`. `ztk/plugins/README.md` is the map.
 
 ## What must stay true
 

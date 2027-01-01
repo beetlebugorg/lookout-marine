@@ -1,0 +1,13 @@
+.{
+    .name = .lookout_tcl,
+    .version = "1.0.0",
+    .fingerprint = 0xffff3468c72d35db,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .ztcl = .{
+            .url = "git+https://github.com/beetlebugorg/ztcl#8772aead9a14c0135e9232cdf425c2cc4d67062b",
+            .hash = "ztcl-1.0.0-beta.30-WhPN_qQQwQGgVLVHqo4CAR0VQ0MQG3FtOy2oykOuQorP",
+        },
+    },
+    .paths = .{""},
+}

@@ -14,12 +14,12 @@ proc interface::Wit {text} {
     foreach {all name type} [regexp -all -inline {([\w-]+)\s*:\s*(func\([^;]*);} $text] { lappend lines "lookout $name: [regsub -all {\s+} $type " "]" }
     return $lines
 }
-# The window API of ztk: the functions of the kit, which has their types, and the enums of
+# The window API of ztk: the functions of the module `lookout`, which has their types, and the enums of
 # the ztk that runs
-proc interface::Tk {kit} {
+proc interface::Tk {module} {
     set lines {}
     dict for {name cases} $::ztk::wasm::enums { if {![string match native_* $name]} { lappend lines {*}[interface::Cases tk $name $cases] } }
-    foreach {all function} [regexp -all -inline -line {^    extern "tk" fn (.*);$} $kit] { lappend lines "tk $function" }
+    foreach {all function} [regexp -all -inline -line {^    extern "tk" fn (.*);$} $module] { lappend lines "tk $function" }
     return $lines
 }
 proc interface::Cases {module name cases} {
@@ -31,7 +31,7 @@ proc interface::Read {path} { set f [open $path]; fconfigure $f -encoding utf-8;
 proc interface::lines {ztk} {
     # The first use reads the functions of ztk.
     catch { uplevel #0 {ztk::wasm::run -data ""} }
-    return [concat [Wit [Read [file join $ztk app/guests/lookout.wit]]] [Tk [Read [file join $ztk plugins/kit/tk.zig]]]]
+    return [concat [Wit [Read [file join $ztk app/guests/lookout.wit]]] [Tk [Read [file join $ztk plugins/lookout/tk.zig]]]]
 }
 
 if {[info exists argv0] && [file tail $argv0] eq [file tail [info script]]} {

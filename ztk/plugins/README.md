@@ -12,12 +12,12 @@
 | `make.sh` | Builds a plugin from a folder, and its package |
 | `reference.tcl` | Writes the reference page of the guide from the WIT file |
 | `ring/` | The first plugin of the guide. It is no part of the app |
-| `kit.tcl`, `kit/` | Writes the Zig kit from the two WIT files, with their comments |
+| `lookout.tcl`, `lookout/` | Writes the Zig module from the two WIT files, with their comments |
 | `wind/` | The wind panel, 110 lines. `../app/guests` has its module and its manifest |
 | `laylines/` | The laylines, 98 lines |
 | `../../plugins/nmea0183/work.zig` | NMEA 0183 in 180 lines. |
-| `../../plugins/signalk/work.zig` | Signal K over TCP and WebSocket, 220 lines, with the same `kit.Links` for its connections |
-| `../../plugins/ownship/work.zig` | The boat, its two lines, and its track, 150 lines. `kit.Line` and `kit.Sign` show, move, and hide a drawing |
+| `../../plugins/signalk/work.zig` | Signal K over TCP and WebSocket, 220 lines, with the same `lookout.Links` for its connections |
+| `../../plugins/ownship/work.zig` | The boat, its two lines, and its track, 150 lines. `lookout.Line` and `lookout.Symbol` show, move, and hide a drawing |
 | `../../plugins/ais/work.zig` | The ships on the chart and the collision alarm. The ruling is `../../plugins/ais/judge.zig` |
 | `../app/guest.tcl` | The host: the frame, the rights, and each function |
 | `../app/guest/package.tcl` | A plugin from a file: the checks, the question, and its place on the disk |
@@ -36,7 +36,7 @@ cd .. && ztk test test/app/guest.test test/app/guide.test
 1. Add it to `lookout.wit`, with a comment for the reference. From the first release that takes plugins of strangers, a function never changes and never goes away.
 2. Add `guest::do::NAME` to a file of `../app/guest`, and its right to `rights` in `../app/guest.tcl`. A function with no right in that list does not run.
 3. Say in `guest::About` what the record has of it.
-4. Run `kit.tcl` and `reference.tcl`.
+4. Run `lookout.tcl` and `reference.tcl`.
 5. Give it a line in `interface.txt`. `interface.tcl` prints all lines. After that first release a new line has a new version, which also goes into `lookout.wit` and into `api` of `../app/guest/package.tcl`.
 
 `test/app/guide.test` is red when a function changes and its line does not, also after a new pin of ztk that changes `tk.wit`. In CI, `interface.sh` compares the lines with those of the last release. No test sees a change of the meaning, such as knots in place of meters per second. That is for the reader.

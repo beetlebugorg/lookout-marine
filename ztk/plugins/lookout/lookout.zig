@@ -1,17 +1,17 @@
-//! The kit of a plugin of Lookout Marine in Zig: `tk` is its panel, and `boat`
+//! The module of a plugin of Lookout Marine in Zig: `tk` is its panel, and `boat`
 //! is the boat, the ships, the chart, and the network (../lookout.wit).
 //!
-//!   const kit = @import("kit");
+//!   const lookout = @import("lookout");
 //!   export fn app_init() void { ... }     // the panel opens
 
 pub const tk = @import("tk.zig");
-pub const boat = @import("lookout.zig");
+pub const boat = @import("boat.zig");
 /// The connections that a person keeps, such as the gateways of a boat
 pub const Links = @import("links.zig").Links;
 
 /// The values of one piece of data. They go to the boat together.
 ///
-///   var values: kit.Values = .{ .source = link.id() };
+///   var values: lookout.Values = .{ .source = link.id() };
 ///   values.add("environment.depth.belowTransducer", 4.2, 0);
 ///   values.send();
 pub const Values = struct {
@@ -55,7 +55,7 @@ pub fn number(key: []const u8) f64 {
 
 /// One line of the layer, which is there or not:
 ///
-///   var course: kit.Line = .{ .color = .boat, .width = 1.5 };
+///   var course: lookout.Line = .{ .color = .boat, .width = 1.5 };
 ///   course.show(&.{ 38.97, -76.47, 38.98, -76.46 });
 ///   course.hide();
 pub const Line = struct {
@@ -81,19 +81,19 @@ pub const Line = struct {
     }
 };
 
-/// One sign of the layer, which is there or not. `show` sends only what changed.
-pub const Sign = struct {
+/// One symbol of the layer, which is there or not. `show` sends only what changed.
+pub const Symbol = struct {
     item: boat.Item = .none,
-    sign: boat.Sign,
+    symbol: boat.Symbol,
     color: boat.Color,
     follow: bool = false,
     old: bool = false,
     at: [2]f64 = .{ 0, 0 },
     turn: f64 = 0,
 
-    pub fn show(s: *Sign, lat: f64, lon: f64, turn: f64) void {
+    pub fn show(s: *Symbol, lat: f64, lon: f64, turn: f64) void {
         if (s.item == .none) {
-            s.item = boat.layerSign(s.sign, lat, lon, turn, s.color);
+            s.item = boat.layerSymbol(s.symbol, lat, lon, turn, s.color);
             if (s.follow) boat.itemFollow(s.item, true);
             if (s.old) boat.itemOld(s.item, true);
         } else {
@@ -103,31 +103,18 @@ pub const Sign = struct {
         s.at = .{ lat, lon };
         s.turn = turn;
     }
-    pub fn paint(s: *Sign, color: boat.Color) void {
+    pub fn paint(s: *Symbol, color: boat.Color) void {
         if (s.item != .none and s.color != color) boat.itemColor(s.item, color);
         s.color = color;
     }
     /// Too old to act on: an outline and no fill
-    pub fn grow(s: *Sign, old: bool) void {
+    pub fn grow(s: *Symbol, old: bool) void {
         if (s.item != .none and s.old != old) boat.itemOld(s.item, old);
         s.old = old;
     }
-    pub fn hide(s: *Sign) void {
+    pub fn hide(s: *Symbol) void {
         if (s.item != .none) boat.itemDelete(s.item);
         s.item = .none;
-    }
-};
-
-/// The words of a list that a function gave: `var w: kit.Words = .{ .rest = boat.settingItems(...) };`
-pub const Words = struct {
-    rest: []const u8,
-
-    pub fn next(w: *Words) ?[]const u8 {
-        if (w.rest.len < 4) return null;
-        const n = @import("std").mem.readInt(u32, w.rest[0..4], .little);
-        if (n > w.rest.len - 4) return null;
-        defer w.rest = w.rest[4 + n ..];
-        return w.rest[4..][0..n];
     }
 };
 

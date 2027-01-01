@@ -1,4 +1,4 @@
-//! The interface `lookout` for Zig. Written by kit.tcl from lookout.wit: do not edit.
+//! The interface `lookout` for Zig. Written by lookout.tcl from lookout.wit: do not edit.
 
 const std = @import("std");
 
@@ -9,7 +9,7 @@ pub const Callback = *const fn () void;
 pub const Health = enum(i32) { none, old, good };
 pub const ShipField = enum(i32) { mmsi, lat, lon, speed, course, heading, age, kind, aid, virtual, off_place, distress, @"test" };
 pub const Color = enum(i32) { boat, ship, danger, track, port, starboard, warning, own };
-pub const Sign = enum(i32) { boat, ship, aid, virtual_aid, distress, mark, dot, ring };
+pub const Symbol = enum(i32) { boat, ship, aid, virtual_aid, distress, mark, dot, ring };
 pub const Shade = enum(i32) { card, ink, soft, line, accent, warn, bad };
 pub const Unit = enum(i32) { none, meters, meters_per_second, degrees, kelvin, seconds, percent };
 pub const Level = enum(i32) { alarm, warning, notice };
@@ -31,7 +31,7 @@ const imp = struct {
     extern "lookout" fn ship_publish(source_ptr: [*]const u8, source_len: usize, name_ptr: [*]const u8, name_len: usize, fields_ptr: [*]const f64, fields_count: usize) i32;
     extern "lookout" fn layer_line(points_ptr: [*]const f64, points_count: usize, c: i32, width: f64, dash: i32) i32;
     extern "lookout" fn layer_area(points_ptr: [*]const f64, points_count: usize, c: i32, opacity: f64) i32;
-    extern "lookout" fn layer_sign(s: i32, lat: f64, lon: f64, turn: f64, c: i32) i32;
+    extern "lookout" fn layer_symbol(s: i32, lat: f64, lon: f64, turn: f64, c: i32) i32;
     extern "lookout" fn layer_text(lat: f64, lon: f64, text_ptr: [*]const u8, text_len: usize, c: i32) i32;
     extern "lookout" fn item_coords_set(i: i32, points_ptr: [*]const f64, points_count: usize) void;
     extern "lookout" fn item_old(i: i32, on: i32) void;
@@ -71,6 +71,7 @@ const imp = struct {
     extern "lookout" fn now() f64;
     extern "lookout" fn clock() f64;
     extern "lookout" fn status(source_ptr: [*]const u8, source_len: usize, s: i32, text_ptr: [*]const u8, text_len: usize) void;
+    extern "lookout" fn script(out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn last_error(out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn log(text_ptr: [*]const u8, text_len: usize) void;
 };
@@ -151,8 +152,8 @@ pub fn layerArea(points: []const f64, c: Color, opacity: f64) Item {
     return @fromBackingInt(imp.layer_area(points.ptr, points.len, @backingInt(c), opacity));
 }
 
-pub fn layerSign(s: Sign, lat: f64, lon: f64, turn: f64, c: Color) Item {
-    return @fromBackingInt(imp.layer_sign(@backingInt(s), lat, lon, turn, @backingInt(c)));
+pub fn layerSymbol(s: Symbol, lat: f64, lon: f64, turn: f64, c: Color) Item {
+    return @fromBackingInt(imp.layer_symbol(@backingInt(s), lat, lon, turn, @backingInt(c)));
 }
 
 pub fn layerText(lat: f64, lon: f64, text: []const u8, c: Color) Item {
@@ -168,7 +169,7 @@ pub fn itemOld(i: Item, on: bool) void {
     imp.item_old(@backingInt(i), @intFromBool(on));
 }
 
-/// Turns a sign: degrees clockwise from north.
+/// Turns a symbol: degrees clockwise from north.
 pub fn itemTurn(i: Item, turn: f64) void {
     imp.item_turn(@backingInt(i), turn);
 }
@@ -177,19 +178,19 @@ pub fn itemColor(i: Item, c: Color) void {
     imp.item_color(@backingInt(i), @backingInt(c));
 }
 
-/// The item moves with the boat between two positions of the GPS. A sign and a text stand
+/// The item moves with the boat between two positions of the GPS. A symbol and a text stand
 /// on the boat then. A line keeps its shape, and its first point is on the boat.
 pub fn itemFollow(i: Item, on: bool) void {
     imp.item_follow(@backingInt(i), @intFromBool(on));
 }
 
-/// The sign is this ship. Its alarm and its row on the page "Ships around you" then open
+/// The symbol is this ship. Its alarm and its row on the page "Ships around you" then open
 /// its card.
 pub fn itemShip(i: Item, mmsi: f64) void {
     imp.item_ship(@backingInt(i), mmsi);
 }
 
-/// A tap on a sign or a text. The app shows its card too: the title, or the name of
+/// A tap on a symbol or a text. The app shows its card too: the title, or the name of
 /// the plugin, and the lines. "Speed: 5 kn" is a line with a name.
 pub fn itemBind(i: Item, c: Callback) void {
     imp.item_bind(@backingInt(i), @intCast(@intFromPtr(c)));
@@ -293,8 +294,8 @@ pub fn setting(key: []const u8, out: []u8) []u8 {
 }
 
 /// The ID of each item, in the order of the person.
-pub fn settingItems(key: []const u8, out: []u8) []u8 {
-    return out[0..@min(out.len, @as(usize, @intCast(imp.setting_items(key.ptr, key.len, out.ptr, out.len))))];
+pub fn settingItems(key: []const u8, out: []u8) Words {
+    return .{ .rest = out[0..@min(out.len, @as(usize, @intCast(imp.setting_items(key.ptr, key.len, out.ptr, out.len))))] };
 }
 
 pub fn settingsWatch(c: Callback) Handle {
@@ -342,6 +343,11 @@ pub fn status(source: []const u8, s: State, text: []const u8) void {
     imp.status(source.ptr, source.len, @backingInt(s), text.ptr, text.len);
 }
 
+/// The text of main.tcl of a plugin that is written in Tcl.
+pub fn script(out: []u8) []u8 {
+    return out[0..@min(out.len, @as(usize, @intCast(imp.script(out.ptr, out.len))))];
+}
+
 pub fn lastError(out: []u8) []u8 {
     return out[0..@min(out.len, @as(usize, @intCast(imp.last_error(out.ptr, out.len))))];
 }
@@ -349,6 +355,19 @@ pub fn lastError(out: []u8) []u8 {
 pub fn log(text: []const u8) void {
     imp.log(text.ptr, text.len);
 }
+
+/// The words of a list that a function gave: `while (words.next()) |word|`
+pub const Words = struct {
+    rest: []const u8,
+
+    pub fn next(w: *Words) ?[]const u8 {
+        if (w.rest.len < 4) return null;
+        const n = std.mem.readInt(u32, w.rest[0..4], .little);
+        if (n > w.rest.len - 4) return null;
+        defer w.rest = w.rest[4 + n ..];
+        return w.rest[4..][0..n];
+    }
+};
 
 /// The words of a list: for each one, its length and its bytes.
 fn packWords(words: []const []const u8) []u8 {
