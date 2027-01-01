@@ -21,8 +21,9 @@ zig=${ZIG:-zig}
 cd "$(dirname "$0")/.."
 top=$PWD
 
-if [ -n "${DEVICE:-}" ]; then sdk=iphoneos target=aarch64-ios.26.0 small=aarch64-ios
-else sdk=iphonesimulator target=aarch64-ios.26.0-simulator small=aarch64-ios-simulator; fi
+# The oldest iOS, as in the MinimumOSVersion that ztk writes.
+if [ -n "${DEVICE:-}" ]; then sdk=iphoneos target=aarch64-ios.18.0 small=aarch64-ios
+else sdk=iphonesimulator target=aarch64-ios.18.0-simulator small=aarch64-ios-simulator; fi
 out=$top/zig-out/iphone
 if [ -n "${IPA:-}" ]; then
   : "${DEVICE:?IPA needs DEVICE=1}" "${IDENTITY:?}" "${PROFILE:?}" "${VERSION:?}" "${BUILD:?}"
