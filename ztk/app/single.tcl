@@ -85,5 +85,6 @@ proc single::Read {word c} {
     if {!$ok} return
     window::front
     if {[catch { encoding convertfrom utf-8 [binary decode base64 [lindex $line 1]] } files] || ![string is list $files]} return
-    chart::Given [lmap f $files { if {![file exists $f]} continue; set f }]
+    # A chart outside of the sandbox of a Flatpak asks for its folder.
+    chart::Given [lmap f $files { if {![file exists $f] && ![chart::Alone $f]} continue; set f }]
 }
