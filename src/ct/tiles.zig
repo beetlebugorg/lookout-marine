@@ -118,6 +118,29 @@ const MAX_WORKERS = 4;
 /// costs nothing.
 pub const IDLE_EXIT_MS = 2_000;
 
+/// The latitude that says the scale of the view. The scale of a Mercator chart changes with
+/// the latitude, and at some scales other charts begin. So a view near such a scale would
+/// change its charts again and again while somebody pans north and south. Only a zoom
+/// changes them at once. A pan does it when its scale is a tenth away.
+const ScaleLat = struct {
+    held: ?struct { lat: f64, zoom: f64 } = null,
+
+    const room = 1.1;
+
+    fn of(self: *ScaleLat, lat: f64, zoom: f64) f64 {
+        if (self.held) |h| {
+            const by = cosine(lat) / cosine(h.lat);
+            if (@abs(zoom - h.zoom) < 1e-6 and by < room and by > 1.0 / room) return h.lat;
+        }
+        self.held = .{ .lat = lat, .zoom = zoom };
+        return lat;
+    }
+
+    fn cosine(lat: f64) f64 {
+        return @max(@cos(std.math.degreesToRadians(lat)), 0.01);
+    }
+};
+
 pub const Tiles = struct {
     alloc: std.mem.Allocator,
     provider: ct.provider.Provider,
@@ -155,6 +178,8 @@ pub const Tiles = struct {
     /// The step of the last answer of tile57, for the moment when the library is
     /// exchanged.
     step: std.atomic.Value(u8) = .init(0),
+    /// Under `mu`.
+    scale_lat: ScaleLat = .{},
 
     /// A tile has other charts at another step of the scale.
     const Hole = struct { at: TileKey, step: u4 };
@@ -215,10 +240,18 @@ pub const Tiles = struct {
             defer self.engine_mu.unlockShared();
             self.mu.lock();
             const compose = self.compose;
+            const at = self.scale_lat.of(lat, zoom);
             self.mu.unlock();
-            if (compose) |c| self.step.store(@min(cc.tile57_compose_step(c, lat, zoom + 1), 15), .monotonic);
+            if (compose) |c| self.step.store(@min(cc.tile57_compose_step(c, at, zoom + 1), 15), .monotonic);
         }
         return @intCast(self.step.load(.monotonic));
+    }
+
+    /// The latitude for the scale of the view at LAT (ScaleLat). The last `stepAt` set it.
+    pub fn scaleLat(self: *Tiles, lat: f64) f64 {
+        self.mu.lock();
+        defer self.mu.unlock();
+        return if (self.scale_lat.held) |h| h.lat else lat;
     }
 
     /// The step of another view, in the zoom of lookout.h, or null while the charts change.
@@ -568,6 +601,30 @@ test "tiles: the step of the scale waits for nobody while the library is exchang
     _ = t.stepAt(38.97, 12);
     engine_mu.lock();
     engine_mu.unlock();
+}
+
+test "tiles: a pan keeps the charts at the scale where others begin, and a zoom does not" {
+    const t = std.testing;
+    var s: ScaleLat = .{};
+    const limit = @cos(std.math.degreesToRadians(57.0));
+    const wide = struct {
+        fn wide(edge: f64, lat: f64) bool {
+            return ScaleLat.cosine(lat) > edge;
+        }
+    }.wide;
+    // North and south over the limit: the charts stay.
+    try t.expect(wide(limit, s.of(56.5, 7)));
+    for ([_]f64{ 57.5, 56.8, 58.5, 57.01, 56 }) |lat| try t.expect(wide(limit, s.of(lat, 7)));
+    // A zoom takes the scale of its own place.
+    try t.expectEqual(@as(f64, 57.5), s.of(57.5, 7.1));
+    try t.expectEqual(@as(f64, 57.5), s.of(56.9, 7.1));
+    // A long way changes them one time, and the way back does not at the same place.
+    try t.expectEqual(@as(f64, 62), s.of(62, 7.1));
+    try t.expectEqual(@as(f64, 62), s.of(60.5, 7.1));
+    try t.expectEqual(@as(f64, 50), s.of(50, 7.1));
+    // South of the equator, and over it.
+    try t.expectEqual(@as(f64, 2), s.of(2, 3));
+    try t.expectEqual(@as(f64, 2), s.of(-3, 3));
 }
 
 test "tiles: an ask has the step of its view" {

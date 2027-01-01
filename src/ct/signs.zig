@@ -113,13 +113,17 @@ pub const View = struct {
 
     /// The part above a foot of `points`, with the same charts as the whole view. A step of
     /// the scale begins at a latitude too, and tile57 takes the one in the middle of the
-    /// view that it gets. `tiles` has `stepIn`.
-    pub fn uncovered(v: View, points: f64, tiles: anytype) View {
+    /// view that it gets. `tiles` has `stepIn`. After a pan the charts can be those of the scale
+    /// at another latitude, `scale_lat` (`Tiles.scaleLat`).
+    pub fn uncovered(v: View, points: f64, scale_lat: f64, tiles: anytype) View {
         const part = v.above(points);
-        for ([_]View{ part, part.inScaleOf(v) }) |p| {
-            // The tiles of a level begin at a whole or a half zoom.
-            if (@floor(p.zoom * 2) == @floor(v.zoom * 2) and tiles.stepIn(p.lat, p.zoom) == v.step) return p;
-        }
+        var there = v;
+        there.lat = scale_lat;
+        const all = [_]View{ part, part.inScaleOf(v), part.inScaleOf(there) };
+        // The tiles of a level begin at a whole or a half zoom. The right charts come before
+        // the right level.
+        for (all) |p| if (@floor(p.zoom * 2) == @floor(v.zoom * 2) and tiles.stepIn(p.lat, p.zoom) == v.step) return p;
+        for (all) |p| if (tiles.stepIn(p.lat, p.zoom) == v.step) return p;
         return v;
     }
 
@@ -415,19 +419,29 @@ test "signs: the free part of a view has the charts of the whole view" {
         v.zoom = edge + by;
         v.rotation_deg = turn;
         v.step = steps.stepIn(v.lat, v.zoom).?;
-        const part = v.uncovered(100, steps);
+        const part = v.uncovered(100, v.lat, steps);
         try t.expectEqual(v.step, steps.stepIn(part.lat, part.zoom).?);
         // It is the same ground, to a point of the screen.
         try t.expectApproxEqAbs(50, v.way(part.middle(), v.middle()), 1e-6);
         try t.expect(part.h >= 319 and part.h <= 321 and part.w >= 639 and part.w <= 641);
     };
+    // After a pan over the edge the charts are still those of the latitude before.
+    for ([_]f64{ -1, 1 }) |by| {
+        v.zoom = edge;
+        v.rotation_deg = 0;
+        v.step = steps.stepIn(v.lat + by, v.zoom).?;
+        var panned = v;
+        panned.lat -= by;
+        const part = panned.uncovered(100, v.lat + by, steps);
+        try t.expectEqual(v.step, steps.stepIn(part.lat, part.zoom).?);
+    }
     // Away from the edge nothing changes.
     v.zoom = edge + 0.2;
     v.step = 7;
-    try t.expectEqual(v.above(100), v.uncovered(100, steps));
-    // A part with other charts, or on another level, is no answer: then it is the whole view.
+    try t.expectEqual(v.above(100), v.uncovered(100, v.lat, steps));
+    // A part with other charts is no answer: then it is the whole view.
     v.step = 3;
-    try t.expectEqual(v, v.uncovered(100, steps));
+    try t.expectEqual(v, v.uncovered(100, v.lat, steps));
 }
 
 test "signs: a view is asked about when it rests, and one time" {
