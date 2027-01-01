@@ -18,7 +18,7 @@ to one belongs in the other.
 The S-57, S-101 and raster chart engine.
 
 - License: MIT
-- Commit: `aa3ebc9d541e6c48cec4a7fae48e9bace8ce1a81`
+- Commit: `695a386f29744417f0759af06e44061de33c0229`
 - Copyright: © 2026 Jeremy Collins
 - Pinned in: `build.zig.zon`
 - Upstream: <https://github.com/beetlebugorg/tile57>
