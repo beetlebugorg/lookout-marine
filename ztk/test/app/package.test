@@ -176,6 +176,33 @@ proc until {ms script} {
     while {![set ok [uplevel #0 $script]] && [clock milliseconds] < $end} { after 10; update }
     return $ok
 }
+test package-5.6 {the error of a script stays out of the record, and only its author reads it on the page} -setup {
+    clean
+    set ::lines {}
+    rename record::did Did
+    proc record::did {id what right about} { if {$what eq "stops"} { lappend ::lines $about } }
+    set pauses $::guest::pauses
+    set ::guest::pauses {}
+} -body {
+    set out {}
+    foreach origin {installed developer} {
+        set id [scripted $origin {} "lookout::work { incr \"54.32\" ; set x 54.32; incr x }"]
+        lappend out [until 15000 [list apply {{id} { dict exists $::guest::stopped $id }} $id]]
+        lappend out [dict get $::guest::stopped $id]
+        package::End $id
+    }
+    list $out $::lines
+} -cleanup {
+    rename record::did ""
+    rename Did record::did
+    set ::guest::pauses $pauses
+    drive::reset
+} -result {{1 {an error in its script} 1 {expected integer but got "54.32"}} {{an error in its script} {an error in its script}}}
+
+test package-5.7 {a text that is not of the app is not in the record} -body {
+    lmap why {"wasm trap: unreachable" "it took too much time" "-76.45 is not from -90 to 90" "wasm trap: 54.32"} { guest::Cause $why }
+} -result {{wasm trap: unreachable} {it took too much time} {it had a fault} {it had a fault}}
+
 test package-5.8 {lookout::setting-items gives a list of Tcl} -setup clean -body {
     set id [scripted developer {settings {[{"key":"gates","label":"Gates","kind":"list","fields":[{"key":"host","label":"Host","kind":"text"}]}]}} {
         lookout::work { lookout::timer 0.1 1 { set all [lookout::setting-items gates]; lookout::status a running "[llength $all]: [lmap i $all { lookout::setting gates/$i/host }]" } }

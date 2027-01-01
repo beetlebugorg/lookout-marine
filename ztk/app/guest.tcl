@@ -419,6 +419,14 @@ proc guest::Forget {id part} {
     dict for {handle w} [dict get $watches $id] { if {[dict get $w part] eq $part} { do::end $id $handle } }
 }
 
+# WHY for the record, which stays: words of the app or of ztcl. Each other text can have a
+# value in it.
+proc guest::Cause {why} {
+    if {$why in {"an error in its script" "it took too much time" "it took too much memory" "it does not keep up with its connection"}} { return $why }
+    if {[regexp {^wasm trap: [a-z -]{1,60}$} $why]} { return $why }
+    return "it had a fault"
+}
+
 # An error that the plugin did not catch, such as an endless loop. The app goes on.
 proc guest::Fault {id why {options ""}} {
     variable stopped
@@ -430,13 +438,22 @@ proc guest::Fault {id why {options ""}} {
     if {$why eq "not enough memory"} { set why "it took too much memory" }
     if {[string match "*compute limit reached" $why]} { set why "it took too much time" }
     variable wrote
-    if {$why eq "wasm trap: unreachable" && [dict exists $wrote $id]} { set why [dict get $wrote $id]; dict unset wrote $id }
-    puts stderr "plugin $id: $why"
-    dict set stopped $id $why
-    record::sums $id
-    record::did $id stops "" $why
-    Rest $id [expr {[Mend $id] ? 1 : 2}]
     variable all
+    if {[dict exists $all $id script] && $why eq "wasm trap: unreachable"} {
+        # The error of a script can have a position in it, and what the plugin likes. Only its
+        # author reads it on the page.
+        set text [dict getdef $wrote $id $why]
+        dict unset wrote $id
+        set why [expr {$text eq "OutOfMemory" ? "it took too much memory" : "an error in its script"}]
+        puts stderr "plugin $id: $text"
+        dict set stopped $id [expr {[dict get $all $id origin] eq "developer" ? $text : $why}]
+    } else {
+        puts stderr "plugin $id: $why"
+        dict set stopped $id $why
+    }
+    record::sums $id
+    record::did $id stops "" [Cause $why]
+    Rest $id [expr {[Mend $id] ? 1 : 2}]
     if {[dict getdef [dict get $all $id] work 0] && "alarm" in [dict get $all $id rights] && [Allowed $id alarm]} { Silent $id 1 }
     after idle [list guest::Refresh $id]
 }
