@@ -158,7 +158,8 @@ Button.press, Button.main { min-height: 48px; }
 Button.two { min-height: 58px; font-size: 15px; padding: 0; }
 Button.press { border: 1px solid var(--line); }
 Button.unknown { color: var(--warn); }
-Button.on, Button.main { background: var(--go); border: 1px solid var(--go); color: var(--goink); }
+/* The color of the border only: a width here makes a button of the bar larger, and moves the ones beside it. */
+Button.on, Button.main { background: var(--go); border-color: var(--go); color: var(--goink); }
 Button.on:hover, Button.main:hover { background: var(--go); }
 /* Two buttons in one round frame */
 Button.half { min-width: 50px; min-height: 54px; border-radius: 6px; }
