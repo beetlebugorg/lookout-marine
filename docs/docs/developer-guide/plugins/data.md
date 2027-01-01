@@ -60,6 +60,30 @@ proc depth {id line} {
 
 With `-data` in place of `-line`, you get each piece as it comes, and count with `lookout::link count $id`. To send something, such as a question to an instrument, use `lookout::link send $id "text\n"`. Each option stands in the [Plugin reference](reference.md#short-forms).
 
+## Trying it at your desk
+
+This small program is a sounder on your computer. Write it as `sounder.py`, and start it in a terminal with `python3 sounder.py`:
+
+```python
+import socket, time
+
+server = socket.create_server(("127.0.0.1", 10110))
+while True:
+    link = server.accept()[0]
+    try:
+        while True:
+            link.sendall(b"7.4\n")
+            time.sleep(0.5)
+    except OSError:
+        pass
+```
+
+1. Drag the `manifest.json` of the plugin onto the chart, and press **Install**.
+2. Open **Settings**, **Plugins**, **My sounder**, and press **Add a sounder**.
+3. Type `127.0.0.1` as the address, and press **Connect**.
+
+The page says "1 of 1 connected", and the bar shows a depth of 7.4 m. **Use this only at your desk,** as the depth is not real.
+
 ## Giving values to the boat
 
 - `lookout::publish SOURCE PATHS VALUES AGE` gives all of them together.

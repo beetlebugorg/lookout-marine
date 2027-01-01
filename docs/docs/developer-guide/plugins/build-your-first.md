@@ -95,7 +95,9 @@ proc say {} {
 2. Drag the file `manifest.json` onto the chart.
 3. Read what the plugin wants to do, and press **Install**.
 
-Lookout runs the plugin from your folder until you close the app. **Save a file, and the plugin starts again by itself.** Lookout says so on the chart.
+You see no ring yet, as the boat has no position. The next section gives it one.
+
+Lookout runs the plugin from your folder until you close the app. Then drag the file onto the chart again, or name it when you start Lookout from a terminal: `lookout-marine ring/manifest.json`. **Save a file, and the plugin starts again by itself.** Lookout says so on the chart.
 
 ## Sailing at your desk
 
@@ -136,13 +138,18 @@ proc sail {} {
 }
 ```
 
-The ring is around the boat near Annapolis now, and it moves with the boat.
+The boat is near Annapolis now, and the ring moves with it. To see both:
+
+1. Press **Boat** in the bar. The chart goes to the boat.
+2. Press **+** until the scale is about 1:50,000. From farther away, the ring is too small to see.
+3. Open **Settings**, **Plugins**, **Ring**. The panel says "The ring is 12 minutes away."
+4. Press **Settings, and what it may do**, and change **Distance**. The ring grows or shrinks at once.
 
 **Use this only at your desk.** The position is not real. It goes when you close Lookout.
 
 ## Finding a fault
 
-- When the plugin stops with a fault, its page in **Settings**, **Plugins** says why.
+- When the plugin stops with a fault, its page in **Settings**, **Plugins** says why, such as `invalid command name "rang"`. Correct the file and save it, and the plugin starts again. The terminal also says in which part the fault is.
 - `lookout::log "text"` writes a line to the terminal that started Lookout. So does `puts`.
 - After a function that failed, `lookout::last-error` says why in one sentence, such as "it has no right to draw".
 - The page **What it did** of the plugin shows what Lookout refused.
@@ -156,4 +163,4 @@ cd ring
 zip ../ring.lkplug manifest.json main.tcl
 ```
 
-That one file is the plugin. Another person opens it with Lookout, reads what it wants to do, and presses **Install**. It then starts with each start of the app.
+That one file is the plugin. Another person drags it onto the chart, reads what it wants to do, and presses **Install**. It then starts with each start of the app.

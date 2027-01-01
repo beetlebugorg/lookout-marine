@@ -105,6 +105,18 @@ foreach page {events.md chart.md panels.md settings.md} {
     }
 }
 check "all listings ran" [list expr "$n == 9"] 1
+# The guide promises that the page of a plugin says to its author why it stopped.
+set id [offer wrong "lookout::work { error {wrong on purpose} }"]
+guest::open $id
+proc words {w} { set all [expr {[winfo class $w] eq "Label" ? [list [$w cget -text]] : ""}]; foreach c [winfo children $w] { lappend all {*}[words $c] }; return $all }
+check "the page says why it stopped" {expr {[lsearch -glob [words .] "*wrong on purpose*"] >= 0}} 6000
+# A saved file starts the plugin again, and the chart says how that went.
+foreach {code says} {{error {wrong once more}} "T wrong had a fault*" {lookout::status main running good} "T wrong started again"} {
+    set f [open [file join [file dirname [lindex [dict get $package::watched $id] 0]] main.tcl] w]
+    puts $f "package require lookout\nlookout::work { $code }"; close $f
+    pause 2500
+    check "a saved file: $says" {expr {[winfo exists .note.text] && [string match $says [.note.text cget -text]]}} 6000
+}
 # Each command of the reference is there.
 set names [lsort -unique [lmap {- w} [regexp -all -inline -line {^(lookout::[\w-]+)} [text [file join $guide reference.md]]] { set w }]]
 set id [offer names "lookout::work { lookout::status main running \"missing:\[lmap w {$names} { if {\[info commands \$w\] ne {}} continue; set w }\]\" }" ]

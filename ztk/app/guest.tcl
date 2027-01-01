@@ -264,6 +264,9 @@ proc guest::Stopped {id} {
     variable stopped
     if {![dict exists $stopped $id]} { return 0 }
     page::state "[Name $id] had a fault" "It stopped, and the rest of the app goes on." Off bad
+    # Its author reads the error. For others it is only an error in its script.
+    variable all
+    if {[dict exists $all $id] && [dict get $all $id origin] eq "developer"} { page::say [dict get $stopped $id] }
     page::buttons [list [list "Start it again" [list guest::Again $id] main]]
     return 1
 }
@@ -506,9 +509,13 @@ proc guest::Mend {id} {
     lassign [dict getdef $tries $id {0 0}] n at
     if {$now - $at > 300000} { set n 0 }
     dict set tries $id [list [expr {$n + 1}] $now]
+    # Its open panel says so already, and a message would cover that.
+    set seen [expr {[page::at] eq "Panel" && [dict exists $::guest::running $id]}]
+    # Who writes the plugin hears of each fault, in place of "started again".
+    set own [expr {[dict get $all $id origin] eq "developer"}]
+    if {$own} { screen::note [expr {$seen ? "" : "[Name $id] had a fault. Its page says why."}] }
     if {$n < [llength $pauses]} { after [lindex $pauses $n] [list guest::Return $id]; return 1 }
-    # Its open panel says so already, and the message would cover that.
-    if {[page::at] eq "Panel" && [dict exists $::guest::running $id]} { return 0 }
+    if {$own || $seen} { return 0 }
     screen::note "[Name $id] stopped and does not start again. You can start it on the page \"Plugins\"." 1
     return 0
 }
