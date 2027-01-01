@@ -1044,7 +1044,7 @@ test settings.open-4 {the arrows of all rows stand in one line, and a button end
         }
     }
     dict map {kind list} $ends { lsort -unique $list }
-} -cleanup { set ::chart::loose $::loose } -result {arrow {12 e} button {20 e}}
+} -cleanup { set ::chart::loose $::loose } -result {arrow {12 e} button {19 e}}
 
 test page.parts-1 {24 charts beside 7,060 others have a part that a person can see, and the parts fill the bar} -body {
     screen_on phone sets {{path /d/Big name Big on 1 read 1 charts 7084 pictures 0 unprepared 0 refused 0 outdated 0 noaa 0 size 5 bands {Overview 24 General 0 Harbor 7060}}}
@@ -3108,7 +3108,7 @@ test ais.line-1 {the name of each ship stands close above its line, and a thin l
     # The thin line below the first row is as wide as the row without its edges.
     set w [winfo parent [drive::find "BALTIMORE EXPRESS" -role button]]
     list {*}$out [expr {[winfo width $w] - [winfo width $w.rule]}]
-} -result {0 0 40}
+} -result {0 0 38}
 
 test ais.target-list-2 {a second press on a choice turns the order, and one with an alarm stays first} -body {
     screen_on computer

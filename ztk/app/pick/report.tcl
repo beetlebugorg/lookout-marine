@@ -425,7 +425,9 @@ proc pick::Fill {} {
     # The title says the name already.
     dict set known rows [lmap r [dict get $known rows] { if {[dict get $r label] eq "Name" && [dict get $r value] eq [dict get $known title]} continue; set r }]
     Title $known
-    $card.sub configure -text [dict get $known subtitle]
+    variable form
+    variable wide
+    $card.sub configure -text [dict get $known subtitle] -wraplength [expr {($form ? 520 : $wide) - 2 * $::screen::inside - 2}]
     if {[dict get $known subtitle] eq ""} { grid remove $card.sub } else { grid $card.sub }
     set t $card.rows
     $t configure -state normal
@@ -470,7 +472,7 @@ proc pick::Beside {column value} {
     variable top
     variable wide
     # The gaps at the sides and the scrollbar take 64, and 34 without its own column.
-    set room [expr {($form ? 520 - 168 : $wide) - ($top ? 34 : 64) - $column}]
+    set room [expr {($form ? 520 - 168 : $wide) - ($top ? 45 : 64) - $column}]
     expr {$column && [string first \n $value] < 0 && [font measure [letters 16 bold] $value] <= $room}
 }
 
@@ -627,7 +629,7 @@ proc pick::Buttons {} {
     # A phone of 320 points has no room for the picture beside larger words.
     set bare [expr {($wide < 300 && $::letters::now > 1.2) || [letters::huge]}]
     $card.next configure -compound [expr {$bare ? "none" : "left"}] -image [expr {$bare ? "" : "icon-list"}]
-    letters::whole $card.next [expr {$wide - 76}] 17 bold \n
+    letters::whole $card.next [expr {$wide - 88}] 17 bold \n
     # Beside "3 more here" the narrow form has room for the picture alone.
     set short [expr {$top && [llength $things] > 1}]
     if {[$card.copy cget -image] eq "icon-chosen"} {

@@ -290,7 +290,9 @@ proc alarm::place {x y width rows foot} {
             # The person made the text smaller again.
             grid $row.ok -row 0 -column 4 -columnspan 1 -rowspan 2 -sticky {} -padx {8 18} -pady 0
         }
-        Row $row [expr {$below ? $width - 78 - 24 * [winfo exists $row.show] : $width - 195 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
+        # The largest words need the width more than the symbol needs its distance.
+        grid configure $row.icon -padx [list 18 [expr {$below ? 6 : 12}]]
+        Row $row [expr {$below ? $width - 72 - 24 * [winfo exists $row.show] : $width - 195 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
     }
     foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 78}] } }
     Put $side $x $y $width $foot

@@ -234,7 +234,7 @@ test bar.page-1 {the settings have a switch for each part of the bar, and the la
     fleet 1280x800 [list $::pilot] setup_bar speed
     page::open Settings; page::Choose "Boat bar"; drive::Settle
     set out {}
-    foreach name {AIS Position "Speed over ground" Depth "Day and night"} { if {$name eq "Day and night"} { bar::Set light 1; drive::Settle; lappend out $::core::setup_bar; continue }; drive::click $name -role "check box"; drive::Settle; lappend out $::core::setup_bar }
+    foreach name {"AIS in the bar" Position "Speed over ground" Depth "Day and night"} { if {$name eq "Day and night"} { bar::Set light 1; drive::Settle; lappend out $::core::setup_bar; continue }; drive::click $name -role "check box"; drive::Settle; lappend out $::core::setup_bar }
     bar::Auto; drive::Settle
     lappend out $::core::setup_bar
 } -result {speed,noships speed,noships,nofix speed,noships,nofix speed,depth,noships,nofix speed,depth,light,noships,nofix {}}
