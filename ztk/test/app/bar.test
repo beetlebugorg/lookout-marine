@@ -355,7 +355,7 @@ test bar.press-1 {a finger that slides away from the position opens nothing, and
         lappend out [goto::shown]
     }
     set out
-} -cleanup { set ::app::finger 0 } -result {0 1}
+} -cleanup { set ::app::finger 0; ztk::keyboard configure -mode off } -result {0 1}
 
 test bar.settings-1 {the button at the left end of the bar opens the settings and closes them, and it is lit while they are open} -body {
     set out {}
