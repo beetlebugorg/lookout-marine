@@ -97,9 +97,10 @@ draft 1.8 clearance 0.6 rounded 2.0 safety-depth 3.0 shallow-contour 3.0 safety-
 |---|---|---|
 | `done ?BOOL?` | State | 1 after a person went through the setup. With a value, it keeps it for the next start |
 | `full ?BOOL?` | State | The same for a window that fills the screen |
+| `lines ?BOOL?` | State | The same for the pointer of a mouse: 1 when it has lines to the edges of the chart. The app draws them, with a new value from the next move of the mouse |
 | `guests ?TEXT?` | State | What the person allows each plugin, as the app writes it. A script leaves it alone |
 | `old ID` | State | The settings that this plugin had with version 1 of the plugin interface, as JSON, or nothing |
-| `bar ?NAMES?` | State | The numbers that a person chose for the bar at the foot, as a text with commas, such as `speed,depth,wind`. Empty when the app chooses. A text of more than 160 bytes is an error |
+| `bar ?NAMES?` | State | The numbers that a person chose for the bar at the foot, as a text with commas, such as `speed,depth,wind`. Empty when the app chooses. A text of more than 159 bytes is an error |
 | `favorites ?CHARTS?` | State | The charts that a person marked with a star, as the app writes them. Empty when nobody chose. A text of more than 3999 bytes is an error |
 | `damaged` | State | The path of the copy of a settings file that would not read at this start. Empty when nothing was wrong. The path of `settings.json` itself: the file could not be moved, and nothing is saved until a person moves it |
 
