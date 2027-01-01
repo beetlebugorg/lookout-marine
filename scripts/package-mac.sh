@@ -50,6 +50,7 @@ rm -rf "$work"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 program=$app/Contents/MacOS/LookoutMarine
 cp ztk/zig-out/bin/lookout "$program"
+# The build of the app has just written the plugins into ztk/app/guests.
 cp -R ztk/app "$app/Contents/Resources/app"
 cp vendor/licenses/licenses.json "$app/Contents/Resources/app/licenses.json"
 cp -R assets/icons/LookoutMarine.iconset "$work/AppIcon.iconset"

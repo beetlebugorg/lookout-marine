@@ -59,9 +59,9 @@ Every change runs these. Never trust a pipe's exit code; check the command's.
 zig build && zig build test
 ```
 
-The wasm of the shipped plugins is in the repository. After a change of a plugin
-run `sh ztk/plugins/build.sh`. A stale wasm has sent this project chasing a
-phantom bug more than once.
+The build of the app makes the wasm of the shipped plugins, and git has none of
+them. After a change of a plugin run `zig build guests` in `ztk/` before `ztk
+test`, which reads them from `ztk/app/guests/`.
 
 The bake has a gate of its own, `zig build bake-host`. It bakes the three cells
 in `test/cells/`, one each from bands 3, 4 and 5 and 13.8 KB for all three, and

@@ -13,7 +13,7 @@
 | `reference.tcl` | Writes the reference page of the guide from the WIT file |
 | `ring/` | The first plugin of the guide. It is no part of the app |
 | `lookout.tcl`, `lookout/` | Writes the Zig module from the two WIT files, with their comments |
-| `wind/` | The wind panel, 110 lines. `../app/guests` has its module and its manifest |
+| `wind/` | The wind panel, 110 lines. `../app/guests` has its manifest |
 | `laylines/` | The laylines, 98 lines |
 | `../../plugins/nmea0183/work.zig` | NMEA 0183 in 180 lines. |
 | `../../plugins/signalk/work.zig` | Signal K over TCP and WebSocket, 220 lines, with the same `lookout.Links` for its connections |
@@ -24,11 +24,12 @@
 | `../app/guest/record.tcl` | The record of what each plugin did |
 | `../test/app/guest/bad.zig` | A plugin that loops, reads with no right, and wants a file |
 
-`build.sh` builds the plugins of the app into `../app/guests`. The app and its tests then need no Zig for them:
+`zig build` in `ztk/` builds the plugins of the app, and `zig build guests` only them. Both write them into `../app/guests`, where `ztk test` reads them. Git has no wasm file:
 
 ```sh
-cd ztk/plugins && sh build.sh && ztk --headless --allow file,channels reference.tcl
-cd .. && ztk test test/app/guest.test test/app/guide.test
+cd ztk && zig build guests
+(cd plugins && ztk --headless --allow file,channels reference.tcl)
+ztk test test/app/guest.test test/app/guide.test
 ```
 
 ## Adding a function
