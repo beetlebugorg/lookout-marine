@@ -92,6 +92,11 @@ mkdir -p $tree/tree/usr/lib/lookout-marine
 [ "$2" = aarch64 ] && [ -n "$OLD" ] && echo 0.9.0 > $tree/tree/usr/lib/lookout-marine/lookout || echo "$1" > $tree/tree/usr/lib/lookout-marine/lookout
 tar -czf "LookoutMarine-$1-linux-$2.tar.gz" ztk/app; echo deb > "lookout-marine_$1_$deb.deb"
 END
+printf '#!/bin/sh\nexit 0\n' > "$t/bin/flatpak-builder"
+cat > scripts/package-flatpak.sh <<'END'
+#!/bin/sh
+[ -f "LookoutMarine-$1-linux-x86_64.tar.gz" ] && echo flatpak > "LookoutMarine-$1-linux-x86_64.flatpak"
+END
 cat > scripts/package-windows.sh <<'END'
 mkdir -p ztk/zig-out/package/LookoutMarine; echo "$1" > ztk/zig-out/package/LookoutMarine/LookoutMarine.exe
 echo zip > "LookoutMarine-$1-windows-x64.zip"
@@ -103,8 +108,12 @@ git add -A; git -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.h
 rm -rf "$t/files"
 echo secret > ztk/app/NOTES.txt; echo secret > ztk/app/other.txt
 is "it builds" 0 "ready: " draft build $v
+is "the Flatpak too" 0 "flatpak" cat "$t/files/LookoutMarine-$v-linux-x86_64.flatpak"
 is "a file that is in no commit is in no package" 1 "" sh -c "tar -tzf '$t/files/LookoutMarine-$v-linux-x86_64.tar.gz' | grep -E 'NOTES|other'"
 is "the ones of the commit are" 0 "main.tcl" tar -tzf "$t/files/LookoutMarine-$v-linux-x86_64.tar.gz"
 is "an ARM program of another version" 1 "linux-package-aarch64/tree/usr/lib/lookout-marine/lookout does not say" env OLD=1 scripts/draft-release.sh build $v
+rm -rf "$t/files"
+is "a build without the Flatpak on purpose" 0 "ready: " env WITHOUT="LookoutMarine-$v-linux-x86_64.flatpak" scripts/draft-release.sh build $v
+is "makes none" 1 "" test -e "$t/files/LookoutMarine-$v-linux-x86_64.flatpak"
 is "the fresh checkout is gone" 0 "1" sh -c "test \$(git worktree list | wc -l) = 1 && test -z \"\$(ls zig-out/draft)\" && echo 1"
 exit $bad

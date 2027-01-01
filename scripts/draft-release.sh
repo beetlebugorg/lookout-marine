@@ -41,6 +41,7 @@ names() {
   echo "LookoutMarine-$version-macos-arm64.dmg"
   echo "LookoutMarine-$version-linux-x86_64.tar.gz"
   echo "LookoutMarine-$version-linux-aarch64.tar.gz"
+  echo "LookoutMarine-$version-linux-x86_64.flatpak"
   echo "lookout-marine_${version}_amd64.deb"
   echo "lookout-marine_${version}_arm64.deb"
   echo "LookoutMarine-$version-windows-x64.zip"
@@ -77,6 +78,10 @@ build() {
   case $(uname -sm) in "Darwin arm64"|"Linux x86_64") ;; *) die "nothing to build on $(uname -sm)" ;; esac
   [ "$(uname -s)" != Darwin ] || [ -n "${APPLE_TEAM_ID:-}" ] \
     || die "a dmg for others needs the keys of scripts/package-mac.sh. A draft without it: WITHOUT=\"LookoutMarine-$version-macos-arm64.dmg\""
+  local flatpak=LookoutMarine-$version-linux-x86_64.flatpak
+  if [ "$(uname -s)" = Linux ] && ! left_out "$flatpak"; then
+    command -v flatpak-builder > /dev/null || die "the Flatpak needs flatpak-builder, see scripts/package-flatpak.sh. A draft without it: WITHOUT=\"$flatpak\""
+  fi
   pins
   if [ "$(uname -s)" = Darwin ]; then
     sh scripts/package-mac.sh "$version" "$(git rev-list --count HEAD)"
@@ -95,6 +100,12 @@ build() {
     ready "LookoutMarine-$version-linux-$arch.tar.gz"
     ready "lookout-marine_${version}_$deb.deb"
   done
+  # Its builder makes only the kind of this machine.
+  if ! left_out "$flatpak"; then
+    echo "==> Flatpak"
+    scripts/package-flatpak.sh "$version"
+    ready "$flatpak"
+  fi
   echo "==> Windows"
   sh scripts/package-windows.sh "$version"
   says ztk/zig-out/package/LookoutMarine/LookoutMarine.exe
