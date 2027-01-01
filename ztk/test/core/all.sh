@@ -71,6 +71,7 @@ prepared=$made
 [ -z "${LIVE:-}" ] || made=$cell
 
 run offline sh "$here/../offline.sh"
+sh_ version $(command -v zig || true)
 for name in source gestures moving nocharts; do tcl $name; done
 tcl corner "$made"
 tcl sharp 1
