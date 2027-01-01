@@ -150,6 +150,9 @@ fn guests(b: *std.Build) Guests {
     const tcl = b.dependency("lookout_tcl", .{}).artifact("tcl").getEmittedBin();
     _ = app.addCopyFile(tcl, "guests/tcl.wasm");
     source.addCopyFileToSource(tcl, "app/guests/tcl.wasm");
+    // First the copy of `app`, and then the files into its source. At the same time, the copy
+    // found a half-written file there: the build failed by chance, or had it in the package.
+    source.step.dependOn(&app.step);
     return .{ .app = app.getDirectory(), .step = &source.step };
 }
 
