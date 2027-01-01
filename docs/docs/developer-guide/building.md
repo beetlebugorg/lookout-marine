@@ -96,8 +96,16 @@ DEVICE="My iPhone" sh scripts/try-on-a-mac.sh iphone   # on your own device
 ```
 
 For your own device, the keychain must have your Apple identity. Xcode must have a
-profile for the device. The app has a name of its own there, so it does not replace an
-older Lookout.
+profile for the device. The app takes the place of an older Lookout on the device.
+
+`scripts/package-iphone.sh` can also make `LookoutMarine.ipa`, the file that App Store
+Connect takes. It needs an identity "Apple Distribution" and a profile for App Store
+Connect. `BUILD` must be larger with each upload. The script sends nothing to Apple.
+
+```sh
+IPA=1 DEVICE=1 VERSION=1.0.0 BUILD=1 IDENTITY="Apple Distribution: ..." \
+  PROFILE=FILE.mobileprovision sh scripts/package-iphone.sh
+```
 
 ## Building on Windows
 

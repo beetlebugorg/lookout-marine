@@ -19,7 +19,7 @@ if [ $what = iphone ]; then
   xcrun --sdk iphonesimulator --show-sdk-path > /dev/null 2>&1 || { echo "The iPhone needs Xcode with its iOS platform, and: sudo xcode-select -s /Applications/Xcode.app" >&2; exit 1; }
   if [ -n "${DEVICE:-}" ]; then
     # Before the long build: what is missing shows at once.
-    signing=$(python3 "$(dirname "$0")/signing-of-iphone.py" "$DEVICE" org.beetlebug.lookout-marine.preview)
+    signing=$(python3 "$(dirname "$0")/signing-of-iphone.py" "$DEVICE" org.beetlebug.lookout-marine)
     udid=$(echo "$signing" | sed -n 1p) IDENTITY=$(echo "$signing" | sed -n 2p) PROFILE=$(echo "$signing" | sed -n 3p)
     export DEVICE IDENTITY PROFILE
   fi
@@ -66,7 +66,7 @@ if [ $what = iphone ]; then
   app=$top/zig-out/iphone/LookoutMarine.app
   if [ -n "${DEVICE:-}" ]; then
     xcrun devicectl device install app --device "$udid" "$app"
-    exec xcrun devicectl device process launch --console --device "$udid" org.beetlebug.lookout-marine.preview
+    exec xcrun devicectl device process launch --console --device "$udid" org.beetlebug.lookout-marine
   fi
   xcrun simctl list devices booted | grep -q Booted || {
     phone=$(xcrun simctl list devices available | sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | tail -1)
@@ -75,7 +75,7 @@ if [ $what = iphone ]; then
   }
   open -a Simulator
   xcrun simctl install booted "$app"
-  exec xcrun simctl launch --console-pty booted org.beetlebug.lookout-marine.preview
+  exec xcrun simctl launch --console-pty booted org.beetlebug.lookout-marine
 fi
 
 "$ZIG" build lib -Doptimize=fast

@@ -13,7 +13,7 @@ set -eu
 kind=${1:?usage: sh scripts/try-in-the-simulator.sh iPhone|iPad FOLDER}
 out=${2:?usage: sh scripts/try-in-the-simulator.sh iPhone|iPad FOLDER}
 wait=${WAIT:-40}
-id=org.beetlebug.lookout-marine.preview
+id=org.beetlebug.lookout-marine
 cd "$(dirname "$0")/.."
 app=$PWD/zig-out/iphone/LookoutMarine.app
 [ -d "$app" ] || { echo "There is no $app: sh scripts/package-iphone.sh" >&2; exit 1; }
