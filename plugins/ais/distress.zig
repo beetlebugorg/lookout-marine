@@ -1,5 +1,5 @@
 //! A beacon that somebody in need switched on. The number says what it is, ITU-R
-//! M.585. It has a sign of its own on the chart, and no setting hides it.
+//! M.585. It has a symbol of its own on the chart, and no setting hides it.
 
 const std = @import("std");
 

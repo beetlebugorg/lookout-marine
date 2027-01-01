@@ -123,12 +123,12 @@ Gives one ship with its 13 fields. NaN leaves a field as it is, and so does an e
 
 **COLOR** is one of `boat`, `ship`, `danger`, `track`, `port`, `starboard`, `warning`, `own`.
 
-**SIGN** is one of `boat`, `ship`, `aid`, `virtual-aid`, `distress`, `mark`, `dot`, `ring`.
+**SYMBOL** is one of `boat`, `ship`, `aid`, `virtual-aid`, `distress`, `mark`, `dot`, `ring`.
 
 ```tcl
 lookout::layer-line POINTS COLOR WIDTH DASH     ;# an item
 lookout::layer-area POINTS COLOR OPACITY        ;# an item
-lookout::layer-sign SIGN LAT LON TURN COLOR     ;# an item
+lookout::layer-symbol SYMBOL LAT LON TURN COLOR ;# an item
 lookout::layer-text LAT LON TEXT COLOR          ;# an item
 lookout::item-coords-set ITEM POINTS
 ```
@@ -146,19 +146,19 @@ lookout::item-turn ITEM TURN
 lookout::item-color ITEM COLOR
 ```
 
-Turns a sign: degrees clockwise from north.
+Turns a symbol: degrees clockwise from north.
 
 ```tcl
 lookout::item-follow ITEM ON
 ```
 
-The item moves with the boat between two positions of the GPS. A sign and a text stand on the boat then. A line keeps its shape, and its first point is on the boat.
+The item moves with the boat between two positions of the GPS. A symbol and a text stand on the boat then. A line keeps its shape, and its first point is on the boat.
 
 ```tcl
 lookout::item-ship ITEM MMSI
 ```
 
-The sign is this ship. Its alarm and its row on the page "Ships around you" then open its card.
+The symbol is this ship. Its alarm and its row on the page "Ships around you" then open its card.
 
 ```tcl
 lookout::item-bind ITEM SCRIPT
@@ -166,7 +166,7 @@ lookout::item-card ITEM TITLE LINES
 lookout::item-delete ITEM
 ```
 
-A tap on a sign or a text. The app shows its card too: the title, or the name of the plugin, and the lines. "Speed: 5 kn" is a line with a name.
+A tap on a symbol or a text. The app shows its card too: the title, or the name of the plugin, and the lines. "Speed: 5 kn" is a line with a name.
 
 ```tcl
 lookout::view                                   ;# a list of numbers

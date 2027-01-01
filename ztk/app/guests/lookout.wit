@@ -81,24 +81,24 @@ interface lookout {
     // app moves it with the chart in the same frame. The names are those of the
     // canvas of `tk`.
     enum color { boat, ship, danger, track, port, starboard, warning, own }
-    enum sign { boat, ship, aid, virtual-aid, distress, mark, dot, ring }
+    enum symbol { boat, ship, aid, virtual-aid, distress, mark, dot, ring }
     layer-line: func(points: list<f64>, c: color, width: f64, dash: bool) -> item;
     layer-area: func(points: list<f64>, c: color, opacity: f64) -> item;
-    layer-sign: func(s: sign, lat: f64, lon: f64, turn: f64, c: color) -> item;
+    layer-symbol: func(s: symbol, lat: f64, lon: f64, turn: f64, c: color) -> item;
     layer-text: func(lat: f64, lon: f64, text: string, c: color) -> item;
     item-coords-set: func(i: item, points: list<f64>);
     // Something that is too old to act on: the app draws an outline and no fill.
     item-old: func(i: item, on: bool);
-    // Turns a sign: degrees clockwise from north.
+    // Turns a symbol: degrees clockwise from north.
     item-turn: func(i: item, turn: f64);
     item-color: func(i: item, c: color);
-    // The item moves with the boat between two positions of the GPS. A sign and a text stand
+    // The item moves with the boat between two positions of the GPS. A symbol and a text stand
     // on the boat then. A line keeps its shape, and its first point is on the boat.
     item-follow: func(i: item, on: bool);
-    // The sign is this ship. Its alarm and its row on the page "Ships around you" then open
+    // The symbol is this ship. Its alarm and its row on the page "Ships around you" then open
     // its card.
     item-ship: func(i: item, mmsi: f64);
-    // A tap on a sign or a text. The app shows its card too: the title, or the name of
+    // A tap on a symbol or a text. The app shows its card too: the title, or the name of
     // the plugin, and the lines. "Speed: 5 kn" is a line with a name.
     item-bind: func(i: item, c: callback);
     item-card: func(i: item, title: string, lines: list<string>);

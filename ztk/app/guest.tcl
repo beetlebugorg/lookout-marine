@@ -24,6 +24,8 @@ namespace eval guest {
     variable allowed {}
     # ID -> the hash of the files of an installed plugin that the person said yes to
     variable agreed {}
+    # ID -> the name of an installed plugin, for when its file does not say it any more
+    variable named {}
     # ID -> the interpreter of its panel, and ID -> the thread of its work
     variable running {}
     variable works {}
@@ -65,7 +67,7 @@ namespace eval guest {
     foreach {right names} {
         read-boat {value age health-of watch position reading}
         draw {
-            layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind
+            layer-line layer-area layer-symbol layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind
             item-card item-delete view view-watch
         }
         panel bar
@@ -238,7 +240,7 @@ proc guest::Switch {id right on} {
     Work $id
 }
 
-proc guest::Keep {} { variable allowed; variable chosen; variable agreed; ::lookout::setup guests [dict create rights $allowed settings $chosen files $agreed] }
+proc guest::Keep {} { variable allowed; variable chosen; variable agreed; variable named; ::lookout::setup guests [dict create rights $allowed settings $chosen files $agreed names $named] }
 
 # ---- The page
 
@@ -419,6 +421,14 @@ proc guest::Forget {id part} {
     dict for {handle w} [dict get $watches $id] { if {[dict get $w part] eq $part} { do::end $id $handle } }
 }
 
+# WHY for the record, which stays: words of the app or of ztcl. Each other text can have a
+# value in it.
+proc guest::Cause {why} {
+    if {$why in {"an error in its script" "it took too much time" "it took too much memory" "it does not keep up with its connection"}} { return $why }
+    if {[regexp {^wasm trap: [a-z -]{1,60}$} $why]} { return $why }
+    return "it had a fault"
+}
+
 # An error that the plugin did not catch, such as an endless loop. The app goes on.
 proc guest::Fault {id why {options ""}} {
     variable stopped
@@ -430,13 +440,22 @@ proc guest::Fault {id why {options ""}} {
     if {$why eq "not enough memory"} { set why "it took too much memory" }
     if {[string match "*compute limit reached" $why]} { set why "it took too much time" }
     variable wrote
-    if {$why eq "wasm trap: unreachable" && [dict exists $wrote $id]} { set why [dict get $wrote $id]; dict unset wrote $id }
-    puts stderr "plugin $id: $why"
-    dict set stopped $id $why
-    record::sums $id
-    record::did $id stops "" $why
-    Rest $id [expr {[Mend $id] ? 1 : 2}]
     variable all
+    if {[dict exists $all $id script] && $why eq "wasm trap: unreachable"} {
+        # The error of a script can have a position in it, and what the plugin likes. Only its
+        # author reads it on the page.
+        set text [dict getdef $wrote $id $why]
+        dict unset wrote $id
+        set why [expr {$text eq "OutOfMemory" ? "it took too much memory" : "an error in its script"}]
+        puts stderr "plugin $id: $text"
+        dict set stopped $id [expr {[dict get $all $id origin] eq "developer" ? $text : $why}]
+    } else {
+        puts stderr "plugin $id: $why"
+        dict set stopped $id $why
+    }
+    record::sums $id
+    record::did $id stops "" [Cause $why]
+    Rest $id [expr {[Mend $id] ? 1 : 2}]
     if {[dict getdef [dict get $all $id] work 0] && "alarm" in [dict get $all $id rights] && [Allowed $id alarm]} { Silent $id 1 }
     after idle [list guest::Refresh $id]
 }
@@ -452,6 +471,8 @@ proc guest::Silent {id on} {
 }
 proc guest::Silence {} {
     variable silent
+    variable allowed
+    dict for {id about} $::package::lost { if {[dict getdef $allowed $id alarm 0]} { return "[string range [lindex $about 0] 0 29] does not run: no alarm from it" } }
     foreach id [dict keys $silent] { return "[string range [Name $id] 0 29] stopped: no alarm from it now" }
 }
 
@@ -505,7 +526,7 @@ proc guest::Work {id} {
     set script "[ztk::wasm::worker]\n[list set id $id]\n[list set window [thread::id]]\n$worker"
     foreach name $near { append script [Copy do::$name] }
     foreach name $::guest::drawing { append script [Copy $name] }
-    foreach name {tokens signs most_items most_points} { append script [list set guest::$name [set ::guest::$name]] \n }
+    foreach name {tokens symbols most_items most_points} { append script [list set guest::$name [set ::guest::$name]] \n }
     append script [list proc guest::Name id [list return [Name $id]]] \n [list set guest::card [Shade card]] \n [list set guest::refused [Refused $id]]
     if {[catch { thread::create -memory 64000000 "$script\nthread::wait" } thread]} { Fault $id $thread; return }
     dict set works $id $thread
@@ -643,7 +664,7 @@ proc guest::Begun {id} {
 
 set guest::near {
     value age health-of position event-data event-net event-status now clock
-    layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind item-card item-delete
+    layer-line layer-area layer-symbol layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind item-card item-delete
 }
 
 # Ends it. A thread in a loop stops at its next step.
@@ -1035,12 +1056,14 @@ proc guest::Begin {} {
     variable allowed
     variable chosen
     variable agreed
+    variable named
     # A text of another version: the person answers again.
     set text [::lookout::setup guests]
     if {![string is dict $text]} { set text "" }
     set allowed [dict getdef $text rights ""]
     set chosen [dict getdef $text settings ""]
     set agreed [dict getdef $text files ""]
+    set named [dict getdef $text names ""]
     foreach file [lsort [glob -nocomplain -directory [file join $home guests] *.json]] {
         if {[catch {
             set plugin [ztcl::json parse [Read $file]]

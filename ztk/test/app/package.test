@@ -32,10 +32,11 @@ proc clean {} {
     set ::screen::stay 1
     screen::open
     foreach id [dict keys $::guest::works] { guest::Rest $id }
-    foreach v {all running watches bars stopped allowed agreed chosen statuses read items sends places stores tries} { set ::guest::$v {} }
+    foreach v {all running watches bars stopped allowed agreed named chosen statuses read items sends places stores tries} { set ::guest::$v {} }
     set ::package::folder [file join $::folder extensions]
     set ::package::watched {}
     set ::package::changed {}
+    set ::package::lost {}
     guest::Listen
 }
 proc accept {path} { package::offer $path; package::install $path }
@@ -160,6 +161,94 @@ test package-5.3 {the record has the hash of the manifest and the code, and not 
     }
     list [llength [lsort -unique [concat $hashes $script]]] [string length [lindex $hashes 0]]
 } -cleanup { set ::guest::home $home; guest::Rest org.example.tides; drive::reset } -result {4 64}
+
+# One that the person installed, and then the app starts again. BODY runs between the two.
+proc reborn {more body} {
+    accept [packed $more]
+    set id org.example.tides
+    set at [file join $::package::folder $id.lkplug]
+    guest::Rest $id
+    dict unset ::guest::all $id
+    eval $body
+    package::start $::folder
+}
+test package-5.4 {an installed plugin whose file is cut says so, and goes with its settings when the person uninstalls it} -setup clean -body {
+    set id org.example.tides
+    reborn {} { set f [open $at rb]; set bytes [read $f 300]; close $f; set f [open $at wb]; puts -nonewline $f $bytes; close $f }
+    set out [list [dict exists $::guest::all $id] $::package::lost]
+    page::open Plugins
+    lappend out [shown Tides] [shown "It does not run. The file is damaged"]
+    plugin::Hear
+    lappend out [lindex [dict get $::hud::statuses notice] 0]
+    plugin::See $id
+    lappend out [shown "The file is damaged"] [shown Uninstall]
+    plugin::Leave $id
+    lappend out [file exists $at] [shown "Yes, uninstall it"]
+    plugin::Leave $id
+    lappend out [file exists $at] $::package::lost [dict exists $::guest::allowed $id] [dict exists $::guest::named $id] [shown Tides]
+} -cleanup { page::close; after cancel plugin::Hear; drive::reset } -result {0 {org.example.tides {Tides {The file is damaged, or it is no plugin.}}} 1 1 {Plugin Tides does not run} 1 1 1 1 0 {} 0 0 0}
+
+test package-5.5 {an installed plugin with no file says so, also that no alarm comes from it, and a new install brings it back} -setup clean -body {
+    set id org.example.tides
+    reborn {rights {["alarm"]}} { file delete $at }
+    set out [list $::package::lost [guest::Silence]]
+    page::open Plugins
+    lappend out [shown "It does not run. Its file is gone."]
+    accept [packed {rights {["alarm"]}}]
+    page::refresh
+    lappend out $::package::lost [guest::Silence] [dict exists $::guest::works $id] [shown "does not run"]
+} -cleanup { page::close; guest::Rest org.example.tides; drive::reset } -result {{org.example.tides {Tides {Its file is gone.}}} {Tides does not run: no alarm from it} 1 {} {} 1 0}
+
+# A plugin in Tcl with the module of the app. TEXT is its main.tcl.
+proc scripted {origin more text} {
+    set path [author $more]
+    file delete [file join $::folder plugin.wasm]
+    put main.tcl $text
+    lassign [package::read $path] plugin module
+    foreach right [dict get $plugin rights] { guest::allow [dict get $plugin id] $right }
+    package::Run [dict replace $plugin origin $origin] $module
+    return [dict get $plugin id]
+}
+proc until {ms script} {
+    set end [expr {[clock milliseconds] + $ms}]
+    while {![set ok [uplevel #0 $script]] && [clock milliseconds] < $end} { after 10; update }
+    return $ok
+}
+test package-5.6 {the error of a script stays out of the record, and only its author reads it on the page} -setup {
+    clean
+    set ::lines {}
+    rename record::did Did
+    proc record::did {id what right about} { if {$what eq "stops"} { lappend ::lines $about } }
+    set pauses $::guest::pauses
+    set ::guest::pauses {}
+} -body {
+    set out {}
+    foreach origin {installed developer} {
+        set id [scripted $origin {} "lookout::work { incr \"54.32\" ; set x 54.32; incr x }"]
+        lappend out [until 15000 [list apply {{id} { dict exists $::guest::stopped $id }} $id]]
+        lappend out [dict get $::guest::stopped $id]
+        package::End $id
+    }
+    list $out $::lines
+} -cleanup {
+    rename record::did ""
+    rename Did record::did
+    set ::guest::pauses $pauses
+    drive::reset
+} -result {{1 {an error in its script} 1 {expected integer but got "54.32"}} {{an error in its script} {an error in its script}}}
+
+test package-5.7 {a text that is not of the app is not in the record} -body {
+    lmap why {"wasm trap: unreachable" "it took too much time" "-76.45 is not from -90 to 90" "wasm trap: 54.32"} { guest::Cause $why }
+} -result {{wasm trap: unreachable} {it took too much time} {it had a fault} {it had a fault}}
+
+test package-5.8 {lookout::setting-items gives a list of Tcl} -setup clean -body {
+    set id [scripted developer {settings {[{"key":"gates","label":"Gates","kind":"list","fields":[{"key":"host","label":"Host","kind":"text"}]}]}} {
+        lookout::work { lookout::timer 0.1 1 { set all [lookout::setting-items gates]; lookout::status a running "[llength $all]: [lmap i $all { lookout::setting gates/$i/host }]" } }
+    }]
+    set out [until 15000 [list apply {{id} { expr {[guest::Says $id] eq "0: "} }} $id]]
+    dict set ::guest::chosen $id gates {{id one host a} {id "two words" host b} {id "\u00e9" host c}}
+    lappend out [until 15000 [list apply {{id} { expr {[guest::Says $id] eq "3: a b c"} }} $id]] [guest::Says $id]
+} -cleanup { package::End org.example.tides; drive::reset } -result {1 1 {3: a b c}}
 
 test package-6 {an update says what is new, and what the person switched off stays off} -setup clean -body {
     accept [packed {}]
