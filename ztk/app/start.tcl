@@ -30,7 +30,7 @@ proc start::show {{back 0}} {
     label $w.title -text "Lookout Marine"
     label $w.early -text "Not for navigation" -justify center
     label $w.warning -text "Lookout is a prototype, not a certified navigation system. Always carry official charts." -wraplength 262 -justify center
-    label $w.version -text $version
+    label $w.version -text $version -wraplength 262 -justify center
     # With a damaged file the app is as new, and nobody should think that all is lost.
     set kept [file tail [::lookout::setup damaged]]
     # With its own name the file could not be moved, and the app writes nothing over it.

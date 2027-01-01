@@ -1,4 +1,8 @@
 zig-out/
+# The files of a release, which the scripts write here. Without this line the next
+# build would say "with changes".
+/LookoutMarine-*
+/lookout-marine_*.deb
 zig-out-*/
 .zig-cache/
 # Fetched zig packages, materialized per-project (tile57 + the S-101

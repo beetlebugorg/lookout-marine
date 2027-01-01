@@ -29,16 +29,16 @@ pub fn build(b: *std.Build) void {
     b.step("guests", "The plugins of the app, into app/guests").dependOn(made.step);
     b.getInstallStep().dependOn(made.step);
 
-    // The first screen and the page About say which release and build this is. Git
-    // answers in each build: Zig keeps what this file finds out. A source with no
-    // git says only the version.
+    // `lookout --version`, the first screen, and the page About say which build this
+    // is. Git answers in each build: Zig keeps what this file finds out.
     const version = b.option([]const u8, "version", "The version of a release, such as 1.0.0");
     var code: u8 = 0;
-    const text = if (b.runAllowFail(&.{ "git", "log", "-1", "--format=%h" }, &code, .ignore)) |_| text: {
-        const git = b.addSystemCommand(&.{ "git", "log", "-1", if (version) |v| b.fmt("--format={s} (%cs, %h)", .{v}) else "--format=Build of %cs, %h" });
-        git.has_side_effects = true;
-        break :text git.captureStdOut(.{});
-    } else |_| b.addWriteFiles().add("build.txt", version orelse "");
+    _ = b.runAllowFail(&.{ "git", "log", "-1", "--format=%h" }, &code, .ignore) catch {};
+    const namer = b.addRunArtifact(b.addExecutable(.{ .name = "build-text", .root_module = b.createModule(.{ .root_source_file = b.path("tools/build-text.zig"), .target = b.graph.host, .optimize = .debug }) }));
+    namer.setCwd(b.path("."));
+    if (version) |v| namer.addArg(v);
+    namer.has_side_effects = true;
+    const text = namer.captureStdOut(.{});
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/chart.zig"),
         .target = target,

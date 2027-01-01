@@ -2,11 +2,13 @@
 //!
 //!     lookout ?CHART ...?
 //!     lookout SCRIPT.tcl ?ARGUMENT ...?
+//!     lookout --version
 //!
 //! The first form runs `app/main.tcl` beside the program. A script has
 //! `lookout::`, the widgets of ztk, and the commands for files, so it can
 //! `source` the other files of the app. `ZTK_HEADLESS=1` runs it with no
 //! display, and `LOOKOUT_COPY=1` copies each frame of the chart (`surface.zig`).
+//! The last form prints the version and the commit. It opens no window and writes no file.
 //!
 //! An iPhone or iPad has no command line. The app opens `app/first.pmtiles` when
 //! it has that chart.
@@ -74,10 +76,12 @@ fn startPhone() u8 {
 }
 
 fn start(init: std.process.Init) !void {
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    // Before all else: it is for a report, and nothing of the app may begin.
+    if (args.len > 1 and std.mem.eql(u8, args[1], "--version")) return std.Io.File.stdout().writeStreamingAll(init.io, "Lookout Marine " ++ build_text ++ "\n");
     heap.giveBack();
     driver.choose(init.io, init.environ_map);
     const gpa = init.gpa;
-    const args = try init.minimal.args.toSlice(init.arena.allocator());
     const a = init.arena.allocator();
     // The call gives the program the app slot of ztcl, which `ztk bundle
     // --runner` of `zig build package` needs to give the Windows program its
@@ -316,11 +320,14 @@ fn close() void {
     if (std.mem.indexOf(u8, text, d.word) != null) std.Io.Dir.cwd().deleteFile(io, d.path) catch {};
 }
 
+const build_text = @embedFile("build.txt");
+
 /// `lookout::build`: the version, and the day and the commit of the source, such as
-/// "1.0.0 (2027-01-02, 3f9889b)" or "Build of 2027-01-02, 3f9889b", or nothing.
+/// "1.0.0 (2027-01-02, 3f9889b)" or "Build of 2027-01-02, 3f9889b, with changes". It is
+/// the line of `lookout --version`, and `tools/build-text.zig` writes it.
 fn build(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) ztcl.Error!ztcl.Value {
     if (argv.len != 1) return it.wrongArgs("lookout::build");
-    return .{ .str = std.mem.trim(u8, @embedFile("build.txt"), " \r\n") };
+    return .{ .str = build_text };
 }
 
 /// The path of `name` in the folder of the program, or null if it is not there.

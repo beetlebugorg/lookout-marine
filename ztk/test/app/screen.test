@@ -3667,7 +3667,7 @@ proc hidden_on_start {} {
     set out {}
     foreach a $boxes {
         lassign $a w x0 y0 x1 y1
-        if {![winfo ismapped $w] || $x0 < [winfo rootx .] || $y0 < [winfo rooty .] || $x1 > [winfo rootx .] + [winfo width .] || $y1 > [winfo rooty .] + [winfo height .] || [winfo height $w] < [winfo reqheight $w]} { lappend out $w }
+        if {![winfo ismapped $w] || $x0 < [winfo rootx .] || $y0 < [winfo rooty .] || $x1 > [winfo rootx .] + [winfo width .] || $y1 > [winfo rooty .] + [winfo height .] || [winfo height $w] < [winfo reqheight $w] || [winfo width $w] < [winfo reqwidth $w]} { lappend out $w }
         foreach b $boxes { lassign $b other a0 b0 a1 b1; if {$other ne $w && $x0 < $a1 && $a0 < $x1 && $y0 < $b1 && $b0 < $y1} { lappend out [list $w $other] } }
     }
     return $out
@@ -3677,7 +3677,7 @@ test setup.warning-1 {the first page says that this is a prototype and no certif
     set out {}
     foreach {width height} {320 480 320 568 390 844 568 320 667 375 844 390 800 480 1024 768 1280 800} {
         screen_on phone
-        set ::start::version "Build of 2026-12-24, 3e0d5ec"
+        set ::start::version "1.0.0-prebeta1 (2026-12-24, 3e0d5ec1, with changes)"
         wm geometry . ${width}x$height
         start::show
         drive::Settle
