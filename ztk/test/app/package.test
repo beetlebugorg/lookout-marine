@@ -199,6 +199,16 @@ test package-5.5 {an installed plugin with no file says so, also that no alarm c
     lappend out $::package::lost [guest::Silence] [dict exists $::guest::works $id] [shown "does not run"]
 } -cleanup { page::close; guest::Rest org.example.tides; drive::reset } -result {{org.example.tides {Tides {Its file is gone.}}} {Tides does not run: no alarm from it} 1 {} {} 1 0}
 
+test package-5.9 {an installed plugin whose file changed says that no alarm comes from it, until the person says yes again} -setup clean -body {
+    set out {}
+    foreach rights {{["read-boat"]} {["alarm"]}} {
+        reborn [list rights $rights] { set from [packed [list {*}$more version {"1.0.1"}]]; file mkdir $::package::folder; file copy -force $from $at }
+        lappend out [dict values $::package::changed] [guest::Silence]
+    }
+    accept [file join $::package::folder org.example.tides.lkplug]
+    lappend out $::package::changed [guest::Silence]
+} -cleanup { page::close; guest::Rest org.example.tides; drive::reset } -result {Tides {} Tides {Tides does not run: no alarm from it} {} {}}
+
 # A plugin in Tcl with the module of the app. TEXT is its main.tcl.
 proc scripted {origin more text} {
     set path [author $more]

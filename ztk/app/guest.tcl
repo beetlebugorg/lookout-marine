@@ -472,7 +472,10 @@ proc guest::Silent {id on} {
 proc guest::Silence {} {
     variable silent
     variable allowed
-    dict for {id about} $::package::lost { if {[dict getdef $allowed $id alarm 0]} { return "[string range [lindex $about 0] 0 29] does not run: no alarm from it" } }
+    # An installed plugin that did not start, or whose file changed: the ID is the name of the file.
+    set off [dict map {id about} $::package::lost { lindex $about 0 }]
+    dict for {path name} $::package::changed { dict set off [file rootname [file tail $path]] $name }
+    dict for {id name} $off { if {[dict getdef $allowed $id alarm 0]} { return "[string range $name 0 29] does not run: no alarm from it" } }
     foreach id [dict keys $silent] { return "[string range [Name $id] 0 29] stopped: no alarm from it now" }
 }
 
