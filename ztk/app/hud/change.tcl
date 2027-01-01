@@ -69,7 +69,7 @@ proc change::show {} {
     checkbutton .tray.words -text "Words under the signs" -command {hud::words $::change::words}
     set ::change::words [hud::words]
     .tray.words configure -variable ::change::words
-    grid .tray.all -row 1 -column 0 -columnspan 3 -sticky ew -padx 9 -pady {0 6}
+    grid .tray.all -row 1 -column 0 -columnspan 3 -sticky ew -padx $::screen::inside -pady {0 8}
     grid columnconfigure .tray 0 -weight 1
     Fill
     set ::screen::form ""
@@ -112,12 +112,12 @@ proc change::menu {id x} {
     foreach class {card small docked} { ztk::class .edit add $class }
     label .edit.title -text "The bar"
     ztk::class .edit.title add name
-    pack .edit.title -anchor w -padx 16 -pady {12 6}
+    pack .edit.title -anchor w -padx $::screen::inside -pady {15 8}
     foreach {b text command} [list edit "Edit this bar" change::show \
             {*}[expr {$id ne "" && [In $id] ? [list less "Remove from bar" [list change::Take $id]] : ""}]] {
         button .edit.$b -text $text -anchor w -command "change::shut; $command"
-        ztk::class .edit.$b add way
-        pack .edit.$b -fill x -padx 4 -pady {0 4}
+        foreach class {way place} { ztk::class .edit.$b add $class }
+        pack .edit.$b -fill x -padx 2 -pady {0 8}
     }
     screen::layout
 }
@@ -234,11 +234,11 @@ proc change::Place {x0 x1 above} {
     place .tray -x $x0 -y $above -anchor sw -width [expr {$x1 - $x0}]
     # The words and the two buttons share a line where they have room.
     set one [expr {$x1 - $x0 >= $::screen::single - 12 && ![letters::huge]}]
-    .tray.title configure -wraplength [expr {$x1 - $x0 - ($one ? 290 : 30)}]
-    grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx 13 -pady 10
-    grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {2 10}}]
-    grid .tray.done -row [expr {$one ? 0 : 2}] -column 2 -sticky e -padx {8 9} -pady [expr {$one ? 8 : {2 10}}]
-    if {$::hud::narrow} { grid remove .tray.words } else { grid .tray.words -row 3 -column 0 -columnspan 3 -sticky w -padx 13 -pady {0 10} }
+    .tray.title configure -wraplength [expr {$x1 - $x0 - ($one ? 306 : 40)}]
+    grid .tray.title -row 0 -column 0 -columnspan [expr {$one ? 1 : 3}] -sticky ew -padx $::screen::inside -pady {15 8}
+    grid .tray.auto -row [expr {$one ? 0 : 2}] -column 1 -sticky e -pady [expr {$one ? 8 : {8 19}}]
+    grid .tray.done -row [expr {$one ? 0 : 2}] -column 2 -sticky e -padx [list 8 $::screen::inside] -pady [expr {$one ? 8 : {8 19}}]
+    if {$::hud::narrow} { grid remove .tray.words } else { grid .tray.words -row 3 -column 0 -columnspan 3 -sticky w -padx $::screen::inside -pady {0 16} }
     foreach w {.picture .credit} { screen::Gone $w }
     raise .tray
     if {[winfo exists .alert]} { raise .alert }

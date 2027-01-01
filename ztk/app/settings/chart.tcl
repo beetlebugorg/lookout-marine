@@ -165,7 +165,7 @@ proc settings::Water {four} {
     set c $w.c
     if {$new} {
         canvas $c -height 88 -width 200 -highlightthickness 0 -borderwidth 0
-        grid $c -sticky ew -padx 20 -pady {8 10}
+        grid $c -sticky ew -padx $::screen::inside -pady {8 10}
         grid columnconfigure $w 0 -weight 1
         bind $c <Configure> settings::Draw
         ztk::accessible $c -role image

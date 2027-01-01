@@ -51,9 +51,9 @@ proc tip::Show {thing} {
             chart::over .tip.$part
         }
         chart::over .tip
-        grid .tip.title -row 0 -column 0 -columnspan 2 -sticky w -padx 14 -pady {10 4}
-        grid .tip.names -row 1 -column 0 -sticky nw -padx {14 16} -pady {0 10}
-        grid .tip.values -row 1 -column 1 -sticky ne -padx {0 14} -pady {0 10}
+        grid .tip.title -row 0 -column 0 -columnspan 2 -sticky w -padx $::screen::inside -pady {15 4}
+        grid .tip.names -row 1 -column 0 -sticky nw -padx [list $::screen::inside 16] -pady {0 15}
+        grid .tip.values -row 1 -column 1 -sticky ne -padx [list 0 $::screen::inside] -pady {0 15}
     }
     set rows [dict get $thing rows]
     .tip.title configure -text [dict get $thing title] -wraplength 260
