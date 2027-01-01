@@ -636,7 +636,10 @@ proc pick::Buttons {} {
         $card.copy configure -text [expr {$short ? "" : "Copy"}]
         ztk::accessible $card.copy -name [expr {$short ? "Copy the report" : ""}]
     }
-    grid columnconfigure $card.buttons 1 -weight [expr {!$short}]
+    # "Copied" is wider than "Copy". Its room is there from the start, so "Next" keeps its size.
+    set text [$card.copy cget -text]
+    set room [expr {$text eq "" ? 0 : 6 + [winfo reqwidth $card.copy] + [font measure [letters 17 bold] Copied] - [font measure [letters 17 bold] $text]}]
+    grid columnconfigure $card.buttons 1 -weight [expr {!$short}] -minsize $room
     if {[llength $things] < 2} {
         grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
     } elseif {$form || (!$short && 2 * ([font measure [letters 17 bold] "Next: 9 of 99"] + 48) > $wide - 52)} {
@@ -686,6 +689,8 @@ proc pick::Fold {} {
     variable fold
     set fold [expr {!$fold}]
     Fill
+    # The card gets its new height now, and not with the next press somewhere else.
+    screen::layout
 }
 
 proc pick::Next {{step 1}} {
@@ -720,8 +725,8 @@ proc pick::Copy {} {
     while {[lindex $lines end] eq ""} { set lines [lrange $lines 0 end-1] }
     clipboard clear
     clipboard append [join $lines \n]
-    # The picture alone gets a check, where the word has no room.
-    if {[$card.copy cget -text] eq "" && ($::letters::now > 1.03 || $wide < 300)} { $card.copy configure -image icon-chosen; ztk::accessible $card.copy -name Copied } else {
+    # The picture alone gets a check. The word is wider, and would take the room of "Next".
+    if {[$card.copy cget -text] eq ""} { $card.copy configure -image icon-chosen; ztk::accessible $card.copy -name Copied } else {
         $card.copy configure -text Copied
         ztk::accessible $card.copy -name ""
     }
