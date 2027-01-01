@@ -40,7 +40,7 @@ test window.grid-9 {no page covers the numbers of the boat on a window with room
     foreach size {1280x800 1024x600 800x480 844x390} {
         wm geometry . $size
         drive::Settle
-        foreach page {Settings Display Depths Boat Charts Ships {Boat data} Plugins About} {
+        foreach page {Settings Display Depths Boat Charts AIS {Boat data} Plugins About} {
             page::open $page
             drive::Settle
             if {[page::covers]} { lappend out "$size $page" }
@@ -271,7 +271,7 @@ test window.grid-1 {on each page, words begin at one margin, and controls end at
     foreach size {320x568 390x844 844x390 1024x768} {
         screen_on phone
         wm geometry . $size
-        foreach page {Settings Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
+        foreach page {Settings Display Depths Text Charts "Boat data" AIS Alarms Plugins Advanced} {
             page::open $page
             drive::Settle
             # The button has space around its sign, so it ends nearer to the edge.
@@ -300,7 +300,7 @@ test window.grid-2 {no name on a page is broken in the middle of a word, also on
     foreach size {320x568 360x640} {
         screen_on phone
         wm geometry . $size
-        foreach page {Settings Display Depths Text Charts "Boat data" Ships Alarms Plugins Advanced} {
+        foreach page {Settings Display Depths Text Charts "Boat data" AIS Alarms Plugins Advanced} {
             page::open $page
             drive::Settle
             foreach w [winfo children .page.view.rows] {

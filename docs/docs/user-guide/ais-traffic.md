@@ -71,7 +71,7 @@ to find your place before you see where it is.
 
 ## Listing the ships around you
 
-Press the ships in the bar. The list is also in **Settings**, on the page **Ships**.
+Press the ships in the bar. The list is also in **Settings**, on the page **AIS**.
 
 ![The list of the ships around you](../img/ships.webp)
 
@@ -142,9 +142,9 @@ the position stops for half a minute, an alarm sounds.
 
 ## Setting how far the course lines reach
 
-![The page Ships](../img/settings-ships.webp)
+![The page AIS](../img/settings-ships.webp)
 
-Press **Settings** in the bar, then **Ships**. **Course lines** sets how many minutes ahead
+Press **Settings** in the bar, then **AIS**. **Course lines** sets how many minutes ahead
 the dashed line of each ship reaches. It starts at 6 minutes, and goes from 1 to 24. A long
 line shows which ships can cross your way. A short one keeps a full harbor clear. The line of
 your own boat has its own number, **Course line**, on the same page.

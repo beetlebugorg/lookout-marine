@@ -2823,7 +2823,7 @@ test boat.discovery-6 {when one search fails and another one finds a server, the
 
 test settings.plugin-rows-1 {the pages show what each plugin has for them, with no plugin by name} -body {
     set out {}
-    foreach {page name} {Ships "Course line" Alarms "Collision alarm" Display "Upwind angle"} {
+    foreach {page name} {AIS "Course line" Alarms "Collision alarm" Display "Upwind angle"} {
         screen_on computer
         page::open Settings
         drive::click $page -in .page.side
@@ -4472,7 +4472,7 @@ test page.mouse-1 {with a mouse the settings have the rows of the Mac, no word i
     page::Choose Text
     drive::Settle
     set out [list [apply $tall]]
-    foreach page {Display Depths Text Charts "Boat data" Ships "Boat bar" Alarms Plugins Advanced About} {
+    foreach page {Display Depths Text Charts "Boat data" AIS "Boat bar" Alarms Plugins Advanced About} {
         page::Choose $page
         drive::Settle
         lappend out {*}[lmap x [wrong] { list $page $x }]
