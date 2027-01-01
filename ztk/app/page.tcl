@@ -868,13 +868,14 @@ proc page::buttons {list} {
     lassign [Row buttons [lmap b $list { lindex $b 0 }]] w new
     set n 0
     foreach b $list {
-        lassign $b text command main
+        lassign $b text command main name
         if {$new} {
             button $w.b$n -text $text
             ztk::class $w.b$n add [expr {$main eq "main" ? "main" : "press"}]
             grid $w.b$n -row 0 -column $n -sticky ew -padx [list [expr {$n ? 4 : $::screen::inside}] [expr {$n == [llength $list] - 1 ? $::screen::inside : 4}]] -pady 8
             grid columnconfigure $w $n -weight 1 -uniform one
         }
+        if {$name ne ""} { ztk::accessible $w.b$n -name $name }
         $w.b$n configure -command $command -state [expr {$command eq "" ? "disabled" : "normal"}]
         incr n
     }

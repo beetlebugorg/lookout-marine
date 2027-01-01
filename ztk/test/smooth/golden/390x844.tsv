@@ -263,22 +263,12 @@ ships-open	way	.page	h	679	303	0.45	0.75	0.91	0.98	680
 ships-open	known	lurch	.page	y
 ships-open	known	lurch	.page	h
 ships-step	seen
-ships-step	way	.page.view	h	-45	0	0.00	0.00	0.00	0.00	557
-ships-step	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	601
-ships-step	way	.page.view.rows.row5	y	64	0	0.00	0.00	0.00	0.00	426
-ships-step	way	.page.view.rows.row6	y	64	0	0.00	0.00	0.00	0.00	459
-ships-step	known	jump	.page.view	h
-ships-step	known	jump	.page.view.rows	h
-ships-step	known	jump	.page.view.rows.row5	y
-ships-step	known	jump	.page.view.rows.row6	y
 alarms-open	seen
 alarms-open	way	.page	y	-679	306	0.50	0.76	0.89	0.98	6
 alarms-open	way	.page	h	679	306	0.50	0.76	0.89	0.98	680
 alarms-open	known	lurch	.page	y
 alarms-open	known	lurch	.page	h
 alarms-switch	seen
-alarms-switch	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	387
-alarms-switch	known	jump	.page.view.rows	h
 plugins-open	seen
 plugins-open	way	.page	y	-679	305	0.45	0.74	0.91	0.98	6
 plugins-open	way	.page	h	679	305	0.45	0.74	0.91	0.98	680

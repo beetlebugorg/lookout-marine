@@ -137,21 +137,24 @@ proc plugin::Section {section} {
         set id [dict get $p id]
         set group ""
         set changed {}
+        set numbers 0
         foreach s [dict get $p settings] {
             if {[dict get $s section] ne $section} continue
             set any 1
             if {[dict get $s group] ne $group} {
-                Reset $id $changed
+                if {$numbers} { Reset $p $group $changed }
                 set changed {}
+                set numbers 0
                 set group [dict get $s group]
                 # A switch with the name of its group needs no heading above it. A list
                 # shows no name of its own.
                 if {[dict get $s kind] eq "list" || $group ne [dict get $s label]} { page::head $group }
             }
             Row $p $s
+            if {[dict get $s kind] eq "number"} { set numbers 1 }
             if {[dict get $s kind] in {number toggle} && [dict get $s value] != [dict get $s default]} { lappend changed [dict get $s key] }
         }
-        Reset $id $changed
+        if {$numbers} { Reset $p $group $changed }
     }
     if {!$any && $section ne "display"} { page::say "Nothing to set here." }
 }
@@ -167,8 +170,13 @@ proc plugin::Row {p s} {
     }
 }
 
-proc plugin::Reset {id keys} {
-    if {$keys ne ""} { page::buttons [list [list "Reset to defaults" [list plugin::Defaults $id $keys]]] }
+# Below each group with a number. It is there from the start, and gray while nothing is
+# changed: when it came with the first change, all that is below it jumped. A switch alone
+# needs none, as one press takes it back. A screen reader says the group too, as a page
+# can have two.
+proc plugin::Reset {p group keys} {
+    if {$group eq ""} { set group [dict get $p name] }
+    page::buttons [list [list "Reset to defaults" [expr {$keys eq "" ? "" : [list plugin::Defaults [dict get $p id] $keys]}] "" "$group: reset to defaults"]]
 }
 proc plugin::Defaults {id keys} { foreach key $keys { Set $id $key [dict get [Setting $id $key] default] } }
 

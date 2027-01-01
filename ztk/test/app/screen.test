@@ -2840,9 +2840,36 @@ test settings.plugin-reset-1 {a step, its limits, and back to the default} -body
     lappend out [drive::sees "0.6 nm"] [dict get $::guest::chosen org.beetlebug.ais cpa_limit]
     for {set i 0} {$i < 9} {incr i} { drive::click "Closer than: less" }
     lappend out [dict get $::guest::chosen org.beetlebug.ais cpa_limit]
-    drive::click "Reset to defaults"
-    lappend out [dict get $::guest::chosen org.beetlebug.ais cpa_limit] [drive::sees "Reset to defaults"]
-} -result {1 1 1111.2 93 926 0}
+    set reset "Collision alarm: reset to defaults"
+    drive::click $reset
+    lappend out [dict get $::guest::chosen org.beetlebug.ais cpa_limit] [drive::sees $reset]
+} -result {1 1 1111.2 93 926 1}
+
+test settings.plugin-reset-2 {"Reset to defaults" is there from the start, gray with nothing to take back, and no row moves for it} -body {
+    set out {}
+    foreach {page more} {AIS "Course lines: more" Alarms "Closer than: more"} {
+        foreach device {phone computer} {
+            screen_on $device
+            page::open $page
+            drive::Settle
+            set rows { lmap w [winfo children .page.view.rows] { list $w [winfo y $w] [winfo height $w] [winfo height .page.view] [winfo manager .page.more] } }
+            # A page has one below each group with a number. This is the one of the first.
+            set first [lindex [lmap w [drive::Widgets .page] { if {[winfo class $w] ne "Button" || [$w cget -text] ne "Reset to defaults"} continue; set w }] 0]
+            set name [drive::Name $first]
+            set button { $first cget -state }
+            set was [eval $rows]
+            set now [list [eval $button]]
+            drive::click $more
+            drive::Settle
+            lappend now [eval $button] [expr {[eval $rows] eq $was}]
+            drive::click $name
+            drive::Settle
+            lappend now [eval $button] [expr {[eval $rows] eq $was}]
+            if {$now ne {disabled normal 1 disabled 1}} { lappend out "$page $device: $now" }
+        }
+    }
+    set out
+} -result {}
 
 test boat.connections-7 {the core hears of a connection that goes off, so its position ends with no alarm} -body {
     screen_on phone chosen {org.beetlebug.nmea0183 {connections {{id a name Mast host 10.0.0.2 port 10110 enabled 1}}}}
@@ -3575,7 +3602,9 @@ test settings.symbols-1 {the three switches of the symbols} -body {
     screen_on computer
     page::open Display
     drive::Settle
-    flex scroll .page.view 0 9999
+    # All three come into the window together.
+    flex scroll .page.view 0 [winfo y [winfo parent [lindex [lmap w [drive::Widgets .page.view.rows] { if {[drive::Name $w] ne "Simple symbols"} continue; set w }] 0]]]
+    flex scroll .page.view 0 [expr {max(0, [lindex [flex scroll .page.view] 1] - 100)}]
     list [setting simple-symbols { drive::click "Simple symbols" -role "check box" }] [setting sectors { drive::click "Long light sectors" -role "check box" }] \
         [setting boundaries { drive::click "Symbols along boundaries" -role "check box" }]
 } -result {1 1 plain}
