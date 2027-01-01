@@ -5,17 +5,18 @@
 #   LookoutMarine-VERSION-linux-ARCH.tar.gz   a folder usr, for each system
 #   lookout-marine_VERSION_ARCH.deb           Debian, Ubuntu, Raspberry Pi OS
 #
-#   scripts/package-linux.sh VERSION
+#   scripts/package-linux.sh VERSION ?ARCH?
 #
-# ARCH is the kind of this machine, x86_64 or aarch64. It needs Zig 0.17 (ZIG,
-# or zig on the path), Ubuntu 24.04 or a Debian of that time, dpkg-dev, and
-# glslc. Nothing of it needs root.
+# ARCH is x86_64 or aarch64, and by itself the kind of this machine. An x86_64
+# machine can make the aarch64 files too, after its own, with llvm-strip and
+# llvm-readelf. It needs Zig 0.17 (ZIG, or zig on the path), Ubuntu 24.04 or a
+# Debian of that time, dpkg-dev, and glslc. Nothing of it needs root.
 #
 # The program runs with glibc 2.36 and later: Debian 12 and Raspberry Pi OS 12
 # have that one. It speaks to Wayland and X11 by itself, so it needs only libc
 # and Vulkan of the system. libpng, libwebp, and zlib are in it.
 set -euo pipefail
-version=${1:?usage: scripts/package-linux.sh VERSION}
+version=${1:?usage: scripts/package-linux.sh VERSION ?ARCH?}
 zig=${ZIG:-zig}
 case $("$zig" version) in
   0.17.*) ;;
@@ -23,7 +24,7 @@ case $("$zig" version) in
 esac
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
-arch=$(uname -m)
+arch=${2:-$(uname -m)}
 case $arch in
   x86_64) deb_arch=amd64 cpu=baseline ;;
   # The chip of a Pi 4 has no instructions for AES and SHA-2. Zig counts them to
@@ -31,7 +32,11 @@ case $arch in
   aarch64) deb_arch=arm64 cpu=cortex_a72-aes-sha2 ;;
   *) echo "no package for $arch" >&2; exit 1 ;;
 esac
-out=$top/zig-out/linux-package
+here=$(uname -m)
+own=$top/zig-out/linux-package
+out=$own
+# The files for the other kind have a folder of their own.
+[ "$arch" = "$here" ] || out=$own-$arch
 libs=$out/libs
 tree=$out/tree
 stage=$out/deb
@@ -40,7 +45,12 @@ mkdir -p "$libs" "$tree" "$stage/DEBIAN"
 
 # The headers and the static libraries, from the packages of this system. In a
 # folder of their own, as /usr/include has the headers of a newer glibc.
-if [ ! -f "$libs/ready" ]; then
+if [ "$arch" != "$here" ]; then
+  [ "$here $arch" = "x86_64 aarch64" ] || { echo "no package for $arch on $here" >&2; exit 1; }
+  # What the package depends on is asked of the one of this machine, see below.
+  [ -s "$own/depends" ] || { echo "First make the package of this machine: scripts/package-linux.sh $version" >&2; exit 1; }
+  sh scripts/linux-arm64-libs.sh "$libs"
+elif [ ! -f "$libs/ready" ]; then
   (mkdir -p "$libs/deb" && cd "$libs/deb" && apt-get download libpng-dev libwebp-dev libsharpyuv0 zlib1g-dev libvulkan-dev libvulkan1)
   for deb in "$libs"/deb/*.deb; do dpkg-deb -x "$deb" "$libs"; done
   # Zig looks in lib and include only, and Debian has a folder for each kind of
@@ -60,7 +70,7 @@ app=$tree/usr/lib/lookout-marine
 mkdir -p "$app" "$tree/usr/bin" "$tree/usr/share/applications" "$tree/usr/share/doc/lookout-marine"
 install -m 755 "$out/build/bin/lookout" "$app/lookout"
 # The debug data is three quarters of the program.
-strip -g "$app/lookout"
+if [ "$arch" = "$here" ]; then strip -g "$app/lookout"; else llvm-strip -g "$app/lookout"; fi
 cp -R "$out/build/bin/app" "$app/app"
 ln -s ../lib/lookout-marine/lookout "$tree/usr/bin/lookout-marine"
 cp ztk/linux/org.beetlebug.LookoutMarine.desktop "$tree/usr/share/applications/"
@@ -75,10 +85,20 @@ tar -czf "$tar" --owner=0 --group=0 -C "$tree" usr
 echo "$tar"
 
 cp -a "$tree/usr" "$stage/usr"
-# dpkg-shlibdeps wants a folder debian with a file control.
-mkdir -p "$out/debian"
-printf 'Source: lookout-marine\n\nPackage: lookout-marine\nArchitecture: any\n' > "$out/debian/control"
-depends=$(cd "$out" && dpkg-shlibdeps -O "$stage/usr/lib/lookout-marine/lookout" | sed -n 's/^shlibs:Depends=//p')
+needed() { "$1" -d "$stage/usr/lib/lookout-marine/lookout" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | grep -v '^ld-linux' | sort; }
+if [ "$arch" = "$here" ]; then
+  # dpkg-shlibdeps wants a folder debian with a file control.
+  mkdir -p "$out/debian"
+  printf 'Source: lookout-marine\n\nPackage: lookout-marine\nArchitecture: any\n' > "$out/debian/control"
+  depends=$(cd "$out" && dpkg-shlibdeps -O "$stage/usr/lib/lookout-marine/lookout" | sed -n 's/^shlibs:Depends=//p')
+  echo "$depends" > "$out/depends"
+  needed readelf > "$out/needed"
+else
+  # dpkg-shlibdeps reads no program of another kind. The packages have the same
+  # names there, when both programs need the same libraries.
+  needed llvm-readelf | cmp - "$own/needed" || { echo "The program for $arch needs other libraries than the one for $here." >&2; exit 1; }
+  depends=$(cat "$own/depends")
+fi
 # A version with a dash, such as 1.0.0-alpha1, comes before 1.0.0 for dpkg only
 # with a tilde.
 cat > "$stage/DEBIAN/control" <<END

@@ -6,7 +6,7 @@
 #   sh scripts/package-windows.sh VERSION
 #
 # It needs Zig 0.17 (ZIG, or zig on the path) and runs in Git Bash on
-# Windows x64.
+# Windows x64, or on Linux with zip.
 # The steps of the core are those of ztk/chart/README.md: windows-gnu,
 # since ztk builds for no other ABI, and the compiler_rt of Zig 0.16 out
 # of libtile57.a, since the one of Zig 0.17 has the same symbols.
@@ -26,7 +26,11 @@ cd "$top"
 
 cd ztk
 rm -rf zig-out/package
-"$zig" build package -Dtarget=x86_64-windows-gnu -Doptimize=fast "-Dversion=$version"
+# The program first, and then the package, which also builds a ztk for this computer.
+# With both at once, 16 GB of memory are not enough.
+for step in install package; do
+  "$zig" build $step -Dtarget=x86_64-windows-gnu -Doptimize=fast "-Dversion=$version"
+done
 
 zip=$top/LookoutMarine-$version-windows-x64.zip
 rm -f "$zip"
@@ -37,6 +41,8 @@ cd zig-out/package/LookoutMarine
 # of the name.
 if command -v 7z > /dev/null; then
   7z a -tzip -bd -bso0 "$zip" .
+elif [ "$(uname -s)" = Linux ]; then
+  zip -qrX "$zip" .
 else
   "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -c -f "$(cygpath -w "$zip")" *
 fi
