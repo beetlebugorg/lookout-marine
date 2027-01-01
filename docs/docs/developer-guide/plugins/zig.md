@@ -138,6 +138,17 @@ Lookout runs the plugin from your folder until you close the app. **Build it aga
 
 With no instruments at hand, [the test boat](build-your-first.md#sailing-at-your-desk) gives Lookout a position.
 
+## Commands and functions
+
+Each command of the [Plugin reference](reference.md) is a function of `lookout.boat`. Its name has no dashes, and each word after the first begins with a capital letter:
+
+| In Tcl | In Zig |
+|---|---|
+| `lookout::layer-symbol mark $lat $lon 0 own` | `boat.layerSymbol(.mark, lat, lon, 0, .own)` |
+| `lookout::setting-items places` | `var ids = boat.settingItems("places", &out);` and then `while (ids.next())` with each ID |
+
+`out` is an array of bytes that you give, such as `var out: [512]u8 = undefined;`. Keep it as long as you read from it.
+
 ## Finding a fault
 
 - When the plugin stops with a fault, its page says why, and so does the terminal.

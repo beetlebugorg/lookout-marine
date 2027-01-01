@@ -54,7 +54,50 @@ A switch gives 1 or 0.
 
 ## Adding a list
 
-A list has items, and each item has fields. The person adds as many as they need, such as the gateways of a boat. `lookout::setting connections/ID/host` gives a field of the item with this `ID`. [Sources of data](data.md) has a list of connections, and the kit reads it for you.
+A list has items, and each item has fields. The person adds as many as they need, such as the gateways of a boat, or places to fish:
+
+```json
+{
+  "id": "org.example.places",
+  "name": "Places",
+  "version": "1.0.0",
+  "api": "1.0.0",
+  "rights": ["draw"],
+  "work": true,
+  "settings": [
+    {"key": "places", "label": "Places", "kind": "list", "max": 20, "add": "Add a place", "empty": "No places yet.", "fields": [
+      {"key": "name", "label": "Name", "kind": "text"},
+      {"key": "lat", "label": "Latitude", "kind": "number", "min": -90, "max": 90, "default": 38.97},
+      {"key": "lon", "label": "Longitude", "kind": "number", "min": -180, "max": 180, "default": -76.45}
+    ]}
+  ]
+}
+```
+
+`lookout::setting-items places` gives the ID of each item, in the order of the person. `places/ID/name` is then the key of one field. This plugin puts a symbol and a name on the chart for each place:
+
+```tcl
+package require lookout
+set items {}
+
+lookout::work {
+    lookout::settings-watch draw
+    draw
+}
+
+proc draw {} {
+    global items
+    foreach item $items { lookout::item-delete $item }
+    set items {}
+    foreach id [lookout::setting-items places] {
+        foreach field {name lat lon} { set $field [lookout::setting places/$id/$field] }
+        lappend items [lookout::layer-symbol mark $lat $lon 0 own]
+        lappend items [lookout::layer-text $lat $lon $name own]
+    }
+}
+```
+
+For a list of connections, read [Sources of data](data.md).
 
 `services` names what Lookout looks for in the network of the boat. The person then picks a gateway from a list and types no address: `"services": [{"type": "_nmea-0183._tcp", "values": {}}]`.
 

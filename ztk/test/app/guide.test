@@ -28,7 +28,7 @@ test guide-2 {the plugins of the guide are the ones that the other tests run} -b
 
 test guide-3 {each manifest of the guide is right} -body {
     concat {*}[lmap page {build-your-first.md zig.md data.md settings.md} { lmap block [blocks $page json] { dict get [package::Check [ztcl::json parse $block]] id } }]
-} -result {org.example.ring org.example.test-boat org.example.ring-zig org.example.sounder org.example.anchor}
+} -result {org.example.ring org.example.test-boat org.example.ring-zig org.example.sounder org.example.anchor org.example.places}
 
 test guide-4 {the guide has each right, in the words of the app} -body {
     set text [guest::Read [file join $guide packages.md]]

@@ -17,7 +17,7 @@ lookout::work {
     lookout::line course -color port -width 1.5 -dash 1
     course show {38.97 -76.46 38.99 -76.45}
 
-    set buoy [lookout::layer-sign mark 38.99 -76.45 0 warning]
+    set buoy [lookout::layer-symbol mark 38.99 -76.45 0 warning]
     lookout::item-card $buoy "The finish" {"Leave it to port" "Next: 0.4 nm"}
 }
 ```
@@ -28,7 +28,7 @@ The other items have a command each, and it gives the number of the item:
 
 | Command | What it draws |
 |---|---|
-| `lookout::layer-sign SIGN LAT LON TURN COLOR` | A symbol: `boat`, `ship`, `aid`, `virtual-aid`, `distress`, `mark`, `dot`, or `ring` |
+| `lookout::layer-symbol SYMBOL LAT LON TURN COLOR` | A symbol: `boat`, `ship`, `aid`, `virtual-aid`, `distress`, `mark`, `dot`, or `ring` |
 | `lookout::layer-text LAT LON TEXT COLOR` | A text |
 | `lookout::layer-area POINTS COLOR OPACITY` | An area |
 | `lookout::item-coords-set ITEM POINTS` | Moves it |

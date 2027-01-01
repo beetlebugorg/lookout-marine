@@ -65,6 +65,8 @@ proc offer {name code {more {[]}}} {
     return org.example.$name
 }
 set settings [lindex [regexp -inline {"settings": (\[.*\])\n\}} [lindex [listings settings.md json] 0]] 1]
+# The list of places stands in a listing of its own.
+set places [lindex [regexp -inline {"settings": (\[.*\])\n\}} [lindex [listings settings.md json] 1]] 1]
 # What the panel of ID shows, or a script in it
 proc panel {id script} { expr {[dict exists $guest::running $id] && ![catch {[dict get $guest::running $id] eval $script} r] ? $r : ""} }
 # The values of the boat for the listings. The wind changes, so what watches it runs.
@@ -79,7 +81,7 @@ foreach page {events.md chart.md panels.md settings.md} {
     foreach code [listings $page tcl] {
         set name [file rootname $page]-[incr k]
         # The last words come only when all before them ran.
-        set id [offer $name "$code\nlookout::work { lookout::status main running {to the end} }" $settings]
+        set id [offer $name "$code\nlookout::work { lookout::status main running {to the end} }" [expr {$name eq "settings-1" ? $places : $settings}]]
         if {[string match *lookout::panel* $code]} { guest::open $id; check "the panel of $name" {dict exists $guest::running $::id} }
         check "$name runs to its end" {expr {[guest::Says $::id] eq "to the end"}} 6000
         pause 1000
@@ -89,6 +91,11 @@ foreach page {events.md chart.md panels.md settings.md} {
             events-2 { check "the work part answers the panel" {expr {[panel $::id {[winfo children .] cget -text}] eq "The work part runs."}} }
             chart-0 { check "the line is there" {dict exists $drawn $::id} }
             chart-1 { check "the alarm of the battery" {dict exists $guest::alarms $::id low} }
+            settings-1 {
+                check "no place at the start" {expr {![string match *Reef* [dict getdef $drawn $::id ""]]}} 1
+                guest::Choose $id places {{id a name Reef lat 38.97 lon -76.45} {id b name Wreck lat 38.98 lon -76.46}}
+                check "each place is on the chart" {string match *Reef*Wreck* [dict getdef $drawn $::id ""]}
+            }
             panels-0 {
                 panel $id {[lindex [winfo children .] 1] invoke}
                 check "a press counts" {expr {[panel $::id {[lindex [winfo children .] 0] cget -text}] eq "1 times"}}
@@ -97,7 +104,7 @@ foreach page {events.md chart.md panels.md settings.md} {
         package::End $id
     }
 }
-check "all listings ran" [list expr "$n == 8"] 1
+check "all listings ran" [list expr "$n == 9"] 1
 # Each command of the reference is there.
 set names [lsort -unique [lmap {- w} [regexp -all -inline -line {^(lookout::[\w-]+)} [text [file join $guide reference.md]]] { set w }]]
 set id [offer names "lookout::work { lookout::status main running \"missing:\[lmap w {$names} { if {\[info commands \$w\] ne {}} continue; set w }\]\" }" ]
