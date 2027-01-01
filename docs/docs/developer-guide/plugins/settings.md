@@ -36,8 +36,8 @@ The manifest names the settings. Lookout draws them, checks what the person type
 ## Reading a setting
 
 ```zig
-const kit = @import("kit");
-const boat = kit.boat;
+const lookout = @import("lookout");
+const boat = lookout.boat;
 var room: [100]u8 = undefined;
 
 export fn work_init() void {
@@ -46,7 +46,7 @@ export fn work_init() void {
 }
 
 fn changed() void {
-    const radius = kit.number("radius");
+    const radius = lookout.number("radius");
     const sound = boat.setting("sound", &room)[0] == '1';
     if (sound and radius > 100) boat.log("A large circle, and it sounds.");
 }

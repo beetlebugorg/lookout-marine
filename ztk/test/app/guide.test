@@ -47,12 +47,12 @@ test guide-6 {the version of the interface is the one of its newest line} -body 
     list [expr {$wit eq $::package::api}] [expr {$wit eq [lindex [lsort -command {package vcompare} [lmap r $record { lindex $r 0 }]] end]}]
 } -result {1 1}
 
-test guide-7 {the kit has the functions of the ztk that runs, with their parameters} -body {
+test guide-7 {the module lookout has the functions of the ztk that runs, with their parameters} -body {
     interface::lines $here
-    set kit [regexp -all -inline -line {^    extern "tk" fn ([\w]+)\((.*?)\) } [guest::Read [file join $here plugins/kit/tk.zig]]]
+    set module [regexp -all -inline -line {^    extern "tk" fn ([\w]+)\((.*?)\) } [guest::Read [file join $here plugins/lookout/tk.zig]]]
     set wrong {}
     set names {}
-    foreach {all name params} $kit {
+    foreach {all name params} $module {
         lappend names $name
         set of [dict getdef $::ztk::wasm::imports $name ""]
         if {$of eq "" || [llength [info args $of]] != [regexp -all : $params]} { lappend wrong $name }

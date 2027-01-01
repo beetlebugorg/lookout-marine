@@ -6,7 +6,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 build() {
     zig build-exe -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall "-femit-bin=$1/$2.wasm" \
-        --dep kit --dep nav "-Mroot=$3" "-Mkit=$here/kit/kit.zig" "-Mnav=$here/../../plugins/common/nav.zig"
+        --dep lookout --dep nav "-Mroot=$3" "-Mlookout=$here/lookout/lookout.zig" "-Mnav=$here/../../plugins/common/nav.zig"
 }
 app=${1:-$here/../app/guests}
 mkdir -p "$app"

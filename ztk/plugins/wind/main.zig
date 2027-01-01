@@ -4,9 +4,9 @@
 //! Copyright (c) 2026 Jeremy Collins
 
 const std = @import("std");
-const kit = @import("kit");
-const tk = kit.tk;
-const boat = kit.boat;
+const lookout = @import("lookout");
+const tk = lookout.tk;
+const boat = lookout.boat;
 
 const speed_path = "environment.wind.speedTrue";
 const from_path = "environment.wind.directionTrue";

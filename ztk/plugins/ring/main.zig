@@ -1,13 +1,13 @@
 //! A ring around the boat, at a distance that the person chooses.
 
 const std = @import("std");
-const kit = @import("kit");
-const boat = kit.boat;
-const tk = kit.tk;
+const lookout = @import("lookout");
+const boat = lookout.boat;
+const tk = lookout.tk;
 
 // ---- The part that always runs: the ring on the chart
 
-var ring: kit.Line = .{ .color = .boat, .dash = true };
+var ring: lookout.Line = .{ .color = .boat, .dash = true };
 
 export fn work_init() void {
     draw();
@@ -17,9 +17,9 @@ export fn work_init() void {
 
 fn draw() void {
     // An old position is no place for a ring.
-    const at = kit.place() orelse return ring.hide();
+    const at = lookout.place() orelse return ring.hide();
     // One minute of latitude is one nautical mile.
-    const far = kit.number("miles") / 60;
+    const far = lookout.number("miles") / 60;
     var points: [2 * 73]f64 = undefined;
     for (0..73) |i| {
         const angle = std.math.degreesToRadians(@as(f64, @floatFromInt(i)) * 5);
@@ -49,6 +49,6 @@ fn say() void {
     if (boat.healthOf("navigation.speedOverGround") != .good or speed < 0.1) {
         return tk.setStr(words, .text, "The boat does not move.");
     }
-    const minutes = kit.number("miles") * 1852 / speed / 60;
+    const minutes = lookout.number("miles") * 1852 / speed / 60;
     tk.setStr(words, .text, std.fmt.bufPrint(&room, "The ring is {d:.0} minutes away.", .{minutes}) catch return);
 }

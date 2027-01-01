@@ -8,11 +8,11 @@ A panel is a page of the app with your widgets in it. The right is `panel`, and 
 
 ## Building a panel
 
-The panel part has all of ztk: labels, buttons, fields, lists, and a canvas. `kit.tk.root()` is the panel, and you put widgets into it.
+The panel part has all of ztk: labels, buttons, fields, lists, and a canvas. `lookout.tk.root()` is the panel, and you put widgets into it.
 
 ```zig
-const kit = @import("kit");
-const tk = kit.tk;
+const lookout = @import("lookout");
+const tk = lookout.tk;
 var words: tk.Widget = .none;
 var presses: u32 = 0;
 var room: [40]u8 = undefined;
@@ -46,8 +46,8 @@ The wind panel is a full example with a dial: `ztk/plugins/wind/main.zig`.
 Each plugin can have one number in the bar, beside the speed and the depth:
 
 ```zig
-const kit = @import("kit");
-const boat = kit.boat;
+const lookout = @import("lookout");
+const boat = lookout.boat;
 const path = "environment.wind.speedTrue";
 
 export fn work_init() void {

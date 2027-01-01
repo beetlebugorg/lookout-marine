@@ -35,13 +35,13 @@ The manifest names each host, and the person sees them before the yes:
 
 ## Keeping the connections of the person
 
-The kit does the work for a list of connections. It dials each one, tries again after 2 seconds, and drops one that is silent for 30 seconds. It also writes the state of each one on the page.
+The module `lookout` does the work for a list of connections. It dials each one, tries again after 2 seconds, and drops one that is silent for 30 seconds. It also writes the state of each one on the page.
 
 ```zig
 const std = @import("std");
-const kit = @import("kit");
+const lookout = @import("lookout");
 
-const Links = kit.Links(struct {
+const Links = lookout.Links(struct {
     /// The key of the list in the manifest
     pub const list = "connections";
     /// What the plugin keeps for each connection
@@ -49,7 +49,7 @@ const Links = kit.Links(struct {
 
     pub fn data(link: *Links.Link, bytes: []const u8) void {
         const meters = std.fmt.parseFloat(f64, std.mem.trim(u8, bytes, " \r\n")) catch return;
-        _ = kit.boat.publish(link.id(), &.{"environment.depth.belowTransducer"}, &.{meters}, 0);
+        _ = lookout.boat.publish(link.id(), &.{"environment.depth.belowTransducer"}, &.{meters}, 0);
         link.count(1);
     }
 });
@@ -73,8 +73,8 @@ This one takes each piece as one number. A real stream comes in pieces of any le
 ## Getting something from the internet
 
 ```zig
-const kit = @import("kit");
-const boat = kit.boat;
+const lookout = @import("lookout");
+const boat = lookout.boat;
 var room: [65536]u8 = undefined;
 
 export fn work_init() void {

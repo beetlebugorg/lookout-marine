@@ -14,12 +14,12 @@
 //! Copyright (c) 2026 Jeremy Collins
 
 const std = @import("std");
-const kit = @import("kit");
+const lookout = @import("lookout");
 const nav = @import("nav");
 const jdg = @import("judge.zig");
 const vec = @import("vector.zig");
 const distress = @import("distress.zig");
-const boat = kit.boat;
+const boat = lookout.boat;
 
 const place = "navigation.position";
 const course = "navigation.courseOverGroundTrue";
@@ -228,9 +228,9 @@ fn tick() void {
 const Drawn = struct {
     mmsi: u32 = 0,
     seen: bool = false,
-    sign: kit.Sign = .{ .sign = .ship, .color = .ship },
-    heading: kit.Line = .{ .color = .ship, .width = vec.line_width_pt },
-    way: kit.Line = .{ .color = .ship, .width = vec.line_width_pt, .dash = true },
+    sign: lookout.Sign = .{ .sign = .ship, .color = .ship },
+    heading: lookout.Line = .{ .color = .ship, .width = vec.line_width_pt },
+    way: lookout.Line = .{ .color = .ship, .width = vec.line_width_pt, .dash = true },
     /// Of the words on its card
     words: u64 = 0,
 
@@ -326,7 +326,7 @@ fn sign(d: *Drawn, t: *const Target, what: boat.Sign, color: boat.Color, turn: f
     boat.itemShip(s.item, @floatFromInt(t.mmsi));
 }
 
-fn line(l: *kit.Line, color: boat.Color, ray: ?[2]nav.Point) void {
+fn line(l: *lookout.Line, color: boat.Color, ray: ?[2]nav.Point) void {
     l.paint(color);
     const r = ray orelse return l.hide();
     l.show(&.{ r[0].lat, r[0].lon, r[1].lat, r[1].lon });

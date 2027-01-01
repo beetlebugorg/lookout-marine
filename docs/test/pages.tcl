@@ -214,7 +214,7 @@ proc compile_listings {} {
         # Each call of the page is checked, also one that nothing calls.
         set how "zig build-exe -target wasm32-freestanding -Osmall -fno-entry -rdynamic -fno-emit-bin"
         if {[regexp -line {^test "} $text]} { set how "zig test --test-no-exec -fno-emit-bin" }
-        append script "$how --dep kit -Mroot='$dir/$n.zig' -Mkit=ztk/plugins/kit/kit.zig > '$dir/$n.out' 2>&1; echo \$? > '$dir/$n.code' &\n"
+        append script "$how --dep lookout -Mroot='$dir/$n.zig' -Mlookout=ztk/plugins/lookout/lookout.zig > '$dir/$n.out' 2>&1; echo \$? > '$dir/$n.code' &\n"
         if {$n % 4 == 0} { append script "wait\n" }
     }
     append script "wait\n"

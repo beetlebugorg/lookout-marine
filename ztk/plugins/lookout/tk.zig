@@ -1,4 +1,4 @@
-//! The interface `tk` for Zig. Written by kit.tcl from tk.wit: do not edit.
+//! The interface `tk` for Zig. Written by lookout.tcl from tk.wit: do not edit.
 
 const std = @import("std");
 

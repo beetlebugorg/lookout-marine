@@ -1,4 +1,4 @@
-//! The interface `lookout` for Zig. Written by kit.tcl from lookout.wit: do not edit.
+//! The interface `lookout` for Zig. Written by lookout.tcl from lookout.wit: do not edit.
 
 const std = @import("std");
 

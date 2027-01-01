@@ -15,7 +15,7 @@ to find out where something lives.
 | `src/plugin/` | the core's side of the plugins: the broker, the stores, sockets, the alarms. The app runs the wasm (`ztk/app/guest.tcl`) |
 | `plugins/common/` | what more than one shipped plugin needs |
 | `plugins/<name>/` | the shipped plugins: nmea0183, signalk, ownship, ais |
-| `ztk/plugins/` | the kit of the plugins, the laylines, and the wind panel |
+| `ztk/plugins/` | the module `lookout` of the plugins, the laylines, and the wind panel |
 | `ztk/` | the app: `app/` has the screens, `src/` the commands and the threads. `ztk/README.md` is its map |
 | `include/lookout.h` | the C API every shell calls. Read this first for anything cross-shell |
 | `specs/plugins/` | design contracts, gitignored. Read the one for your feature BEFORE coding |

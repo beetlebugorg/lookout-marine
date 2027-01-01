@@ -6,7 +6,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(cd "$1" && pwd)
 zig build-exe -target wasm32-freestanding -fno-entry -rdynamic -O ReleaseSmall "-femit-bin=$dir/plugin.wasm" \
-    --dep kit "-Mroot=$dir/main.zig" "-Mkit=$here/kit/kit.zig"
+    --dep lookout "-Mroot=$dir/main.zig" "-Mlookout=$here/lookout/lookout.zig"
 echo "$dir/plugin.wasm"
 if command -v zip > /dev/null; then
     rm -f "$dir.lkplug"
