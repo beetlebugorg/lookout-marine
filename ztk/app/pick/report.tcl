@@ -637,8 +637,9 @@ proc pick::Buttons {} {
         ztk::accessible $card.copy -name [expr {$short ? "Copy the report" : ""}]
     }
     # "Copied" is wider than "Copy". Its room is there from the start, so "Next" keeps its size.
+    # In a low window the two stand below each other, and the rows need the width.
     set text [$card.copy cget -text]
-    set room [expr {$text eq "" ? 0 : 6 + [winfo reqwidth $card.copy] + [font measure [letters 17 bold] Copied] - [font measure [letters 17 bold] $text]}]
+    set room [expr {$form || $text eq "" ? 0 : 6 + [winfo reqwidth $card.copy] + [font measure [letters 17 bold] Copied] - [font measure [letters 17 bold] $text]}]
     grid columnconfigure $card.buttons 1 -weight [expr {!$short}] -minsize $room
     if {[llength $things] < 2} {
         grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
