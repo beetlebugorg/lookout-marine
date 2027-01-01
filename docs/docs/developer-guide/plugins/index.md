@@ -45,7 +45,7 @@ The script can have two parts, and you can leave one out.
 
 ## What Lookout does for you
 
-- It draws your lines and signs, and moves them with the chart. Your plugin does nothing while a finger moves the chart.
+- It draws your lines and symbols, and moves them with the chart. Your plugin does nothing while a finger moves the chart.
 - It changes the colors at night.
 - It writes each number in the units of the person.
 - It says when a value is too old to use.

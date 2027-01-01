@@ -51,8 +51,6 @@ An alarm of your plugin starts with "Plugin", its name, and its id. So the perso
 
 The panel runs in the thread of the window, so a slow panel stops all else in Lookout, also an alarm. Put long work into the work part.
 
-A panel uses the functions of ztk, and it runs no Tcl. So `call` of `tk.wit` always fails, and `set-var` is the only way to give a variable to a widget.
-
 After a fault, the work part starts again after 1, 5, and 30 seconds. Then Lookout says that it stopped, and the person can start it again.
 
 ## The manifest

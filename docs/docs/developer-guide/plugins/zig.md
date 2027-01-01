@@ -149,6 +149,10 @@ With no instruments at hand, [the test boat](build-your-first.md#sailing-at-your
 
 `make.sh` also wrote `ring.lkplug`. That one file is the plugin. Another person opens it with Lookout, reads what it wants to do, and presses "Install". It then starts with each start of the app.
 
+## Building a panel in Zig
+
+`lookout.tk` has the functions of ztk, from `tk.wit`. They run no Tcl. So `call` always fails, and `set-var` is the only way to give a variable to a widget. The wind panel is a full example with a dial: `ztk/plugins/wind/main.zig`.
+
 ## Using another language
 
 You can write a plugin in any language that makes WebAssembly. The module `lookout` for Zig is in `ztk/plugins/lookout`. For another language, read [Plugin reference](reference.md): each function is an import of the WebAssembly module `lookout`.
