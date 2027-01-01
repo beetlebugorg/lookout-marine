@@ -122,7 +122,7 @@ test ships.words-7 {with no position of the boat there is no distance, and with 
     set ::guest::judged {}
     ships::Look
     lappend out [lindex [says_now] 1]
-} -result {{{2 ships} {distance unknown}} {Ships are off}}
+} -result {{{2 ships} {distance unknown}} {AIS off}}
 
 test ships.words-8 {a list that opened a moment ago is empty, and that is not the news of an empty sea} -body {
     fleet 390x844 {}
