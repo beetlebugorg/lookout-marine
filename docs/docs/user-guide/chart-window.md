@@ -17,7 +17,7 @@ always there. Everything else on the chart is small and stays at the edges.
 2. **Status line.** One thing that Lookout tells you, such as **Old charts may be missing a danger**.
 3. **Position.** Where your boat is. Press it to go to another place, to copy the position, or
    to send it. With no boat it shows **Connect a GPS**.
-4. **Ships.** The ship that comes closest, and how many there are. It comes with the
+4. **AIS.** The ship that comes closest, and how many there are. It comes with the
    [first ship that your boat hears](#seeing-the-ships-in-the-bar).
 5. **Speed.** Over the ground, in knots.
 6. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
@@ -155,8 +155,8 @@ sign of the cross. In each window a warning has a line of its own at the top of 
 2. **Cross.** Move the chart until a thing is under it, or tap the thing.
 3. **Scale.** The line is as long as the distance beside it.
 4. **Status line.** One thing that Lookout tells you.
-5. **Ships.** The ship that comes closest, and how many there are.
-6. **Numbers.** What your boat sends, or the numbers that you choose.
+5. **AIS.** The ship that comes closest, and how many there are.
+6. **Sensors.** What your boat sends, or the numbers that you choose.
 7. **Go to.** The magnifying glass with a pin in it. Type a position, and the chart shows that place.
 8. **Position.** Of the cross or of your boat. The sign before it shows which.
 9. **Boat.** Shows your boat, and keeps it on the screen.

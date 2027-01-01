@@ -94,7 +94,7 @@ proc shift::each {state size} {
             set m [lmap x [moved $a $b] { if {[lindex $x 0] eq $w || [string match $w.* [lindex $x 0]]} continue; set x }]
             if {$m ne ""} { lappend out [list press $name $m] }
             # The way back: a new control with "Close", else the same control once more.
-            set close [lmap n [drive::names] { if {$n in $names || ![string match "Close*" $n]} continue; set n }]
+            set close [lmap n [drive::names] { if {$n in $names || ![regexp {^Close( |$)} $n]} continue; set n }]
             if {[llength $close] == 1} { drive::click [lindex $close 0]; set back close
             } elseif {[winfo exists $w] && [drive::Why $w] eq "" && [drive::Role $w] in {{check box} button}} { drive::Press $w; set back again
             } else continue

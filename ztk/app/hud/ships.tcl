@@ -154,8 +154,8 @@ proc ships::now {} {
     variable known
     set reports [Reports]
     set state [dict get $reports state]
-    if {$state eq "none"} { return {nodata Ships "No AIS data" "" ""} }
-    if {$known eq "off"} { return {off Ships "Ships are off" "" ""} }
+    if {$state eq "none"} { return {nodata AIS "No AIS data" "" ""} }
+    if {$known eq "off"} { return {off AIS "Ships are off" "" ""} }
     set all [Ships]
     # One that must be met comes first, then somebody in need, then the last place of a ship
     # that went silent in an alarm. Silence ends none of them.
@@ -166,9 +166,9 @@ proc ships::now {} {
     if {$close eq "" && $urgent ne ""} { return [Last [Nearest $urgent]] }
     set fresh [lsearch -all -inline -not -exact -index 3 $all old]
     # A ship at anchor sends each 3 minutes, so its silence is shorter than its limit.
-    if {$state eq "lost" && $fresh eq ""} { return [list lost Ships "AIS lost" [hud::Age [expr {int([dict get $reports age])}]] ""] }
-    if {$known eq "wait"} { return {wait Ships "– –" "" ""} }
-    if {$all eq ""} { return {none Ships "No AIS targets" "" ""} }
+    if {$state eq "lost" && $fresh eq ""} { return [list lost AIS "AIS lost" [hud::Age [expr {int([dict get $reports age])}]] ""] }
+    if {$known eq "wait"} { return {wait AIS "– –" "" ""} }
+    if {$all eq ""} { return {none AIS "No AIS targets" "" ""} }
     # A beacon in a test is no ship, and nobody waits there.
     set ships [lmap one $all { if {[table::Distress [lindex $one 4]]} continue; set one }]
     if {$ships eq ""} { return {ships "Only a test" "Test beacon" "" ""} }
@@ -177,9 +177,9 @@ proc ships::now {} {
     set best [Nearest [expr {$close ne "" ? $close : [lmap one $ships { if {[lindex $one 3] eq "old"} continue; set one }]}]]
     set state [expr {$close ne "" ? "alarm" : "ships"}]
     # With no position of the boat nobody knows how far they are.
-    if {[lindex $best 0] eq ""} { return [list $state Ships "$count ship[expr {$count == 1 ? "" : "s"}]" "distance unknown" ""] }
+    if {[lindex $best 0] eq ""} { return [list $state AIS "$count ship[expr {$count == 1 ? "" : "s"}]" "distance unknown" ""] }
     lassign $best far ahead seconds
-    if {$ahead} { return [list $state Ships "Pass [hud::Miles $far]" [table::text duration $seconds] $count] }
+    if {$ahead} { return [list $state AIS "Pass [hud::Miles $far]" [table::text duration $seconds] $count] }
     list $state "Closest ship" [hud::Miles $far] "" $count
 }
 

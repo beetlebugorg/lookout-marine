@@ -123,7 +123,7 @@ proc change::menu {id x} {
 # The name as it stands in the bar
 proc change::Short {id} {
     if {[dict exists $::hud::data $id]} { return [lindex [dict get $::hud::data $id] 0] }
-    dict get {fix Position chart Chart ships Ships light Colors zoom Zoom goto "Go to" boat Boat north North} $id
+    dict get {fix Position chart Chart ships AIS light Colors zoom Zoom goto "Go to" boat Boat north North} $id
 }
 proc change::shut {} { if {[shown]} { motion::out .edit } }
 # Above the place of the press, and on the bar
