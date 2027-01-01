@@ -41,6 +41,12 @@ int lookout_charts_add(lookout *h, const char *const *paths, size_t n);
  * until then. Returns 0, or -1 when there is no memory for it. */
 int lookout_charts_add_behind(lookout *h, const char *const *paths, size_t n);
 
+/* The files at these paths are new ones, such as new editions, and their charts are
+ * open. The files open on a thread of their own, and then each chart takes the place of
+ * the one of before, which draws until then. A file that does not open leaves the old
+ * chart where it is. Returns 0, or -1 when there is no memory for it. */
+int lookout_charts_renew(lookout *h, const char *const *paths, size_t n);
+
 /* How many charts the library holds. */
 uint32_t lookout_charts_count(lookout *h);
 

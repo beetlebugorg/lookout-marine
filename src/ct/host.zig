@@ -473,14 +473,19 @@ pub const Host = struct {
     /// with one more chart. Each tile is asked for again, also one that no chart
     /// had, and the picture stays until the new tiles are here.
     ///
+    /// With CHANGED only the tiles near these places are asked for again: the places of
+    /// the charts with a new edition. All others are the same in both compositions.
+    ///
     /// It takes the place of a file that is bound. That archive stays open until
     /// deinit, as a build can still read it.
-    pub fn bindComposed(self: *Host, compose: *cc.tile57_compose, encoding: ct.cache.Encoding) Error!void {
+    pub fn bindComposed(self: *Host, compose: *cc.tile57_compose, encoding: ct.cache.Encoding, changed: ?[]const undrawn.Rect) Error!void {
         self.tiles.setCompose(compose);
         // No answer of the composition before may pass for one of this.
         self.tiles.forget();
         var meta: cc.tile57_compose_meta = std.mem.zeroes(cc.tile57_compose_meta);
         cc.tile57_compose_get_meta(compose, &meta);
+        const p = &self.tiles.provider;
+        const same_levels = self.bound == .compositor and p.encoding == encoding and p.minzoom == meta.min_zoom and p.maxzoom == meta.max_zoom;
         self.tiles.provider.encoding = encoding;
         self.tiles.provider.minzoom = meta.min_zoom;
         // The source has to declare where its data stops, or the map asks
@@ -491,11 +496,36 @@ pub const Host = struct {
         self.tiles.provider.variant_ctx = &self.tiles;
         // Not bindProvider: it takes the format of the tiles from the style
         // of now, and the style of a file names another one.
-        _ = self.m.refreshSource(cstyle.source_name, self.tiles.provider.source()) catch
+        var same: std.ArrayList(u64) = .empty;
+        defer same.deinit(self.alloc);
+        if (same_levels) if (changed) |places| self.untouched(places, &same);
+        const source = self.m.refreshSource(cstyle.source_name, self.tiles.provider.source()) catch
             return Error.SourceFailed;
+        self.keep(source, same.items);
         self.bound = .compositor;
         self.tiles.start();
         self.signs.again();
+    }
+
+    /// The tiles that are as good after a change of the charts at these places. One that
+    /// waits for its answer, or that has no chart, is not among them.
+    fn untouched(self: *Host, changed: []const undrawn.Rect, keys: *std.ArrayList(u64)) void {
+        var it = self.m.cache.slots.iterator();
+        while (it.next()) |slot| {
+            if (slot.value_ptr.stale or slot.value_ptr.state != .ready) continue;
+            const at = @as(ct.cache.Key, @bitCast(slot.key_ptr.*)).tileId();
+            if (undrawn.near(.{ .z = at.z, .x = at.x, .y = at.y, .state = .drawn }, changed)) continue;
+            keys.append(self.alloc, slot.key_ptr.*) catch return;
+        }
+    }
+
+    fn keep(self: *Host, source: usize, keys: []const u64) void {
+        for (keys) |k| {
+            if (@as(ct.cache.Key, @bitCast(k)).source != source) continue;
+            const slot = self.m.cache.slots.getPtr(k) orelse continue;
+            slot.stale = false;
+            slot.retry_ms = std.math.inf(f64);
+        }
     }
 
     /// Ask for each tile again, as charttable keeps the answer of a tile that failed. The

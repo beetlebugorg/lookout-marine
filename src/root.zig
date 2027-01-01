@@ -1015,6 +1015,8 @@ pub const Lookout = struct {
     /// The composition the last one replaced. Closed once the new one is
     /// adopted: the render thread may still be drawing from it until then.
     compose_prev: ?*cc.tile57_compose = null,
+    /// The charts of the composition that draws now, each with its ground.
+    composed: std.AutoHashMapUnmanaged(*cc.tile57_chart, ?Ground) = .empty,
     /// The producer withdrew what is open, so there is no composition of it. The
     /// worker writes `compose_withdrawn`, and pollCompose takes it over.
     withdrawn: bool = false,
@@ -1777,6 +1779,8 @@ pub const Lookout = struct {
         steps: []std.atomic.Value(Step),
         /// `chartsSooner` made it.
         asked: bool = false,
+        /// `chartsRenew` made it, and this is each file as it was before it opened.
+        seen: ?[]?filewatch.State = null,
         thread: ?std.Thread = null,
         next: std.atomic.Value(usize) = .init(0),
         stop: std.atomic.Value(bool) = .init(false),
@@ -1803,6 +1807,7 @@ pub const Lookout = struct {
                 const i = b.next.fetchAdd(1, .monotonic);
                 if (i >= b.paths.len) return;
                 if (b.steps[i].cmpxchgStrong(.waits, .opens, .acq_rel, .acquire) != null) continue;
+                if (b.seen) |seen| seen[i] = filewatch.stateOf(placeOfFile(b.paths[i]), null);
                 b.slots[i] = .open(b.paths[i]);
                 // Somebody took it meanwhile. The slot closes with the others.
                 _ = b.steps[i].cmpxchgStrong(.opens, .here, .acq_rel, .acquire);
@@ -1862,6 +1867,25 @@ pub const Lookout = struct {
         self.startBehind(b);
     }
 
+    /// The files of `paths` are new ones, with the names of charts that are open. The chart
+    /// of now takes the place of each, and the picture of before stays until then.
+    pub fn chartsRenew(self: *Lookout, paths: []const [*:0]const u8) !void {
+        const all = self.behind.items.len;
+        const b = try self.newBehind(paths) orelse return;
+        errdefer b.deinit(self.alloc);
+        const seen = try b.names.allocator().alloc(?filewatch.State, paths.len);
+        @memset(seen, null);
+        b.seen = seen;
+        // The line can have one of them too, and it would come a second time.
+        for (b.paths) |p| for (self.behind.items[0..all]) |other| for (other.paths, 0..) |q, i| {
+            if (!std.mem.eql(u8, p, q)) continue;
+            var old: Slot = .{};
+            _ = other.give(i, &old);
+            closeSlot(old);
+        };
+        self.startBehind(b);
+    }
+
     fn startBehind(self: *Lookout, b: *Behind) void {
         b.thread = std.Thread.spawn(.{}, Behind.run, .{b}) catch null;
         if (b.thread == null) b.run();
@@ -1886,10 +1910,13 @@ pub const Lookout = struct {
         return b;
     }
 
-    /// How many files `chartsBehind` has that are not in the picture yet.
+    /// How many files `chartsBehind` has that are not in the picture yet. A file of
+    /// `chartsRenew` does not count: its place has the chart of before.
     pub fn chartsWaiting(self: *const Lookout) usize {
         var n: usize = 0;
-        for (self.behind.items) |b| n += b.left();
+        for (self.behind.items) |b| {
+            if (b.seen == null) n += b.left();
+        }
         return n;
     }
 
@@ -1906,19 +1933,23 @@ pub const Lookout = struct {
         if (self.behind.items.len == 0 or self.loading or self.recomposing or self.adding) return;
         const b = for (self.behind.items, 0..) |b, i| {
             if (!b.done.load(.acquire)) continue;
+            // The thread of the watch has the files as it saw them.
+            if (b.seen != null and self.file_watch.thread != null) continue;
             _ = self.behind.orderedRemove(i);
             break b;
         } else return;
         defer b.deinit(self.alloc);
-        const before = self.charts.items.len;
+        var new = false;
         self.engine_mu.lock();
-        for (b.slots, b.paths, b.steps) |*slot, p, *step| {
+        for (b.slots, b.paths, b.steps, 0..) |*slot, p, *step, i| {
             if (step.load(.acquire) == .gone) continue;
-            _ = self.take(slot, p);
+            const open_at = if (b.seen != null) self.indexOf(p) else null;
+            new = (if (open_at) |at| self.renew(at, slot.*) else self.take(slot, p)) or new;
             slot.chart = null;
+            if (b.seen) |seen| if (seen[i]) |s| self.file_watch.opened(p, s);
         }
         self.engine_mu.unlock();
-        if (self.charts.items.len > before) self.recompose();
+        if (new) self.recompose();
     }
 
     /// Add baked charts to the open library and compose again.
@@ -2140,35 +2171,46 @@ pub const Lookout = struct {
         defer self.file_watch.took();
         var new = false;
         for (changes) |c| {
-            const i = for (self.chart_paths.items, 0..) |p, i| {
-                if (std.mem.eql(u8, p, c.path)) break i;
-            } else self.charts.items.len;
-            const chart = c.now.chart orelse {
-                // The old chart stays, and the list says that its file does not read.
-                if (i < self.charts.items.len) self.noteRefused(c.path, c.now.why());
-                continue;
-            };
-            self.dropped.ensureUnusedCapacity(self.alloc, 1) catch {
+            const i = self.indexOf(c.path) orelse {
                 closeSlot(c.now);
                 continue;
             };
-            if (i >= self.charts.items.len) {
-                closeSlot(c.now);
-                continue;
-            }
             self.engine_mu.lock();
-            self.dropped.appendAssumeCapacity(self.charts.items[i]);
-            self.charts.items[i] = chart;
-            self.engine_mu.unlock();
-            self.noteOpened(c.path);
-            // The texts beside a new file can be new ones too.
-            for (self.texts.items) |*t| if (std.mem.eql(u8, t.cell, std.fs.path.stem(c.path))) {
-                t.old = true;
-            };
-            self.noteLacking(self.chart_paths.items[i], c.now.lacks);
-            new = true;
+            defer self.engine_mu.unlock();
+            new = self.renew(i, c.now) or new;
         }
         if (new) self.recompose();
+    }
+
+    fn indexOf(self: *const Lookout, path: []const u8) ?usize {
+        for (self.chart_paths.items, 0..) |p, i| {
+            if (std.mem.eql(u8, p, path)) return if (i < self.charts.items.len) i else null;
+        }
+        return null;
+    }
+
+    /// The chart of `slot` takes the place of the one at `i`, which has the same path. False
+    /// when its file does not read: then the old chart stays, and the list says why. With
+    /// the engine lock held, as a build reads the charts.
+    fn renew(self: *Lookout, i: usize, slot: Slot) bool {
+        const path = self.chart_paths.items[i];
+        const chart = slot.chart orelse {
+            self.noteRefused(path, slot.why());
+            return false;
+        };
+        self.dropped.ensureUnusedCapacity(self.alloc, 1) catch {
+            closeSlot(slot);
+            return false;
+        };
+        self.dropped.appendAssumeCapacity(self.charts.items[i]);
+        self.charts.items[i] = chart;
+        self.noteOpened(path);
+        // The texts beside a new file can be new ones too.
+        for (self.texts.items) |*t| if (std.mem.eql(u8, t.cell, std.fs.path.stem(path))) {
+            t.old = true;
+        };
+        self.noteLacking(path, slot.lacks);
+        return true;
     }
 
     fn closeDropped(self: *Lookout) void {
@@ -2506,6 +2548,77 @@ pub const Lookout = struct {
         const since = self.rough_ms orelse now;
         self.rough_ms = since;
         return now - since >= ms;
+    }
+
+    /// What decides where a chart draws. Two editions with the same ground share the map
+    /// with the other charts in the same way.
+    const Ground = struct {
+        box: undrawn.Rect,
+        min_zoom: u8,
+        scale: i32,
+        outline: u64,
+
+        fn of(ch: *cc.tile57_chart) ?Ground {
+            const place = placeOfChart(ch) orelse return null;
+            var info: cc.tile57_info = undefined;
+            cc.tile57_chart_get_info(ch, &info);
+            var hash = std.hash.Wyhash.init(0);
+            const cb: cc.tile57_coverage_cb = .{ .ctx = &hash, .ring = addRing };
+            if (cc.tile57_chart_coverage(ch, &cb, null) != cc.TILE57_OK) return null;
+            return .{ .box = place.box, .min_zoom = place.min_zoom, .scale = info.native_scale, .outline = hash.final() };
+        }
+
+        fn addRing(ctx: ?*anyopaque, lonlat: [*c]const f64, n: usize) callconv(.c) void {
+            const hash: *std.hash.Wyhash = @ptrCast(@alignCast(ctx.?));
+            hash.update(std.mem.asBytes(&n));
+            hash.update(std.mem.sliceAsBytes(lonlat[0 .. n * 2]));
+        }
+
+        /// Where two charts of one scale lie over each other, the newer one draws.
+        fn contests(a: Ground, b: Ground) bool {
+            const r = a.box.and_(b.box) orelse return false;
+            const metre = 1.0 / 40_000_000.0;
+            return a.scale == b.scale and r.x1 - r.x0 > metre and r.y1 - r.y0 > metre;
+        }
+    };
+
+    /// Takes the charts of now as the composed ones. `changed` gets the place of each new
+    /// edition. False when the change can reach further than these places: when a chart
+    /// joins or goes, the symbol of a large area below it can move far away.
+    fn noteComposed(self: *Lookout, changed: *std.ArrayList(undrawn.Rect)) bool {
+        var before = self.composed;
+        defer before.deinit(self.alloc);
+        self.composed = .empty;
+        var came: std.ArrayList(*cc.tile57_chart) = .empty;
+        defer came.deinit(self.alloc);
+        var near_only = true;
+        for (self.charts.items) |ch| {
+            const was = before.fetchRemove(ch);
+            const ground = if (was) |w| w.value else Ground.of(ch);
+            self.composed.put(self.alloc, ch, ground) catch {
+                near_only = false;
+                continue;
+            };
+            if (was == null) came.append(self.alloc, ch) catch {
+                near_only = false;
+            };
+        }
+        if (!near_only or came.items.len != before.count()) return false;
+        for (came.items) |ch| {
+            const g = self.composed.get(ch).? orelse return false;
+            var gone = before.iterator();
+            const old = while (gone.next()) |e| {
+                if (std.meta.eql(e.value_ptr.*, @as(?Ground, g))) break e.key_ptr.*;
+            } else return false;
+            _ = before.remove(old);
+            var all = self.composed.iterator();
+            while (all.next()) |e| {
+                if (e.key_ptr.* == ch) continue;
+                if (g.contests(e.value_ptr.* orelse return false)) return false;
+            }
+            changed.append(self.alloc, g.box) catch return false;
+        }
+        return true;
     }
 
     /// Reads the places of the open charts again.
@@ -2993,13 +3106,15 @@ pub const Lookout = struct {
             std.debug.print("composed {d} charts\n", .{self.charts.items.len});
             // The tiles on screen came from the old composition, so they hold
             // none of the charts just added. Point the tile workers at the new
-            // one: the charts that were already there re-compose identically,
-            // and the new ones fill in as their tiles land.
+            // one. After a new edition, only the tiles near it are made again.
             //
             // The compositor serves RAW MLT, whatever the archives underneath
             // it hold, so the source's encoding is fixed at the seam.
             const was_file = self.ct.bound == .file;
-            self.ct.bindComposed(c, .mlt) catch |e| {
+            var changed: std.ArrayList(undrawn.Rect) = .empty;
+            defer changed.deinit(self.alloc);
+            const near_only = self.noteComposed(&changed);
+            self.ct.bindComposed(c, .mlt, if (near_only) changed.items else null) catch |e| {
                 std.debug.print("chart source: {s}\n", .{@errorName(e)});
             };
             self.refreshLibraryFacts();
@@ -3226,6 +3341,7 @@ pub const Lookout = struct {
         self.chart_dirs.deinit(self.alloc);
         self.closeDropped();
         self.dropped.deinit(self.alloc);
+        self.composed.deinit(self.alloc);
         self.file_watch.deinit();
         for (self.again.items) |a| self.alloc.free(a.path);
         self.again.deinit(self.alloc);
@@ -6889,6 +7005,58 @@ test "charts that open behind the picture join it, and a close does not wait for
         try std.testing.expectEqualStrings("test/cells/gone.000", l.chartRefused(0).?.path);
         try l.chartsBehind(&.{names[0].ptr});
     }
+}
+
+test "a new edition takes the place of its chart, and only its place is made again" {
+    const names = [_][:0]const u8{ "test/cells/US5OR2XF.000", "test/cells/US4TE3W0.000" };
+    const l = Lookout.openCharts(std.heap.c_allocator, &names, .{ .width = 64, .height = 64 }) catch |e| switch (e) {
+        error.SurfaceFailed => return error.SkipZigTest,
+        else => return e,
+    };
+    defer l.close();
+    l.apiLock();
+    defer l.apiUnlock();
+    l.pollCompose(true);
+    const before = l.charts.items[1];
+    var changed: std.ArrayList(undrawn.Rect) = .empty;
+    defer changed.deinit(l.alloc);
+    _ = l.noteComposed(&changed);
+    try std.testing.expect(l.noteComposed(&changed));
+    try std.testing.expectEqual(@as(usize, 0), changed.items.len);
+
+    // The line has the same file too. It comes one time.
+    const line = (try l.newBehind(&.{names[1].ptr})).?;
+    l.behind.appendAssumeCapacity(line);
+    try l.chartsRenew(&.{ names[1].ptr, "test/cells/gone.000" });
+    try std.testing.expectEqual(@as(usize, 0), l.chartsWaiting());
+    line.work();
+    line.done.raw = true;
+    for (0..4000) |_| {
+        l.landBehind();
+        if (l.behind.items.len == 0) break;
+        l.apiUnlock();
+        sleepMs(2);
+        l.apiLock();
+    } else return error.NeverThere;
+    try std.testing.expectEqual(@as(usize, 2), l.charts.items.len);
+    try std.testing.expectEqualStrings(names[1], l.chartPath(1).?);
+    try std.testing.expect(l.charts.items[1] != before);
+    try std.testing.expect(l.noteComposed(&changed));
+    try std.testing.expectEqual(@as(usize, 1), changed.items.len);
+
+    // A chart that goes or joins can move the symbols of areas far away from it.
+    const last = l.charts.pop().?;
+    try std.testing.expect(!l.noteComposed(&changed));
+    l.charts.appendAssumeCapacity(last);
+    try std.testing.expect(!l.noteComposed(&changed));
+    // So can one with the same box and another coverage, or with a rival for its ground.
+    l.composed.getPtr(last).?.*.?.outline +%= 1;
+    const ground = Lookout.Ground.of(last).?;
+    try std.testing.expect(!std.meta.eql(l.composed.get(last).?.?, ground));
+    var rival = ground;
+    try std.testing.expect(ground.contests(rival));
+    rival.scale += 1;
+    try std.testing.expect(!ground.contests(rival));
 }
 
 test "charts at a new place leave the line and come before the others" {

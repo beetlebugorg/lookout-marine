@@ -19,7 +19,7 @@ pub const Rect = struct {
     x1: f64,
     y1: f64,
 
-    fn and_(a: Rect, b: Rect) ?Rect {
+    pub fn and_(a: Rect, b: Rect) ?Rect {
         const r: Rect = .{ .x0 = @max(a.x0, b.x0), .y0 = @max(a.y0, b.y0), .x1 = @min(a.x1, b.x1), .y1 = @min(a.y1, b.y1) };
         return if (r.x1 > r.x0 and r.y1 > r.y0) r else null;
     }
@@ -185,6 +185,21 @@ fn placeOf(tile: Tile) Rect {
     const x: f64 = @floatFromInt(tile.x);
     const y: f64 = @floatFromInt(tile.y);
     return .{ .x0 = x / n, .y0 = y / n, .x1 = (x + 1) / n, .y1 = (y + 1) / n };
+}
+
+/// True when one of the boxes touches the tile. Words and symbols of a chart reach past
+/// its edge, so a tile beside the box counts too.
+pub fn near(tile: Tile, boxes: []const Rect) bool {
+    const r = placeOf(tile);
+    const edge = (r.x1 - r.x0) / 4;
+    for (boxes) |b| {
+        const wide: Rect = .{ .x0 = b.x0 - edge, .y0 = b.y0 - edge, .x1 = b.x1 + edge, .y1 = b.y1 + edge };
+        // A box over the date line has its end past 1, or its start below 0.
+        for ([_]f64{ -1, 0, 1 }) |d| {
+            if (wide.and_(.{ .x0 = r.x0 + d, .y0 = r.y0, .x1 = r.x1 + d, .y1 = r.y1 }) != null) return true;
+        }
+    }
+    return false;
 }
 
 /// The parts of `r` that a chart of this level has.
@@ -749,4 +764,23 @@ test "the overlay takes the words" {
     try store.applyBatch("lookout.undrawn", json.items);
     try testing.expectEqual(2, store.count());
     try testing.expect(std.mem.indexOf(u8, json.items, "This chart did not open") != null);
+}
+
+test "a chart touches the tiles below it and beside it, also over the date line" {
+    const box = Chart.of(-74.2, 40.5, -73.9, 40.8, 11).box;
+    const at = struct {
+        fn tile(z: u8, lon: f64, lat: f64) Tile {
+            const n = std.math.exp2(@as(f64, @floatFromInt(z)));
+            const w = camera.lonLatToWorld(lon, lat);
+            return .{ .z = z, .x = @intFromFloat(w.x * n), .y = @intFromFloat(w.y * n), .state = .drawn };
+        }
+    }.tile;
+    try std.testing.expect(near(at(12, -74.0, 40.6), &.{box}));
+    try std.testing.expect(near(at(3, -74.0, 40.6), &.{box}));
+    try std.testing.expect(!near(at(12, -72.0, 40.6), &.{box}));
+    try std.testing.expect(!near(at(12, -74.0, 40.6), &.{}));
+    const pacific = Chart.of(178, 50, 184, 53, 5).box;
+    try std.testing.expect(near(at(9, -177, 51), &.{pacific}));
+    try std.testing.expect(near(at(9, 179, 51), &.{pacific}));
+    try std.testing.expect(!near(at(9, -170, 51), &.{pacific}));
 }

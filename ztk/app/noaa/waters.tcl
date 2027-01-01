@@ -527,6 +527,8 @@ proc noaa::Progress {} {
     if {$s eq ""} { return {state idle} }
     set p [dict create state [dict get {none idle running working done done empty done stopped stopped failed failed refused failed} [dict get $s work]] \
         path "Charts from NOAA" reason [dict get $s reason] stop looks::Stop]
+    # Charts that an earlier start left, or that a new version makes again, belong to no download.
+    if {[dict get $s preparing] && [dict get $s work] in {none empty done}} { dict set p state working }
     lassign [Far $s] done total text
     if {[dict get $s own]} {
         # Nobody ordered it, so an end without charts is no news. The page says it.
