@@ -198,6 +198,8 @@ interface lookout {
     // stands on the chart too, such as "No ships heard for 3 min".
     enum state { starting, running, waiting, stopped, notice }
     status: func(source: string, s: state, text: string);
+    // The text of main.tcl of a plugin that is written in Tcl.
+    script: func() -> string;
     last-error: func() -> string;
     log: func(text: string);
 }

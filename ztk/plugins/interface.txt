@@ -124,6 +124,7 @@
 1.0.0 lookout now: func() -> f64
 1.0.0 lookout clock: func() -> f64
 1.0.0 lookout status: func(source: string, s: state, text: string)
+1.0.0 lookout script: func() -> string
 1.0.0 lookout last-error: func() -> string
 1.0.0 lookout log: func(text: string)
 1.0.0 tk enum opt 0 -text

@@ -11,7 +11,8 @@
 # A package is a zip file with the name NAME.lkplug, and two files are in it:
 #
 #   manifest.json   who it is, its rights, and its settings
-#   plugin.wasm     the module
+#   plugin.wasm     the module, or
+#   main.tcl        the plugin in Tcl. Lookout runs it in guests/tcl.wasm (plugins/tcl)
 #
 # With the path of a manifest.json, and plugin.wasm beside it, the plugin runs from that
 # folder until the app closes, and it starts again when one of the two changes. That is for
@@ -23,6 +24,7 @@ namespace eval package {
     variable folder ""
     variable most_module 8000000
     variable most_manifest 100000
+    variable most_script 1000000
     # The version of guests/lookout.wit
     variable api 1.0.0
     # ID -> {PATH TIMES} of a plugin that runs from the folder of its author
@@ -72,7 +74,10 @@ proc package::Load {path} {
 proc package::Files {folder} {
     variable most_module
     variable most_manifest
-    foreach {name most} [list manifest.json $most_manifest plugin.wasm $most_module] {
+    variable most_script
+    # A plugin with a module and a script is its module.
+    set code [expr {![file exists [file join $folder plugin.wasm]] && [file exists [file join $folder main.tcl]] ? "main.tcl" : "plugin.wasm"}]
+    foreach {name most} [list manifest.json $most_manifest $code [expr {$code eq "main.tcl" ? $most_script : $most_module}]] {
         set path [file join $folder $name]
         if {![file isfile $path]} { return -code error "It has no $name." }
         if {[file size $path] > $most} { return -code error "Its $name is larger than $most bytes." }
@@ -80,9 +85,13 @@ proc package::Files {folder} {
         set bytes($name) [::read $f [expr {$most + 1}]]
         close $f
     }
-    if {[string range $bytes(plugin.wasm) 0 7] ne "\0asm\1\0\0\0"} { return -code error "Its plugin.wasm is no WebAssembly module." }
+    if {$code eq "plugin.wasm" && [string range $bytes(plugin.wasm) 0 7] ne "\0asm\1\0\0\0"} { return -code error "Its plugin.wasm is no WebAssembly module." }
     if {[catch { ztcl::json parse [encoding convertfrom -profile strict utf-8 $bytes(manifest.json)] } plugin]} { return -code error "Its manifest.json is no JSON." }
-    return [list [Check $plugin] $bytes(plugin.wasm) [ztcl::crypto hash sha256 "[string length $bytes(manifest.json)] $bytes(manifest.json)$bytes(plugin.wasm)"]]
+    set plugin [Check $plugin]
+    set hash [ztcl::crypto hash sha256 "[string length $bytes(manifest.json)] $bytes(manifest.json)$bytes($code)"]
+    if {$code eq "plugin.wasm"} { return [list $plugin $bytes(plugin.wasm) $hash] }
+    if {[catch { encoding convertfrom -profile strict utf-8 $bytes(main.tcl) } script]} { return -code error "Its main.tcl is no UTF-8 text." }
+    return [list [dict replace $plugin script $script] [Bytes [file join $::guest::home guests tcl.wasm]] $hash]
 }
 
 # ---- What a manifest may say
@@ -264,7 +273,11 @@ proc package::remove {id} {
 
 # ---- The folder of who writes a plugin
 
-proc package::Times {path} { lmap f [list $path [file join [file dirname $path] plugin.wasm]] { expr {[file exists $f] ? "[file mtime $f] [file size $f]" : ""} } }
+proc package::Times {path} {
+    set code [file join [file dirname $path] plugin.wasm]
+    if {![file exists $code]} { set code [file join [file dirname $path] main.tcl] }
+    lmap f [list $path $code] { expr {[file exists $f] ? "[file mtime $f] [file size $f]" : ""} }
+}
 proc package::Look {} {
     variable watched
     after cancel package::Look

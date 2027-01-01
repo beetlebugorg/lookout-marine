@@ -78,7 +78,7 @@ namespace eval guest {
         store {store-get store-set}
         none {
             color-of look-watch in-words setting setting-items settings-watch tell told event-data event-net event-status
-            send timer end now clock status log
+            send timer end now clock status log script
         }
     } { foreach name $names { dict set rights $name $right } }
     # The numbers of the boat itself: a plugin cannot give one of its own such a name.
@@ -126,6 +126,10 @@ namespace eval guest {
     # The most that the panel holds, in bytes, and its most widgets: the app lays them out
     # and draws them in time of its own.
     variable room 16000000
+    # One in Tcl: to read tcl.wasm takes 48 MB at this time.
+    variable room_script 64000000
+    # ID -> the last thing that a plugin in Tcl wrote: after an error, this is the error
+    variable wrote {}
     variable parts 2000
     # ID -> how many times a plugin stopped with a fault, and when the last time was
     variable tries {}
@@ -286,7 +290,7 @@ proc guest::Start {id w} {
         interp alias $p guest::Enter {} guest::Enter $id $p
         interp alias $p guest::Left {} guest::Left $id $p
         # Nothing runs in the panel after a limit, so its error comes from here.
-        interp limit $p memory -value $::guest::room -command [list guest::Over $id $p "memory limit exceeded"]
+        interp limit $p memory -value [expr {[dict exists $all $id script] ? $::guest::room_script : $::guest::room}] -command [list guest::Over $id $p "memory limit exceeded"]
         interp alias $p guest::Tick {} guest::Tick $id $p
         # ztk brings its commands with the first module, and this one is none. After it,
         # `Narrow` takes away what a plugin must not have.
@@ -423,6 +427,8 @@ proc guest::Fault {id why {options ""}} {
     # A module that has no room for its first pages
     if {$why eq "not enough memory"} { set why "it took too much memory" }
     if {[string match "*compute limit reached" $why]} { set why "it took too much time" }
+    variable wrote
+    if {$why eq "wasm trap: unreachable" && [dict exists $wrote $id]} { set why [dict get $wrote $id]; dict unset wrote $id }
     puts stderr "plugin $id: $why"
     dict set stopped $id $why
     record::sums $id
@@ -939,7 +945,12 @@ proc guest::do::status {id source state text} {
     if {[dict exists $shows $id]} return
     dict set shows $id [after 200 [list apply {{id} { dict unset ::guest::shows $id; guest::Refresh $id }} $id]]
 }
-proc guest::do::log {id text} { puts stderr "plugin $id: [string range $text 0 1000]" }
+# A plugin in Tcl reads its own text with it, and for each other one it is empty.
+proc guest::do::script {id} { dict getdef [dict get $::guest::all $id] script "" }
+proc guest::do::log {id text} {
+    if {[dict exists $::guest::all $id script]} { dict set ::guest::wrote $id [lindex [split $text \n] 0] }
+    puts stderr "plugin $id: [string range $text 0 1000]"
+}
 
 proc guest::do::bar {id name value unit health} {
     variable ::guest::bars

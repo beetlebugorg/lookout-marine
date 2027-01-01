@@ -293,8 +293,14 @@ Seconds since 1970, and a clock that never jumps.
 ```wit
 enum state { starting, running, waiting, stopped, notice }
 status: func(source: string, s: state, text: string)
+```
+
+One line for the person, on the page of the plugin. `source` is the ID of an item of a list, such as one connection, or a name of the plugin. The text of a `notice` stands on the chart too, such as "No ships heard for 3 min".
+
+```wit
+script: func() -> string
 last-error: func() -> string
 log: func(text: string)
 ```
 
-One line for the person, on the page of the plugin. `source` is the ID of an item of a list, such as one connection, or a name of the plugin. The text of a `notice` stands on the chart too, such as "No ships heard for 3 min".
+The text of main.tcl of a plugin that is written in Tcl.

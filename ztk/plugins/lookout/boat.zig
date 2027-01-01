@@ -71,6 +71,7 @@ const imp = struct {
     extern "lookout" fn now() f64;
     extern "lookout" fn clock() f64;
     extern "lookout" fn status(source_ptr: [*]const u8, source_len: usize, s: i32, text_ptr: [*]const u8, text_len: usize) void;
+    extern "lookout" fn script(out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn last_error(out_ptr: [*]u8, out_cap: usize) i32;
     extern "lookout" fn log(text_ptr: [*]const u8, text_len: usize) void;
 };
@@ -340,6 +341,11 @@ pub fn clock() f64 {
 
 pub fn status(source: []const u8, s: State, text: []const u8) void {
     imp.status(source.ptr, source.len, @backingInt(s), text.ptr, text.len);
+}
+
+/// The text of main.tcl of a plugin that is written in Tcl.
+pub fn script(out: []u8) []u8 {
+    return out[0..@min(out.len, @as(usize, @intCast(imp.script(out.ptr, out.len))))];
 }
 
 pub fn lastError(out: []u8) []u8 {
