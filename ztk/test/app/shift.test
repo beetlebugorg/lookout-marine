@@ -47,3 +47,36 @@ test app.still-5 {the focus in a field moves nothing, also with the largest text
         }]
     }]
 } -cleanup { textsize 1.0 } -result {}
+
+# What a person reads and writes begins at one line in each panel: 20 points from its
+# edge. A part with a border inside of the panel has air of its own, and so has a list.
+proc beside {size} {
+    set bad {}
+    set done 0
+    foreach {name sees script core} $::states {
+        if {[catch {shift::Start [list $name $sees $script $core] $size}]} continue
+        incr done
+        set m [shift::map]
+        foreach p {.page .report .goto .tray .alert .hold .tip .note .start .edit} {
+            if {![dict exists $m $p]} continue
+            set from [lindex [dict get $m $p] 0]
+            set seen 0
+            dict for {w at} $m {
+                if {![string match $p.* $w] || [string match .page.side.* $w]} continue
+                set class [winfo class $w]
+                if {$class ni {Label Entry} && !($class eq "Button" && "press" in [ztk::class $w])} continue
+                # These have air of their own, and the words of the first start stand in the middle.
+                if {$w in {.alert.more .alert.mute} || $p eq ".start" && $class eq "Label"} continue
+                set x [expr {[lindex $at 0] - $from}]
+                if {$x == 20} { set seen 1 }
+                if {$x >= 0 && $x < 36 && $x != 20} { lappend bad "$name: $w at $x" }
+            }
+            if {!$seen && $p ne ".page"} { lappend bad "$name: nothing of $p at 20" }
+        }
+    }
+    if {$done < 60} { lappend bad "only $done states came" }
+    lsort -unique $bad
+}
+test shift.edge-1 {the words, the fields, and the buttons of each panel begin 20 points from its edge} -body {
+    join [concat {*}[lmap size {390x844 1280x800} { lmap x [beside $size] { string cat "$size " $x } }]] \n
+} -result {}

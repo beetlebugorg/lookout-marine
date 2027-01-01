@@ -81,7 +81,7 @@ proc licenses::Field {} {
     entry $w.e -textvariable ::licenses::find -placeholder "Find a part"
     ztk::class $w.e add field
     ztk::accessible $w.e -name "Find a part"
-    grid $w.e -sticky ew -padx 20 -pady {4 8}
+    grid $w.e -sticky ew -padx $::screen::inside -pady {4 8}
     grid columnconfigure $w 0 -weight 1
     bind $w.e <KeyRelease> {page::refresh Licenses}
 }

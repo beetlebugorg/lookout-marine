@@ -186,7 +186,7 @@ proc facts::show {} {
     ztk::class $b add facts
     grid $w.back -row 0 -column 0 -sticky w -pady {12 8}
     grid $w.title -row 0 -column 1 -sticky ew -padx {4 0} -pady {12 8}
-    grid $w.close -row 0 -column 2 -sticky e -padx {0 20} -pady {12 8}
+    grid $w.close -row 0 -column 2 -sticky e -padx [list 0 $::screen::inside] -pady {12 8}
     grid $v -row 1 -column 0 -columnspan 3 -sticky nsew
     grid columnconfigure $w 1 -weight 1
     grid rowconfigure $w 1 -weight 1

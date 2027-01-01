@@ -25,6 +25,10 @@
 namespace eval screen {
     # The least width of a bar with one line, and of the position in it
     variable single 680
+    # From the border of a panel to what is in it, left and right. With the border of 1 it
+    # is 20 for the eye. The other gaps: 4 inside one thing, 8 to what belongs to it, 16
+    # from words to a button, 24 to the next group. Letters have some air of their own.
+    variable inside 19
     variable place 206
     # The places of the parts at the right edge, while a layout runs (Stand)
     variable stands {}
@@ -1275,7 +1279,7 @@ proc screen::note {text {bad 0}} {
         label .note.text -justify left
         button .note.close -image icon-close -width 40 -height 40 -command { motion::out .note; screen::note "" }
         ztk::accessible .note.close -name "Close the message"
-        pack .note.text -side left -padx 16 -pady 12
+        pack .note.text -side left -padx $::screen::inside -pady 12
     }
     .note.text configure -text $text
     if {$bad} { pack .note.close -side right -padx {0 6} } else { pack forget .note.close }

@@ -181,7 +181,7 @@ Menu::accelerator { color: var(--soft); }
 
 Frame.crosshalo { background: var(--halo); border-radius: 3px;; }
 Frame.crossline { background: var(--cross); border-radius: 1px;; }
-Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 0 0 13px; border-radius: 6px; font-size: 16px; font-weight: 700; transition: none; }
+Button.what { background: transparent; border: 0; color: var(--ink); min-height: 38px; padding: 0 0 0 19px; border-radius: 6px; font-size: 16px; font-weight: 700; transition: none; }
 Label.holdname { font-size: 16px; font-weight: 700; }
 /* The report that grew out of the line has the words of the line as its first line. */
 Label.lined { font-size: 16px; font-weight: 700; }
@@ -201,7 +201,7 @@ Label.alerttitle { font-size: 18px; font-weight: 700; }
 Label.alertbody { font-size: 15px; }
 Button.show { background: transparent; border: 0; padding: 0; min-width: 24px; min-height: 44px; color: var(--ink); }
 Button.show.onbad { color: var(--badink); }
-Label.alertnote { padding: 0 15px 0 53px; }
+Label.alertnote { padding: 0 18px 0 56px; }
 /* An alarm that is over, below one that is there */
 Frame.over, Label.over { background: var(--card); }
 Frame.overend, Label.overend { border-radius: 0 0 4px 4px; }
@@ -229,7 +229,7 @@ Entry.field:focus { border: 2px solid var(--go); padding: 0 11px; outline: none;
 
 /* The panel with pages (app/page.tcl) */
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
-Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 20px 8px 20px; }
+Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 19px 8px 19px; }
 /* In a card, which has a border of its own */
 Frame.across.near { padding: 0 19px 16px 19px; }
 Button.look { flex-shrink: 0; min-width: 110px; padding: 4px; font-size: 14px; font-weight: 600; border: 3px solid transparent; border-radius: 6px; }
@@ -237,9 +237,9 @@ Button.look { flex-shrink: 0; min-width: 110px; padding: 4px; font-size: 14px; f
 /* The sign of a scan in the cell of the chart, and its switch while the scan shows */
 Button.over { color: var(--go); border: 0; border-radius: 6px; padding: 0; background: var(--card); }
 Button.over.chosen { background: var(--go); color: var(--card); }
-Button.ofchart { min-height: 56px; padding: 6px 12px 6px 20px; font-size: 16px; font-weight: 600; border: 0; border-radius: 0; }
+Button.ofchart { min-height: 56px; padding: 6px 12px 6px 19px; font-size: 16px; font-weight: 600; border: 0; border-radius: 0; }
 Frame.oneset { background: transparent; min-height: 64px; border: 0; }
-Frame.facts { background: transparent; flex-shrink: 0; padding: 0 20px 18px 20px; }
+Frame.facts { background: transparent; flex-shrink: 0; padding: 0 19px 19px 19px; }
 Label.fact { font-size: 16px; font-weight: 600; }
 Button.look.chosen { border-color: var(--go); color: var(--go); }
 Frame.foot { background: var(--card); border: 0; padding: 0; }

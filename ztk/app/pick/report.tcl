@@ -373,15 +373,15 @@ proc pick::Make {} {
     button $card.next -image icon-list -compound left -command pick::Next
     button $card.copy -image icon-copy -compound left -text Copy -command pick::Copy
     foreach b {next copy} { ztk::class $card.$b add press }
-    grid $card.title -row 0 -column 0 -sticky w -padx {20 0} -pady {8 0}
+    grid $card.title -row 0 -column 0 -sticky w -padx [list $::screen::inside 0] -pady {8 0}
     grid $card.close -row 0 -column 1 -columnspan 2 -sticky ne -padx {4 1} -pady {8 0}
-    grid $card.sub -row 1 -column 0 -columnspan 3 -sticky w -padx 20 -pady {0 8}
-    grid $card.rows -row 2 -column 0 -columnspan 2 -sticky nsew -padx {20 8}
+    grid $card.sub -row 1 -column 0 -columnspan 3 -sticky w -padx $::screen::inside -pady {0 8}
+    grid $card.rows -row 2 -column 0 -columnspan 2 -sticky nsew -padx [list $::screen::inside 8]
     grid columnconfigure $card 0 -weight 1
     grid rowconfigure $card 2 -weight 1
     frame $card.buttons
     ztk::class $card.buttons add clear
-    grid $card.buttons -row 3 -column 0 -columnspan 3 -sticky ew -padx 20 -pady {10 16}
+    grid $card.buttons -row 3 -column 0 -columnspan 3 -sticky ew -padx $::screen::inside -pady {16 19}
     grid columnconfigure $card.buttons {0 1} -weight 1
     grid propagate $card 0
     # The edge that a finger pulls for more
@@ -537,18 +537,18 @@ proc pick::shape {on width} {
         $card.close configure -image icon-arrow0 -width 40 -height 40
         grid rowconfigure $card 0 -minsize [expr {$::hud::size - 1}]
         inset {*}$::pick::insets 1
-        grid configure $card.sub -padx 13 -pady {0 6}
-        grid configure $card.rows -padx {13 14} -columnspan 3
-        grid configure $card.buttons -padx 13 -pady {8 16}
+        grid configure $card.sub -padx $::screen::inside -pady {0 8}
+        grid configure $card.rows -padx $::screen::inside -columnspan 3
+        grid configure $card.buttons -padx $::screen::inside -pady {16 19}
     } else {
         place forget $card.close
         $card.close configure -image icon-close -width 44 -height 44
         grid $card.close -row 0 -column 1 -columnspan 2 -sticky ne -padx {4 1} -pady {8 0}
         grid rowconfigure $card 0 -minsize 0
-        grid configure $card.title -columnspan 1 -padx {20 0} -pady {8 0}
-        grid configure $card.sub -padx 20 -pady {0 8}
-        grid configure $card.rows -padx {20 8} -columnspan 2
-        grid configure $card.buttons -padx 20 -pady {10 16}
+        grid configure $card.title -columnspan 1 -padx [list $::screen::inside 0] -pady {8 0}
+        grid configure $card.sub -padx $::screen::inside -pady {0 8}
+        grid configure $card.rows -padx [list $::screen::inside 8] -columnspan 2
+        grid configure $card.buttons -padx $::screen::inside -pady {16 19}
         place forget $card.grab
     }
     # The rows have another width now.
@@ -562,7 +562,7 @@ proc pick::inset {left right {now 0}} {
     if {!$now && $insets eq [list $left $right]} return
     set insets [list $left $right]
     place $card.close -relx 1 -x [expr {-3 - $right}] -y [expr {$::hud::size / 2}] -anchor e
-    grid configure $card.title -columnspan 3 -padx [list [expr {13 + $left}] [expr {37 + $right}]] -pady 0
+    grid configure $card.title -columnspan 3 -padx [list [expr {$::screen::inside + $left}] [expr {37 + $right}]] -pady 0
 }
 
 # The heights of the form at the top: the upper half, and all that has room
@@ -597,17 +597,17 @@ proc pick::form {aside} {
     variable form
     # Beside the buttons the first column is narrow. The name has the whole width there, but for
     # the cross.
-    grid configure $card.title -columnspan [expr {$aside ? 4 : 1}] -padx [list 20 [expr {$aside ? 60 : 0}]]
+    grid configure $card.title -columnspan [expr {$aside ? 4 : 1}] -padx [list $::screen::inside [expr {$aside ? 60 : 0}]]
     if {$form == $aside} return
     set form $aside
     if {$aside} {
-        grid $card.buttons -row 2 -column 3 -columnspan 1 -sticky sew -padx {8 20} -pady {0 16}
+        grid $card.buttons -row 2 -column 3 -columnspan 1 -sticky sew -padx [list 8 $::screen::inside] -pady {0 19}
         grid configure $card.close -columnspan 3
         grid configure $card.sub -columnspan 4
-        grid configure $card.rows -pady {0 16}
+        grid configure $card.rows -pady {0 19}
         grid columnconfigure $card.buttons 0 -minsize 140
     } else {
-        grid $card.buttons -row 3 -column 0 -columnspan 3 -sticky ew -padx 20 -pady {10 16}
+        grid $card.buttons -row 3 -column 0 -columnspan 3 -sticky ew -padx $::screen::inside -pady {16 19}
         grid configure $card.close -columnspan 2
         grid configure $card.sub -columnspan 3
         grid configure $card.rows -pady 0
@@ -639,7 +639,7 @@ proc pick::Buttons {} {
     # "Copied" is wider than "Copy". Its room is there from the start, so "Next" keeps its size.
     # In a low window the two stand below each other, and the rows need the width.
     set text [$card.copy cget -text]
-    set room [expr {$form || $text eq "" ? 0 : 6 + [winfo reqwidth $card.copy] + [font measure [letters 17 bold] Copied] - [font measure [letters 17 bold] $text]}]
+    set room [expr {$form || $text eq "" ? 0 : 4 + [winfo reqwidth $card.copy] + [font measure [letters 17 bold] Copied] - [font measure [letters 17 bold] $text]}]
     grid columnconfigure $card.buttons 1 -weight [expr {!$short}] -minsize $room
     if {[llength $things] < 2} {
         grid $card.copy -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew
@@ -647,8 +647,8 @@ proc pick::Buttons {} {
         grid $card.next -in $card.buttons -row 0 -column 0 -columnspan 2 -sticky ew -pady {0 8}
         grid $card.copy -in $card.buttons -row 1 -column 0 -columnspan 2 -sticky ew
     } else {
-        grid $card.next -in $card.buttons -row 0 -column 0 -sticky ew -padx {0 6}
-        grid $card.copy -in $card.buttons -row 0 -column 1 -sticky ew -padx {6 0}
+        grid $card.next -in $card.buttons -row 0 -column 0 -sticky ew -padx {0 4}
+        grid $card.copy -in $card.buttons -row 0 -column 1 -sticky ew -padx {4 0}
     }
     raise $card.next
     raise $card.copy

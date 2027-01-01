@@ -564,7 +564,7 @@ proc noaa::Map {w} {
         ztk::class $b.mark add watermark
         foreach x [list $b $b.mark] { bind $x <ButtonRelease-1> [list noaa::Touch $id %W %x %y]; $x configure -cursor hand2 }
     }
-    place $w.states -x 20 -y 6
+    place $w.states -x $::screen::inside -y 6
     # These are never shown. They tell `Lay` how high the foot is with its button.
     label $w.line -text "1 chart"
     ztk::class $w.line add sub
@@ -604,7 +604,7 @@ proc noaa::Lay {w} {
         $c configure -width $size -height $h
         set n 0
         foreach points [list {*}[dict get $coast $part land] {*}[dict get $coast $part lake]] { $c coords [incr n] [lmap v $points { expr {$v * $size / 1000.0} }] }
-        if {$part ne "states"} { place $c -x [expr {20 + $x}] -y [expr {6 + $high - $small}]; raise $c; incr x [expr {$size + 3}] }
+        if {$part ne "states"} { place $c -x [expr {$::screen::inside + $x}] -y [expr {6 + $high - $small}]; raise $c; incr x [expr {$size + 3}] }
         foreach r [::lookout::noaa regions] {
             if {[dict get $r panel] ne $part} continue
             lassign [dict get $boxes [dict get $r id]] west south east north

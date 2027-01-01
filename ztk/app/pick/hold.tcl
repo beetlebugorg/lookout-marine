@@ -81,11 +81,11 @@ proc hold::Open {what} {
         if {$text eq ""} continue
         label .hold.$part -text $text -anchor w -justify left -wraplength [expr {[letters::huge] ? min(420, [winfo width .] - 60) : 250}]
         ztk::class .hold.$part add $class
-        grid .hold.$part -row [incr row] -sticky w -padx 14 -pady [expr {$row ? {2 0} : {10 0}}]
+        grid .hold.$part -row [incr row] -sticky w -padx $::screen::inside -pady [expr {$row ? {2 0} : {15 0}}]
     }
     frame .hold.work
     ztk::class .hold.work add clear
-    grid .hold.work -row [incr row] -sticky ew -padx 4 -pady {4 4}
+    grid .hold.work -row [incr row] -sticky ew -padx 7 -pady {8 7}
     grid columnconfigure .hold 0 -weight 1
     if {$mark eq ""} {
         set marker [list marker plus Marker [list ::lookout::marker add {*}$at -command chart::Marked]]
