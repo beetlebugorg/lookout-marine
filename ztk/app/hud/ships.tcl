@@ -193,7 +193,8 @@ proc ships::Write {} {
     set now $new
     lassign $now state who text sub count
     hud::Set $part.who -text $who
-    hud::Set $part.text -text $text
+    # Below the name "AIS" the word does not stand again. A narrow bar has no name.
+    hud::Set $part.text -text [expr {$narrow ? $text : [string map {"AIS lost" Lost "No AIS data" "No data" "No AIS targets" "No targets" "Ships are off" Off} $text]}]
     # In the bar of a wide window the last line has both.
     if {$narrow} { hud::Set $part.count -text $count } else {
         if {$sub ne "" && $count ne ""} { set sub "in $sub · $count" } elseif {$count ne ""} { set sub "$count [expr {$count == 1 ? {ship} : {ships}}]" }
