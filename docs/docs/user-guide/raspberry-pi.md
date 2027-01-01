@@ -36,7 +36,7 @@ folder of the file, and type this with the name of your file:
 sudo apt install ./lookout-marine_VERSION_arm64.deb
 ```
 
-The package has 14 MB and brings all five plugins. `lookout-marine` starts the app. It puts
+The package has 14 MB and brings all six plugins. `lookout-marine` starts the app. It puts
 **Lookout Marine** into the menu of a desktop too.
 
 ## Going through the first start
