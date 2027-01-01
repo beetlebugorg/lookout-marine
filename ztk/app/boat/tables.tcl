@@ -173,7 +173,7 @@ proc table::Page {} {
     if {$next eq ""} { set early 1; set opened [clock milliseconds]; set next [after idle table::Ask] }
     if {$rows eq "" && $early} return
     if {!$watched && !$early} {
-        page::state "Nobody looks for a collision" "Is the plugin \"Ships (AIS)\" on, and may it raise alarms?" Off bad
+        page::state "Nobody looks for a collision" "Is the plugin \"AIS\" on, and may it raise alarms?" Off bad
         page::to Plugins "" "" {page::go Plugins}
     }
     if {$rows eq ""} {

@@ -2862,7 +2862,7 @@ test plugin.list-1 {a plugin that stopped says why} -body {
     guest::offer {id org.example.tides name Tides version 2.1 origin installed} ""
     page::open Plugins
     set word {name { dict get [ztk::accessible [drive::find $name -role button]] -description }}
-    list [apply $word "Ships (AIS)"] [apply $word Laylines] [drive::sees "Part of Lookout. It had a fault."] [drive::sees "Version 2.1. You installed it."]
+    list [apply $word "AIS plugin"] [apply $word Laylines] [drive::sees "Part of Lookout. It had a fault."] [drive::sees "Version 2.1. You installed it."]
 } -result {On Stopped 1 1}
 
 test boat.connections-6 {the state of a connection is in the words of a sailor} -body {
@@ -2877,7 +2877,7 @@ unpacked
 test plugin.grants-1 {a right goes off, and the page says so} -body {
     screen_on phone
     page::open Plugins
-    drive::click "Ships (AIS)" -role button
+    drive::click "AIS plugin" -role button
     # Its settings come first.
     flex scroll .page.view 0 2000
     drive::click "Read the ships around you." -role "check box"
@@ -3023,7 +3023,7 @@ test plugin.notice-2 {a plugin of the app that warns comes before what always st
     lappend out [lindex [hud::Status] 0]
     hud::status old ""
     lappend out [lindex [hud::Status] 0]
-} -result {{No ships heard for 4 min} Plugins {Old charts may be missing a danger} {Plugin Ships (AIS): No ships heard for 4 min}}
+} -result {{No ships heard for 4 min} Plugins {Old charts may be missing a danger} {Plugin AIS: No ships heard for 4 min}}
 
 test plugin.notice-3 {a plugin that is off says nothing, long words end, and the page of the plugin has them} -body {
     screen_on phone
@@ -3035,7 +3035,7 @@ test plugin.notice-3 {a plugin that is off says nothing, long words end, and the
     says org.beetlebug.ais notice "No ships heard for 3 min"
     page::open Plugins
     update
-    drive::click "Ships (AIS)" -role button
+    drive::click "AIS plugin" -role button
     lappend out [drive::sees On] [drive::sees "Part of Lookout. No ships heard for 3 min."]
 } -result {{} 60 {} 1 1}
 

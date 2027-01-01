@@ -610,6 +610,14 @@ proc page::Press {control w x y} {
     if {[Inside $w $x $y]} { $control invoke }
 }
 
+# In a wide window the list of the settings stands beside a page. When a row has the same
+# name as one of its pages, a screen reader says SAYS for the control of the row.
+proc page::apart {kind name says} {
+    variable sections
+    variable rows
+    if {[dict exists $sections $name]} { ztk::accessible [dict get $rows [list $kind $name]].c -name $says }
+}
+
 proc page::on {name sub is command {more ""}} {
     variable value
     lassign [Named on $name $sub] w new

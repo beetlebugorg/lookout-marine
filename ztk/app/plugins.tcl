@@ -375,6 +375,7 @@ proc plugin::List {} {
     foreach p $all {
         lassign [Works $p] word sign why
         page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Opens [dict get $p id]]
+        page::apart to [dict get $p name] "[dict get $p name] plugin"
     }
     page::buttons [list [list "Install a plugin…" plugin::Choose]]
 }

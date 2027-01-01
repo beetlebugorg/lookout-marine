@@ -825,7 +825,7 @@ test guest-44 {the first fault of the ships stands on the chart before all other
     soon "No own course: no collision alarm" says_ships
     plugin::Hear; update
     lappend all [lindex [hud::Status] 0]
-} -cleanup { proc guest::Works {id} $was; set ::guest::pauses {1000 5000 30000}; hud::status old ""; hud::status silent ""; unplug } -result {{1 targets, 1 in CPA alarm} {Old charts can miss a danger} {Ships (AIS) stopped: no alarm from it now} {Old charts can miss a danger} {1 targets, 1 in CPA alarm} {No own course: no collision alarm}}
+} -cleanup { proc guest::Works {id} $was; set ::guest::pauses {1000 5000 30000}; hud::status old ""; hud::status silent ""; unplug } -result {{1 targets, 1 in CPA alarm} {Old charts can miss a danger} {AIS stopped: no alarm from it now} {Old charts can miss a danger} {1 targets, 1 in CPA alarm} {No own course: no collision alarm}}
 
 test guest-39 {an alarm that the core has no room for tries again, and the end of its reason ends that} -setup {
     bare {rights alarm}
