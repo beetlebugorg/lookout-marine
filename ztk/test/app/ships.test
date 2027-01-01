@@ -29,7 +29,7 @@ test ships.words-1 {the closest pass with its word, its time, and how many ships
     set out [list [says_now] [dict get [ztk::accessible .bar.ships.text] -name]]
     wm geometry . 1280x800; drive::Settle
     lappend out [lrange [says_now] 0 2]
-} -result {{Ships {Pass 0.40 nm} {12 min} 2} {Closest pass 0.40 nm, in 12 min, 2 ships} {Ships {Pass 0.40 nm} {in 12 min · 2}}}
+} -result {{AIS {Pass 0.40 nm} {12 min} 2} {Closest pass 0.40 nm, in 12 min, 2 ships} {AIS {Pass 0.40 nm} {in 12 min · 2}}}
 
 test ships.words-2 {a ship close by whose pass nobody knows goes before one that passes farther away} -body {
     set out {}
@@ -40,7 +40,7 @@ test ships.words-2 {a ship close by whose pass nobody knows goes before one that
 test ships.words-3 {an alarm goes before all others, and it is red} -body {
     fleet 390x844 [list [ship 3 "" 899000003 90 "" "" unknown] [ship 4 OCEAN 899000004 1700 400 250 ahead alarm]]
     list [says_now] [expr {"danger" in [ztk::class .bar.ships.text]}] [dict get [ztk::accessible .bar.ships.text] -name]
-} -result {{Ships {Pass 0.22 nm} {4 min} 2} 1 {Alarm. Closest pass 0.22 nm, in 4 min, 2 ships}}
+} -result {{AIS {Pass 0.22 nm} {4 min} 2} 1 {Alarm. Closest pass 0.22 nm, in 4 min, 2 ships}}
 
 # {WHAT IT SAYS} RED {FOR A SCREEN READER} with the rows, on a phone and on a computer
 proc both {rows reports} {
@@ -64,14 +64,14 @@ test ships.distress-2 {after the receiver went silent the person stays, with the
 
 test ships.distress-3 {a beacon in a test is neither a ship nor an alarm, and a silent one is AIS lost} -body {
     list [both [list [last 7 972899001 "" ""]] $::live] [lindex [both [list [last 7 972899001 old 240]] {value 0 age 240 state lost}] 0 0]
-} -result {{{{{Only a test} {Test beacon} {} {}} 0 {Test beacon}} {{{Only a test} {Test beacon} {} {}} 0 {Test beacon}}} {Ships {AIS lost} {4 min} {}}}
+} -result {{{{{Only a test} {Test beacon} {} {}} 0 {Test beacon}} {{{Only a test} {Test beacon} {} {}} 0 {Test beacon}}} {AIS {AIS lost} {4 min} {}}}
 
 test ships.distress-4 {a ship that must be met comes first, and one that went silent in its alarm has its age and no pass} -body {
     set gate [ship 4 OCEAN 899000004 1700 400 250 ahead alarm]
     set silent $gate
     dict set silent cells [linsert [dict get $gate cells] end 150]
     list [lindex [both [list $gate [last 7 972899001 alarm ""]] $::live] 0 0] [lindex [both [list $silent] $::live] 0]
-} -result {{Ships {Pass 0.22 nm} {4 min} 1} {{Ship {Ship 2 min ago} {0.92 nm} {}} 1 {Alarm. Ship, 0.92 nm, heard 2 min ago}}}
+} -result {{AIS {Pass 0.22 nm} {4 min} 1} {{Ship {Ship 2 min ago} {0.92 nm} {}} 1 {Alarm. Ship, 0.92 nm, heard 2 min ago}}}
 
 test ships.words-4 {no ship never reads like an all clear: each reason has its own words} -body {
     set out {}
@@ -82,7 +82,7 @@ test ships.words-4 {no ship never reads like an all clear: each reason has its o
         lappend out [string trim [join [says_now]]]
     }
     set out
-} -result {{Ships No AIS data} {Ships No AIS targets} {Ships AIS lost 4 min}}
+} -result {{AIS No AIS data} {AIS No AIS targets} {AIS AIS lost 4 min}}
 
 test ships.words-5 {when the reports stop, the old pass goes, but not while a ship at anchor is only between two of its reports} -body {
     set out {}
@@ -100,7 +100,7 @@ test ships.words-6 {a buoy and a coast station are no ships, and an old ship has
     set out [list [lindex [says_now] 1]]
     fleet 390x844 [list [ship 1 OLD 899000001 100 50 60 ahead old] $::anne]
     lappend out [says_now]
-} -result {{No AIS targets} {Ships {Pass 1.13 nm} {24 min} 2}}
+} -result {{No AIS targets} {AIS {Pass 1.13 nm} {24 min} 2}}
 
 test ships.words-7 {with no position of the boat there is no distance, and with the plugin off it says so} -body {
     fleet 390x844 [list [ship 1 A 899000001 "" "" "" unknown] [ship 2 B 899000002 "" "" "" unknown]]
@@ -220,7 +220,7 @@ test bar.page-1 {the settings have a switch for each part of the bar, and the la
     fleet 1280x800 [list $::pilot] setup_bar speed
     page::open Settings; page::Choose "Boat bar"; drive::Settle
     set out {}
-    foreach name {"Closest ship" Position "Speed over ground" Depth "Day and night"} { if {$name eq "Day and night"} { bar::Set light 1; drive::Settle; lappend out $::core::setup_bar; continue }; drive::click $name -role "check box"; drive::Settle; lappend out $::core::setup_bar }
+    foreach name {AIS Position "Speed over ground" Depth "Day and night"} { if {$name eq "Day and night"} { bar::Set light 1; drive::Settle; lappend out $::core::setup_bar; continue }; drive::click $name -role "check box"; drive::Settle; lappend out $::core::setup_bar }
     bar::Auto; drive::Settle
     lappend out $::core::setup_bar
 } -result {speed,noships speed,noships,nofix speed,noships,nofix speed,depth,noships,nofix speed,depth,light,noships,nofix {}}
