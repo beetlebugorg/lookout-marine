@@ -104,14 +104,16 @@ proc scales::form {narrow {pad 0}} {
         grid $part.edge -row 0 -column 1 -sticky ns
     } else {
         grid $part.who -row 0 -column 0 -sticky w -padx {12 6} -pady [list $pad 0]
-        grid $part.text -row 1 -column 0 -sticky w -padx {12 6}
+        grid $part.text -row 1 -column 0 -sticky ew -padx {12 6}
     }
     grid rowconfigure $part 0 -weight $narrow
     grid columnconfigure $part 0 -weight 1
+    if {!$narrow} Fit
 }
 
 # The scale of a whole ocean has ten letters, so it gets smaller ones.
-proc scales::Fit {} { variable part; Within [expr {[winfo width $part] - 16}] 11 }
+# Its cell has one width for each scale: a wider one moves all numbers beside it at a zoom.
+proc scales::Fit {} { Within [expr {int([hud::across scale]) - 18}] 11 }
 # 1 when the text has room in WIDTH, with letters of LEAST points or more
 proc scales::Within {width least} {
     variable part
