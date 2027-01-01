@@ -425,9 +425,7 @@ proc pick::Fill {} {
     # The title says the name already.
     dict set known rows [lmap r [dict get $known rows] { if {[dict get $r label] eq "Name" && [dict get $r value] eq [dict get $known title]} continue; set r }]
     Title $known
-    variable form
-    variable wide
-    $card.sub configure -text [dict get $known subtitle] -wraplength [expr {($form ? 520 : $wide) - 2 * $::screen::inside - 2}]
+    $card.sub configure -text [dict get $known subtitle]
     if {[dict get $known subtitle] eq ""} { grid remove $card.sub } else { grid $card.sub }
     set t $card.rows
     $t configure -state normal

@@ -1166,8 +1166,8 @@ proc screen::Under {x y room above} {
     } elseif {[winfo exists .report.close] && $::pick::top && $::pick::wide <= $room} { set room [expr {max(min($room, 370), $::pick::wide)}] }
     pick::shape 1 $room
     pick::inset 0 0
-    .report.title configure -wraplength [expr {$room - 52}]
-    .report.sub configure -wraplength [expr {$room - 28}]
+    .report.title configure -wraplength [expr {$room - $::screen::inside - 39}]
+    .report.sub configure -wraplength [expr {$room - 2 * $::screen::inside - 2}]
     # The words stand where the line has them.
     grid rowconfigure .report 0 -minsize [expr {$::hud::size - 1}]
     set need [pick::need $room]

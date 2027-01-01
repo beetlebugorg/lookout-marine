@@ -393,7 +393,7 @@ proc page::Sign {sign} {
     ztk::class $w.sign add sign
     place $w.sign -x $::screen::inside -rely 0.5 -y -1 -anchor w
     bind $w.sign <ButtonRelease-1> [list page::Press $w.c %W %x %y]
-    set value($w,left) 60
+    set value($w,left) [expr {$::screen::inside + 40}]
     Form $w
 }
 page::define Settings page::List
