@@ -264,6 +264,9 @@ proc guest::Stopped {id} {
     variable stopped
     if {![dict exists $stopped $id]} { return 0 }
     page::state "[Name $id] had a fault" "It stopped, and the rest of the app goes on." Off bad
+    # Its author reads the error. For others it is only an error in its script.
+    variable all
+    if {[dict exists $all $id] && [dict get $all $id origin] eq "developer"} { page::say [dict get $stopped $id] }
     page::buttons [list [list "Start it again" [list guest::Again $id] main]]
     return 1
 }
