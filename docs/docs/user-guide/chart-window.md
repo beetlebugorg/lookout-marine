@@ -78,9 +78,12 @@ The bar shows the closest ship as soon as your boat hears one. Press it for the
 | Red letters | A ship is in the [collision alarm](ais-traffic.md#setting-the-collision-alarm). |
 | **Person in the water**, 0.40 nm | Somebody in need, and how far away. A rescue transmitter and an emergency beacon have their own words. |
 | 0.40 nm, **heard 4 min ago** | The last place of somebody in need, or of a ship in the alarm, that went silent. |
-| **No AIS targets** | Your receiver sends, and it hears no ship. |
-| **AIS lost** | No report came for 3 minutes or more. Ships can be there. |
-| **No AIS data** | Nothing was heard since the start. Press it to connect a receiver. |
+| **No targets** | Your receiver sends, and it hears no ship. |
+| **Lost** | No report came for 3 minutes or more. Ships can be there. |
+| **No data** | Nothing was heard since the start. Press it to connect a receiver. |
+
+A narrow bar has no name above these words, so it shows **No AIS targets**, **AIS lost**, and
+**No AIS data**.
 
 Many boats have no AIS, so keep a lookout with your eyes too.
 
