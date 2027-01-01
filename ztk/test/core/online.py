@@ -10,7 +10,7 @@ of /broken.json do not come, and /gap.json has one hole in each 16 tiles. /spy.j
 /signs.json has a red sign, a green name, a blue circle, and a black border on each tile.
 /satellite/tiles.json is a TileJSON, and /satellite/moved.json an address that
 moved to it. They have a folder of their own, because the core takes a style.json
-beside a TileJSON. With the file DIR/slow, a tile takes 5 seconds,
+beside a TileJSON. With the file DIR/slow, a tile takes 8 seconds,
 and with DIR/stuck it gets no answer until that file is gone, for 60 seconds at most."""
 import http.server
 import json
@@ -196,7 +196,7 @@ class Service(http.server.BaseHTTPRequestHandler):
                     break
                 time.sleep(0.1)
             if os.path.exists(os.path.join(here, "slow")):
-                time.sleep(5)
+                time.sleep(8)
             kind, z, x, y = self.path[1:-4].split("/")
             self.answer(200, png(int(z), int(x), int(y), kind == "red"), "image/png")
         else:
