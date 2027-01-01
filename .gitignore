@@ -47,3 +47,4 @@ _site/
 .fm-cache/
 LookoutMarine-*.tar.gz
 lookout-marine_*.deb
+LookoutMarine-*.flatpak

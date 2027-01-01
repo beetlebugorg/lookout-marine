@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.beetlebug.LookoutMarine</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Lookout Marine</name>
+  <summary>Nautical charts, own ship, and the ships around you</summary>
+  <description>
+    <p>Lookout Marine is a chart plotter for S-57 and S-101 charts. It shows your boat and the ships around it, and it has plugins for AIS, NMEA 0183, and Signal K.</p>
+  </description>
+  <developer id="org.beetlebug"><name>Jeremy Collins</name></developer>
+  <launchable type="desktop-id">org.beetlebug.LookoutMarine.desktop</launchable>
+  <url type="homepage">https://github.com/beetlebugorg/lookout-marine</url>
+  <url type="bugtracker">https://github.com/beetlebugorg/lookout-marine/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

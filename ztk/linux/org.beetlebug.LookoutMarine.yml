@@ -1,0 +1,41 @@
+# The Flatpak of Lookout. scripts/package-flatpak.sh builds it from the archive
+# of scripts/package-linux.sh, so the .deb and the Flatpak hold the same program.
+id: org.beetlebug.LookoutMarine
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+command: lookout-marine
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # The chart is drawn with Vulkan.
+  - --device=dri
+  # Charts of NOAA, online charts, and the instruments of the boat.
+  - --share=network
+  # The sound of an alarm.
+  - --socket=pulseaudio
+# There is no --filesystem: on Wayland the portal of the desktop gives Lookout the
+# files and the folders that a person chooses. On X11, ztk shows a dialog of its
+# own, which sees no file of the person in the sandbox, so there they open no chart
+# of their own yet.
+build-options:
+  strip: false
+  no-debuginfo: true
+modules:
+  - name: lookout-marine
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/bin /app/lib /app/share
+      - cp -R usr/lib/lookout-marine /app/lib/
+      - ln -s ../lib/lookout-marine/lookout /app/bin/lookout-marine
+      - cp -R usr/share/applications usr/share/icons /app/share/
+      - install -Dm644 usr/share/doc/lookout-marine/copyright /app/share/licenses/org.beetlebug.LookoutMarine/copyright
+      - install -Dm644 org.beetlebug.LookoutMarine.metainfo.xml -t /app/share/metainfo
+    sources:
+      # The script puts both files beside this one.
+      - type: archive
+        path: lookout-marine.tar.gz
+        strip-components: 0
+      - type: file
+        path: org.beetlebug.LookoutMarine.metainfo.xml
