@@ -1,7 +1,8 @@
 # The first program of single.sh: it takes one start of the app, and no other.
 source [file join [file dirname [info script]] ../../app/single.tcl]
 namespace eval window { proc front {} { incr ::front } }
-namespace eval chart { proc Given files { set ::got $files } }
+# No Flatpak here, so each chart needs its file.
+namespace eval chart { proc Given files { set ::got $files }; proc Alone file { return 0 } }
 proc want {what is should} { if {$is ne $should} { puts "$what: $is, and not $should"; exit 1 } }
 set front 0
 lassign $argv folder chart
