@@ -40,6 +40,8 @@ fn start(part: []const u8) void {
     commands("lookout", boat, "") catch @panic("no memory");
     if (std.mem.eql(u8, part, "panel")) commands("tk", tk, "") catch @panic("no memory");
     run(@embedFile("lookout.tcl"));
+    // A connection belongs to the part that always runs.
+    if (std.mem.eql(u8, part, "work")) run(@embedFile("links.tcl"));
     run(boat.script(gpa.alloc(u8, 1 << 20) catch @panic("no memory")));
     run(if (std.mem.eql(u8, part, "panel")) "lookout::Start panel" else "lookout::Start work");
 }

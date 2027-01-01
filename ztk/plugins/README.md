@@ -12,6 +12,7 @@
 | `make.sh` | Builds a plugin from a folder, and its package |
 | `reference.tcl` | Writes the reference page of the guide from the WIT file |
 | `ring/` | The first plugin of the guide. It is no part of the app |
+| `tcl/` | The module that runs a plugin in Tcl, and three plugins: `ring`, `test-boat`, and `sounder`. `tcl/links.tcl` is `lookout::links`, as `lookout/links.zig` is for Zig. `zig build` in `tcl/` writes `../app/guests/tcl.wasm` |
 | `lookout.tcl`, `lookout/` | Writes the Zig module from the two WIT files, with their comments |
 | `wind/` | The wind panel, 110 lines. `../app/guests` has its module and its manifest |
 | `laylines/` | The laylines, 98 lines |

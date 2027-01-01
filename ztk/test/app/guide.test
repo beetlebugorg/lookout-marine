@@ -1,6 +1,7 @@
 #: allow thread file channels package
 # The guide for who writes a plugin (docs/docs/developer-guide/plugins) says what is true.
 source [file join [file dirname [file normalize [info script]]] screen.tcl]
+source [file join [file dirname [file normalize [info script]]] plugin.tcl]
 # These files are no part of the app, so they come from the disk: run the tests in the
 # folder ztk.
 set here [pwd]
@@ -22,6 +23,7 @@ test guide-2 {the plugins of the guide are the ones that the other tests run} -b
         build-your-first.md json 1 tcl/test-boat/manifest.json
         build-your-first.md tcl 1 tcl/test-boat/main.tcl
         zig.md json 0 ring/manifest.json
+        data.md json 0 tcl/sounder/manifest.json
         zig.md zig 0 ring/main.zig
     } { if {[lindex [blocks $page $kind] $n] eq [guest::Read [file join $here plugins $file]]} continue; set file }
 } -result {}
@@ -65,3 +67,49 @@ test guide-7 {the module lookout has the functions of the ztk that runs, with th
     }
     list $wrong [lmap name [dict keys $::ztk::wasm::imports] { if {$name in $names} continue; set name }]
 } -result {{} {}}
+
+test guide-8 {a plugin in Tcl keeps its connections with lookout::links, as one in Zig does} -setup {
+    proc sounder {item} {
+        core::screen
+        set ::source org.example.sounder
+        set ::way tcp
+        foreach id [dict keys $::guest::works] { guest::Rest $id }
+        foreach v {watches stopped statuses places stores chosen allowed sources} { set ::guest::$v {} }
+        set folder [file join $::here plugins/tcl/sounder]
+        set plugin [ztcl::json parse [guest::Read [file join $folder manifest.json]]]
+        dict set ::guest::chosen $::source connections [list $item]
+        guest::offer [dict replace $plugin origin bundled script [guest::Read [file join $folder main.tcl]]] [module tcl]
+        set ::core::calls {}
+        guest::Work $::source
+        set ::link [dialed 1]
+    }
+    proc depths {} { lmap c [asked publish] { regexp {"value":([^,]*)} $c - v; set v } }
+    set item {id a name "" host 10.0.0.5 port 10110 enabled 1}
+    sounder $item
+} -body {
+    set all [list [lrange [lindex [asked tcp] 0] 1 2]]
+    hears opened
+    lappend all [soon running { lindex [stated a] 0 }]
+    # A line in two pieces, one that is no number, and the rest of a line
+    hears data "4.2\r\n3."
+    hears data "9\nno bottom\n7.7"
+    lappend all [soon {4.2 3.9} depths]
+    # In one piece, as a beat can come between two
+    hears data "\n\n\n7.7"
+    lappend all [soon {running {2 msg/s}} { stated a }] [soon {running {1 of 1 connected, 2 msg/s}} { stated main }]
+    # The end dials again, and a new name does not. The half line of before is gone.
+    hears closed
+    lappend all [soon waiting { lindex [stated a] 0 }]
+    set ::link [dialed 2]
+    hears opened
+    hears data "1\n"
+    lappend all [lindex [soon {4.2 3.9 7.7 1.0} depths] end]
+    guest::Choose $::source connections [list [dict replace $item name Bow]]
+    guest::Choose $::source connections [list [dict replace $item name Bow host 10.0.0.6]]
+    dialed 3
+    lappend all [lindex [asked tcp] end 1] [llength [asked tcp]]
+    guest::Choose $::source connections [list [dict replace $item enabled 0]]
+    lappend all [soon {waiting {It is off}} { stated a }]
+    guest::Choose $::source connections {}
+    lappend all [soon {waiting {It has no connection}} { stated main }] [dict exists $::guest::stopped $::source]
+} -cleanup { unplug; rename sounder ""; rename depths "" } -result {{10.0.0.5 10110} running {4.2 3.9} {running {2 msg/s}} {running {1 of 1 connected, 2 msg/s}} waiting 1.0 10.0.0.6 3 {waiting {It is off}} {waiting {It has no connection}} 0}
