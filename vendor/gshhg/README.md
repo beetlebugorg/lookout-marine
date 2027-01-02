@@ -2,7 +2,7 @@
 
 `coastline.geojson` is a low-resolution extract of the Global Self-consistent, Hierarchical, High-resolution Geography Database (GSHHG). It holds 10,107 polygons: `level` 1 is the land/ocean boundary, `level` 2 is the lake/land boundary.
 
-`tools/basemap.zig` bakes it into `basemap.pmtiles`, the vector tiles the core embeds. That archive is committed beside it; `zig build basemap` writes it again after a change to the data or the baker.
+`tools/basemap.zig` bakes it into `basemap.pmtiles`, the vector tiles the core embeds. That archive is committed beside it; `zig build basemap` writes it again after a change to the data or the baker. The bake adds the printed edge of the chart at 84° N and 77° S in layers of its own (`edge` and `edge-text`), and changes no line of the coast.
 
 ## Source
 

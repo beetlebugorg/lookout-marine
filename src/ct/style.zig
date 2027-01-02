@@ -607,6 +607,19 @@ test "the basemap splices above the background and below the chart" {
     try std.testing.expect(coast < depare);
 }
 
+test "the edge of the chart lies over the coastline and under the chart" {
+    const json = try basemap.layersJson(std.testing.allocator, cc.TILE57_SCHEME_DAY);
+    defer std.testing.allocator.free(json);
+    // The layers come with a comma at the end, for the splice.
+    const whole = try std.fmt.allocPrint(std.testing.allocator, "[{s}]", .{json[0 .. json.len - 1]});
+    defer std.testing.allocator.free(whole);
+    const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, whole, .{});
+    defer parsed.deinit();
+    const want = [_][]const u8{ "basemap-land", "basemap-lake", "basemap-coast", "basemap-edge-paper", "basemap-edge-rule", "basemap-edge-text" };
+    try std.testing.expectEqual(want.len, parsed.value.array.items.len);
+    for (want, parsed.value.array.items) |id, layer| try std.testing.expectEqualStrings(id, layer.object.get("id").?.string);
+}
+
 test "the basemap dims with the colour scheme" {
     // A night chart with daylight-grey land in it costs the dark adaptation
     // the palette exists to protect.

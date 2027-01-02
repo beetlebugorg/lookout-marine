@@ -14,6 +14,11 @@
 //! instead would render the tile's clip edges too, which reads as a grid of
 //! straight lines across open water.
 //!
+//! `edge` is the printed edge of the chart, at the top and the bottom of the world: paper
+//! outside of the map, and the border with a black or white piece for each 5 degrees of
+//! longitude. `edge-text` has the degrees beside it. It is a part of the map, so it moves,
+//! turns and grows with the chart. There are no edges at the sides, as the world goes on there.
+//!
 //! Geometry below a display pixel is dropped rather than encoded, which is
 //! what keeps the world at z0 to a few kilobytes.
 //!
@@ -39,6 +44,23 @@ const MAX_ZOOM: u8 = 5;
 /// units in one display pixel, so this is four pixels of area.
 const MIN_RING_AREA: i64 = 4 * @as(i64, tmath.PX) * @as(i64, tmath.PX);
 
+/// Where the map ends. The north is above the last land (83.7). In the south the coastline of
+/// Antarctica closes along a straight line from about 77.5 to 78.6, with sea behind it, so the
+/// map ends before that.
+const NORTH = 84.0;
+const SOUTH = -77.0;
+
+/// The sizes of the edge are in points at the lowest zoom of the app, where the world is
+/// 2048 points wide.
+const PT = 1.0 / 2048.0;
+const LINE = 1.0 * PT;
+const PIECE = 6.0 * PT;
+const TEXT_AT = 17.0 * PT;
+
+/// The levels of GSHHG are 1 and 2. These are ours.
+const PAPER: u8 = 101;
+const RULE: u8 = 102;
+
 /// One source polygon, projected to normalised web mercator once. Reprojecting
 /// per tile from there is a multiply, not a transcendental.
 const Poly = struct {
@@ -61,14 +83,14 @@ pub fn main(init: std.process.Init) !void {
     const raw = try std.Io.Dir.cwd().readFileAlloc(io, args[1], gpa, .limited(64 << 20));
     defer gpa.free(raw);
     const gzipped = raw.len > 2 and raw[0] == 0x1f and raw[1] == 0x8b;
-    const text = if (gzipped) try tiles.gzip.decompress(gpa, raw) else raw;
+    const text = if (gzipped) try tiles.gzip.decompress(gpa, raw, 64 << 20) else raw;
     defer if (gzipped) gpa.free(text);
 
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    const polys = try readPolys(arena, text);
+    const polys = try std.mem.concat(arena, Poly, &.{ try readPolys(arena, text), try edgePolys(arena) });
 
     var w = pmtiles.StreamWriter.init(gpa);
     defer w.deinit();
@@ -150,6 +172,57 @@ fn readPolys(arena: std.mem.Allocator, text: []const u8) ![]Poly {
     return out.toOwnedSlice(arena);
 }
 
+/// The paper and the black parts of both edges.
+fn edgePolys(arena: std.mem.Allocator) ![]Poly {
+    var out: std.ArrayList(Poly) = .empty;
+    for ([_]f64{ NORTH, SOUTH }) |lat| {
+        const y = tmath.lonLatToWorld(0, lat)[1];
+        const away: f64 = if (lat > 0) -1 else 1;
+        try out.append(arena, try rect(arena, PAPER, 0, 1, y, if (lat > 0) 0 else 1));
+        // A fine line, the pieces, and a fine line
+        const inner = y + away * LINE;
+        const outer = inner + away * PIECE;
+        try out.append(arena, try rect(arena, RULE, 0, 1, y, inner));
+        try out.append(arena, try rect(arena, RULE, 0, 1, outer, outer + away * LINE));
+        var n: usize = 0;
+        while (n < 72) : (n += 2) {
+            const x = @as(f64, @floatFromInt(n)) / 72.0;
+            try out.append(arena, try rect(arena, RULE, x, x + 1.0 / 72.0, inner, outer));
+        }
+    }
+    return out.toOwnedSlice(arena);
+}
+
+fn rect(arena: std.mem.Allocator, level: u8, x0: f64, x1: f64, ya: f64, yb: f64) !Poly {
+    const y0 = @min(ya, yb);
+    const y1 = @max(ya, yb);
+    const pts = try arena.dupe([2]f64, &.{ .{ x0, y0 }, .{ x1, y0 }, .{ x1, y1 }, .{ x0, y1 }, .{ x0, y0 } });
+    return .{ .level = level, .pts = pts, .min = .{ x0, y0 }, .max = .{ x1, y1 } };
+}
+
+/// The degrees beside both edges that stand in this tile. Each is in one tile only.
+fn edgeText(ta: std.mem.Allocator, z: u8, tx: u32, ty: u32) ![]mvt.Feature {
+    var out: std.ArrayList(mvt.Feature) = .empty;
+    const side = @as(u32, 1) << @intCast(z);
+    for ([_]f64{ NORTH, SOUTH }) |lat| {
+        const y = tmath.lonLatToWorld(0, lat)[1] + @as(f64, if (lat > 0) -1 else 1) * TEXT_AT;
+        if (tileIndex(y, side) != ty) continue;
+        var lon: i32 = -180;
+        while (lon < 180) : (lon += 20) {
+            const x = (@as(f64, @floatFromInt(lon)) + 180.0) / 360.0;
+            if (tileIndex(x, side) != tx) continue;
+            const text = try std.fmt.allocPrint(ta, "{d}\u{b0}{s}", .{
+                @abs(lon), if (lon == 0 or lon == -180) "" else if (lon < 0) "W" else "E",
+            });
+            const parts = try ta.alloc([]const mvt.Point, 1);
+            parts[0] = try ta.dupe(mvt.Point, &.{tmath.worldToTile(.{ x, y }, z, tx, ty, tmath.EXTENT)});
+            const props = try ta.dupe(mvt.Prop, &.{.{ .key = "text", .value = .{ .string = text } }});
+            try out.append(ta, .{ .geom_type = .point, .parts = parts, .properties = props });
+        }
+    }
+    return out.toOwnedSlice(ta);
+}
+
 /// One ring in normalised web-mercator, `shift` degrees of longitude along.
 fn project(arena: std.mem.Allocator, level: u8, lons: []const f64, lats: []const f64, shift: f64) !Poly {
     const pts = try arena.alloc([2]f64, lons.len);
@@ -172,6 +245,9 @@ fn num(v: std.json.Value) f64 {
         else => 0,
     };
 }
+
+const PAPER_PROPS = [_]mvt.Prop{.{ .key = "part", .value = .{ .string = "paper" } }};
+const RULE_PROPS = [_]mvt.Prop{.{ .key = "part", .value = .{ .string = "rule" } }};
 
 /// Write every non-empty tile of one zoom.
 fn bakeZoom(
@@ -229,6 +305,7 @@ fn bakeZoom(
         var land: std.ArrayList(mvt.Feature) = .empty;
         var lake: std.ArrayList(mvt.Feature) = .empty;
         var coast: std.ArrayList(mvt.Feature) = .empty;
+        var edge: std.ArrayList(mvt.Feature) = .empty;
         for (e.value_ptr.items) |pi| {
             const p = polys[pi];
             const proj = try projectRing(ta, p, z, tx, ty);
@@ -238,9 +315,17 @@ fn bakeZoom(
             if (ring.len != 0) {
                 const parts = try ta.alloc([]const mvt.Point, 1);
                 parts[0] = ring;
-                const feat: mvt.Feature = .{ .geom_type = .polygon, .parts = parts };
-                if (p.level == 1) try land.append(ta, feat) else try lake.append(ta, feat);
+                var feat: mvt.Feature = .{ .geom_type = .polygon, .parts = parts };
+                switch (p.level) {
+                    1 => try land.append(ta, feat),
+                    2 => try lake.append(ta, feat),
+                    else => |level| {
+                        feat.properties = if (level == PAPER) &PAPER_PROPS else &RULE_PROPS;
+                        try edge.append(ta, feat);
+                    },
+                }
             }
+            if (p.level > 2) continue;
 
             // The shoreline itself: the ring cut as a line, so a cut leaves a
             // gap at the tile edge rather than a segment along it.
@@ -252,12 +337,16 @@ fn bakeZoom(
                 try coast.append(ta, .{ .geom_type = .linestring, .parts = parts });
             }
         }
-        if (land.items.len == 0 and lake.items.len == 0 and coast.items.len == 0) continue;
+        if (land.items.len == 0 and lake.items.len == 0 and coast.items.len == 0 and edge.items.len == 0) continue;
 
         var layers: std.ArrayList(mvt.Layer) = .empty;
         if (land.items.len != 0) try layers.append(ta, .{ .name = "land", .features = land.items });
         if (lake.items.len != 0) try layers.append(ta, .{ .name = "lake", .features = lake.items });
         if (coast.items.len != 0) try layers.append(ta, .{ .name = "coast", .features = coast.items });
+
+        if (edge.items.len != 0) try layers.append(ta, .{ .name = "edge", .features = edge.items });
+        const degrees = try edgeText(ta, z, tx, ty);
+        if (degrees.len != 0) try layers.append(ta, .{ .name = "edge-text", .features = degrees });
 
         const bytes = try mvt.encode(gpa, .{ .layers = layers.items });
         defer gpa.free(bytes);
