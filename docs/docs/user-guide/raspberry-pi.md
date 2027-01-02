@@ -28,6 +28,11 @@ Weston. We did not try a Raspberry Pi 4, and not the desktop of Raspberry Pi OS.
 
 ## Installing the package
 
+:::note This page is about 1.0.0-beta1 and newer
+When the releases do not list 1.0.0-beta1 yet, [build Lookout from source](../developer-guide/building.md).
+The older releases, 0.3.0 and before, are another app that looks different.
+:::
+
 Download `lookout-marine_VERSION_arm64.deb` from the
 [releases](https://github.com/beetlebugorg/lookout-marine/releases). Open a terminal in the
 folder of the file, and type this with the name of your file:
