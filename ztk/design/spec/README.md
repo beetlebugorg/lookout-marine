@@ -7,7 +7,7 @@ A `.spec` file says how a part of Lookout looks. One command makes a PDF of it, 
 | `look.spec` | The colors by day, at dusk, and at night, the text sizes, the spaces, each control in each state, and the rules |
 | `scale.spec` | One screen: the window of the scale |
 | `charts.spec` | One screen: the page Charts, with each of its states |
-| `boat-bar.spec` | The two bars: the chart bar at the top, and the boat bar at the foot, also when the position is lost |
+| `boat-bar.spec` | The two bars: the chart bar at the top, and the boat bar at the foot, also when the position is lost, a person is in the water, or the AIS hears nothing |
 
 ## Make the PDF
 
@@ -38,6 +38,7 @@ The words of a page come from its `.spec` file. The line `state` below `screen` 
 - A bar has buttons and numbers: `number NAME: label "WORDS", value "5.2", room "00.0", unit "kn"`. `room` is the longest text that can come, so nothing moves. `age "40 s"` says that the number is old, and it leaves first when there is no room. `width 184` gives a button a fixed width. On the narrowest phone it gives up to 12 of it. `fill 180` gives a button all the room that the others leave, and at most 180, and its words are cut to fit. `done 40` draws a thin line at the foot of a button, as long as its share, and `lead "WORDS"` puts small words before its sign.
 - `two SIZE` after a bar gives it two lines of text on that size, and `lines "ONE" "TWO"` are the two lines of a button.
 - `hang NAME: under BAR, wide SIZE` has rows that hang from a bar: `strip NAME: sign SIGN, words "WORDS"`. `tag NAME: words "WORDS"` in a hang `above BAR` is a word that stands on a bar. `mark NAME: at X Y` is the cross on the chart, and for a finger it stands in the middle. `float NAME: at foot right` or `at X Y` has buttons and numbers that float over the chart, and `calm` gives them the colors of the rest.
+- `ruler NAME: words "200 m", long 30` is the line on the chart that shows a distance, at the right end above the bar at the foot. `state alarm` after a `strip` makes it red. `window NAME: above BUTTON` opens over the bar at the foot, and a row with `spare NUMBER` is there only while the bar has no room for that number. A row of a window can have `value "WORDS"` or `switch on` too.
 - `picture NAME` puts a small picture before the words of a row.
 - `table "TITLE" "HEAD" "HEAD"` writes what no picture shows, one line for each row.
 - `pair` is two buttons as wide as the card, and `answers` the two below a question. `label` stands above a card, and `note` below it.

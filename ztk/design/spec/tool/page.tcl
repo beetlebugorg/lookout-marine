@@ -238,14 +238,34 @@ proc real::hang {out name p kids size hand W H has} {
         lappend rows $n $w $h $in [dict exists $c below]; set most [expr {max($most, $w)}]; incr sum $h
     }
     if {[dict exists $p above]} { set b [dict get $out [dict get $p above]]; set x [expr {min([dict get $b x], $W - $ir - $most - $gap)}]; set y [expr {[dict get $b y] - $gap - $sum}]
-        if {[dict get $b kind] eq "bar"} { set x [dict get $b from]; set y [expr {[dict get $b y] - $sum}] }
+        if {[dict get $b kind] eq "bar"} { set x [expr {$full ? 0 : [dict get $b from]}]; set y [expr {[dict get $b y] - $sum}] }
     } else { set b [dict get $out [dict get $p under]]; set x 0; set y [expr {[dict get $b y] + [dict get $b h]}] }
     dict set out $name [box hang $x $y $most $sum "" "" {}]
     foreach {n w h in two} $rows {
-        dict set out $n [box [expr {[dict get $kids $n kind] eq "tag" ? "tag" : "strip"}] $x $y $w $h $name rest $in]; if {$two} { dict set out $n lines 2 }
+        dict set out $n [box [expr {[dict get $kids $n kind] eq "tag" ? "tag" : "strip"}] $x $y $w $h $name [state $has $n [dict get $kids $n]] $in]; if {$two} { dict set out $n lines 2 }
         if {[dict exists $p calm]} { dict set out $n calm 1 }
         incr y $h
     }
+    return $out
+}
+# The line that shows how long a distance is, on the chart itself and with no card. It stands at
+# the right end, above the bar at the foot, or the card at rest, and above each row that stands on it.
+proc real::ruler {out name p kids size hand W H has} {
+    variable safe; lassign $safe it ir ib il; set gap [spec::size small $hand]; set long [dict get $p long]; set words [dict get $p words]
+    set tw [text label $words]; set w [expr {$long + $gap + $tw + 6}]; set h 20; set foot [expr {$H - $ib}]; set right [expr {$W - $ir}]
+    dict for {n b} $out { if {[dict get $b kind] eq "bar" && [dict get $b y]} { set foot [dict get $b y]; set right [expr {min($right, [dict get $b to])}] } }
+    dict for {n b} $out { if {[dict get $b kind] in {hang float} && [dict get $b y] > $H / 2} { set foot [expr {min($foot, [dict get $b y])}] } }
+    set in {}; set low 15
+    foreach {color more} {card 1 ink 0} {
+        foreach {x wide top high} [list 2 $long [expr {$low - 2}] 2 2 2 [expr {$low - 8}] 8 $long 2 [expr {$low - 8}] 8] {
+            lappend in [list fill [expr {$x - $more}] [expr {$wide + 2 * $more}] $color "" "" [expr {$top - $more}] [expr {$high + 2 * $more}]]
+        }
+    }
+    # Half of it would say nothing, so it goes while an open list needs its place.
+    set x [expr {$right - $gap - $w}]; set y [expr {$foot - $h - $gap}]
+    dict for {n b} $out { if {[dict get $b kind] eq "window" && $x < [dict get $b x] + [dict get $b w] + $gap && [dict get $b x] < $x + $w && $y < [dict get $b y] + [dict get $b h] && [dict get $b y] < $y + $h} { return $out } }
+    set at [expr {$long + $gap + 3}]; lappend in [list edge $at $tw $words label card $low] [list text $at $tw $words label ink $low]
+    dict set out $name [box ruler $x $y $w $h "" rest $in]
     return $out
 }
 # The cross on the chart: `at middle` of what the bars leave free, or `at X Y` for a pointer.
