@@ -347,6 +347,12 @@ proc everywhere {screen} {
         set z [dict get $screen sizes $size]; lassign [dict get $z inset] it ir ib il; set W [dict get $z w]; set H [dict get $z h]
         foreach moment [dict keys [dict get $screen moments]] {
             incr n; set boxes [real::layout $screen $size $moment]
+            # A button with a fixed width never moves, whatever its neighbors say. On the narrowest
+            # phone it may give up 4, when there is only one chart and so one button less.
+            dict for {- p} [dict get $screen parts] { dict for {c k} [dict get $p children] { if {[dict get $p kind] eq "bar" && [dict exists $k width] && [dict exists $boxes $c]} {
+                set x [dict get $boxes $c x]
+                if {![info exists still($size,$c)]} { set still($size,$c) $x } elseif {abs($still($size,$c) - $x) > 4} { lappend bad "$c on $size at $moment moves from $still($size,$c) to $x" }
+            } } }
             dict for {a b} $boxes {
                 if {[dict get $b kind] in {bar page hang strip}} continue
                 dict with b {
@@ -363,7 +369,7 @@ proc everywhere {screen} {
             }
         }
     }
-    say [expr {![llength $bad]}] "$n layouts, each moment on each size: nothing in an inset, nothing covered, no word cut[expr {[llength $bad] ? ": [join $bad {; }]" : ""}]"
+    say [expr {![llength $bad]}] "$n layouts, each moment on each size: nothing in an inset, nothing covered, no word cut, and no fixed button moves[expr {[llength $bad] ? ": [join $bad {; }]" : ""}]"
 }
 # The same moment on each device, and then what each of them takes at its edges
 proc devicePages {screen d} {

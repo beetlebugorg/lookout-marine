@@ -43,6 +43,7 @@ proc real::style {scheme} {
         append css "Frame.s-$k { background: var(--c-[dict get $p fill]); [expr {$k eq "page" ? "border: 0; border-left: $e" : "border: $e; border-radius: $r"}]; [shadow $p $scheme] }\n"
     }
     append css "Frame.s-strip { background: var(--c-card); border: 0 solid var(--c-line); border-width: 0 $l $l 0; }\n"
+    append css "Frame.s-tag { background: var(--c-go); border: 0; border-radius: $r $r 0 0; }\n"
     append css "Frame.s-float { background: var(--c-card); border: $l solid var(--c-line); border-radius: $r; [shadow [dict get $::spec::look control popup props] $scheme] }\n"
     append css "Frame.s-calm { background: var(--c-calm); border: 0; border-radius: $r; }\n"
     append css "Button.s-b { border-radius: [spec::size corner mouse]px; }\n"
@@ -96,6 +97,8 @@ proc real::inside {p hand width {control button} {square ""}} {
         set w [expr {$square eq "" ? [spec::size touch $hand] : $square}]
         return [list $w [list [list sign [expr {($w - $sign) / 2}] $sign [dict get $p sign] "" $ink]]]
     }
+    # What loads stands before the sign, so the sign and the name never move.
+    if {[dict exists $p lead]} { set w [text sub [dict get $p lead]]; lappend out [list text $x $w [dict get $p lead] sub soft]; incr x [expr {$w + $gap}] }
     if {[dict exists $p picture]} { lappend out [list picture $x 64 [dict get $p picture] "" ""]; incr x [expr {64 + $gap}] }
     if {[dict exists $p sign]} { lappend out [list sign $x $sign [dict get $p sign] "" $ink]; incr x [expr {$sign + $gap}] }
     set w [text $style [dict get $p words]]; lappend out [list text $x $w [dict get $p words] $style $ink]; incr x $w
@@ -127,7 +130,7 @@ proc real::layout {screen size moment {tall 0}} {
             if {[dict exists $c when] && $moment ni [dict get $c when] || [dict exists $c unless] && $moment in [dict get $c unless]} continue
             dict set kids $n $c
         }
-        if {$kind in {page popup message hang float}} { set out [$kind $out $name $p $kids $size $hand $W $H $has]; continue }
+        if {$kind in {page popup message hang float mark}} { set out [$kind $out $name $p $kids $size $hand $W $H $has]; continue }
         if {$kind eq "window"} {
             set pad [spec::size small $hand]; set w [dict get $p width]
             # The button that opens it can have another name on a phone: the first that is there.
@@ -166,7 +169,11 @@ proc real::layout {screen size moment {tall 0}} {
             }
         }
         set x [expr {round(($from + $to - $wide(center)) / 2.0)}]
-        if {$x < $from + $wide(left) || $x + $wide(center) > $to - $wide(right)} { set x [expr {$from + $wide(left)}] }
+        if {$x < $from + $wide(left) || $x + $wide(center) > $to - $wide(right)} {
+            # A button with a fixed width stays as near to the middle as it can.
+            set fixed 0; foreach {- - c - -} $group(center) { if {[dict exists $c width]} { set fixed 1 } }
+            set x [expr {max($from + $wide(left), $fixed ? $to - $wide(right) - $wide(center) : 0)}]
+        }
         foreach side {left center right} {
             set at [switch $side { left { expr {$from} } center { expr {$x} } right { expr {$to - $wide(right)} } }]
             set out [dict merge $out [seat $group($side) $at [expr {$y + $pad}] $in $name $has]]
@@ -194,6 +201,11 @@ proc real::group {kids side hand high two} {
         if {!$two} { set in [lmap i $in { if {[lindex $i 0] eq "text"} { set i [concat [lrange $i 0 5] $line] }; set i }] }
         if {$number && $seen} { set in [linsert $in 0 [list fill 0 [spec::size stroke $hand] line "" "" [expr {($high - 20) / 2}] 20]] }
         set seen $number
+        # What loads: a thin line at the foot of the button, as long as its share.
+        if {[dict exists $c done]} {
+            set edge [spec::size small $hand]; set all [expr {$w - 2 * $edge}]
+            lappend in [list fill $edge $all line "" "" [expr {$high - 3}] 2] [list fill $edge [expr {round($all * [dict get $c done] / 100.0)}] go "" "" [expr {$high - 3}] 2]
+        }
         lappend out [expr {$number ? "number" : "button"}] $n $c $w $in
     }
     return $out
@@ -257,7 +269,7 @@ proc real::build {boxes W H map} {
         set kind [dict get $b kind]; set w .b$name
         set ctl [expr {$kind eq "action" ? "action" : "button"}]
         if {$kind in {button row action}} { new button $w [list s-b $ctl-[dict get $b state]] } else {
-            new frame $w [expr {$kind in {item frame head number hang} ? "s-none" : [dict exists $b calm] ? "s-calm" : "s-$kind"}]
+            new frame $w [expr {$kind in {item frame head number hang mark} ? "s-none" : [dict exists $b calm] ? "s-calm" : "s-$kind"}]
             if {$kind eq "bar"} { ztk::class $w add [expr {[dict get $b y] ? "s-foot" : "s-top"}] }
         }
         place $w -x [dict get $b x] -y [dict get $b y] -width [dict get $b w] -height [dict get $b h]

@@ -29,6 +29,7 @@ text        size  weight  line  for
 sizes       mouse  finger  for
   bar       38     48      "The height of a bar"
   tool      34     44      "The height of a button in a bar"
+  tag       26     28      "The height of a word that stands on a bar"
   touch     40     48      "The height of a button in a list, on a card, and of a row"
   sign      20     20      "A sign"
   hair      2      2       "From a bar to its buttons"
@@ -101,6 +102,9 @@ control progress  "How much is done. It never moves when nobody knows how much t
 
 control scroll    "Shows only on a page that is longer than the window"
   width 4, fill soft
+
+control tag       "Stands on a bar, and says what the button below it shows. It is no button"
+  height tag, pad normal, fill go, corner corner
 
 control popup     "Floats over the chart, beside the thing that was pressed"
   width 320, fill card, edge line, corner corner, shadow 4 16 25

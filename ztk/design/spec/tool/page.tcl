@@ -211,13 +211,18 @@ proc real::message {out name p kids size hand W H has} {
     return $out
 }
 # Rows that hang from a bar, each as wide as its words, or as wide as the window on the sizes
-# after `wide`. `above NAME` puts them over a card that floats.
+# after `wide`. `above NAME` puts them over a card that floats, or over the bar at the foot.
+# A `tag` is no button: it stands on the bar, and says what the button below it shows.
 proc real::hang {out name p kids size hand W H has} {
     if {![dict size $kids]} { return $out }
     set high [spec::size tool $hand]; set gap [spec::size small $hand]; set pad [spec::size normal $hand]; set full [expr {[dict exists $p wide] && [on $size [dict get $p wide]]}]
     variable safe; lassign $safe it ir ib il; set off [expr {[dict exists $p above] ? 0 : $il}]
     set rows {}; set most 0; set sum 0
     dict for {n c} $kids {
+        if {[dict get $c kind] eq "tag"} {
+            set h [spec::size tag $hand]; set w [text body [dict get $c words]]
+            lappend rows $n [expr {$w + 2 * $pad}] $h [list [list text $pad $w [dict get $c words] body goink [line $h body]]] 0; set most [expr {max($most, $w + 2 * $pad)}]; incr sum $h; continue
+        }
         lassign [inside $c $hand 0] w in; set h $high; incr w $off; set in [lmap i $in { lset i 1 [expr {[lindex $i 1] + $off}] }]
         set in [lmap i $in { if {[lindex $i 0] eq "text"} { set i [concat [lrange $i 0 5] [line $h body]] }; set i }]
         if {[dict exists $c below]} {
@@ -230,13 +235,35 @@ proc real::hang {out name p kids size hand W H has} {
         if {[dict exists $c end]} { set s [spec::size sign $hand]; lappend in [list sign [expr {$w - $pad - $s - ($full ? $ir : 0)}] $s [dict get $c end] "" [expr {[dict exists $c ink] ? [dict get $c ink] : "soft"}]] }
         lappend rows $n $w $h $in [dict exists $c below]; set most [expr {max($most, $w)}]; incr sum $h
     }
-    if {[dict exists $p above]} { set b [dict get $out [dict get $p above]]; set x [expr {min([dict get $b x], $W - $ir - $most - $gap)}]; set y [expr {[dict get $b y] - $gap - $sum}] } else { set b [dict get $out [dict get $p under]]; set x 0; set y [expr {[dict get $b y] + [dict get $b h]}] }
+    if {[dict exists $p above]} { set b [dict get $out [dict get $p above]]; set x [expr {min([dict get $b x], $W - $ir - $most - $gap)}]; set y [expr {[dict get $b y] - $gap - $sum}]
+        if {[dict get $b kind] eq "bar"} { set x [expr {$il + [spec::size hair $hand]}]; set y [expr {[dict get $b y] - $sum}] }
+    } else { set b [dict get $out [dict get $p under]]; set x 0; set y [expr {[dict get $b y] + [dict get $b h]}] }
     dict set out $name [box hang $x $y $most $sum "" "" {}]
     foreach {n w h in two} $rows {
-        dict set out $n [box strip $x $y $w $h $name rest $in]; if {$two} { dict set out $n lines 2 }
+        dict set out $n [box [expr {[dict get $kids $n kind] eq "tag" ? "tag" : "strip"}] $x $y $w $h $name rest $in]; if {$two} { dict set out $n lines 2 }
         if {[dict exists $p calm]} { dict set out $n calm 1 }
         incr y $h
     }
+    return $out
+}
+# The cross on the chart: `at middle` of what the bars leave free, or `at X Y` for a pointer.
+# It has an open middle, and an edge in the color of a card, so it is seen on each color.
+proc real::mark {out name p kids size hand W H has} {
+    set long [spec::size [expr {$hand eq "mouse" ? "normal" : "wide"}] $hand]; set hole 5; set all [expr {2 * ($long + $hole) + 2}]
+    lassign [dict get $p at] x y
+    if {$hand ne "mouse"} {
+        set top 0; set foot $H
+        dict for {n b} $out { if {[dict get $b kind] eq "bar"} { if {[dict get $b y]} { set foot [dict get $b y] } else { set top [dict get $b h] } } }
+        set x [expr {$W / 2}]; set y [expr {($top + $foot) / 2}]
+    }
+    set in {}; set mid [expr {$all / 2}]
+    foreach {color more} {card 2 ink 0} {
+        foreach at [list 0 [expr {$all - $long}]] {
+            set a [expr {$at ? $at - $more : 0}]; set l [expr {$long + $more}]
+            lappend in [list fill $a $l $color "" "" [expr {$mid - 1 - $more}] [expr {2 + 2 * $more}]] [list fill [expr {$mid - 1 - $more}] [expr {2 + 2 * $more}] $color "" "" $a $l]
+        }
+    }
+    dict set out $name [box mark [expr {$x - $mid}] [expr {$y - $mid}] $all $all "" rest $in]
     return $out
 }
 # A few parts that float over the chart: `at foot right`, or `at X Y`.
