@@ -398,7 +398,8 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
             // here is the same silence. A slow ship that the mariner hides is not one of them.
             const kept = all.len - left_out;
             if (heard > kept) {
-                if (own == null) return say(buf, .notice, "Only {d} of {d} ships shown{s}. {s}: your boat has no {s}", .{ kept, heard, rest, none, lacks });
+                // The alarm comes first, as a phone cuts the end of the line.
+                if (own == null) return say(buf, .notice, "{s}: your boat has no {s}. Only {d} of {d} ships shown{s}", .{ none, lacks, kept, heard, rest });
                 return say(buf, .notice, "Only {d} of {d} ships shown{s}{s}", .{ kept, heard, rest, if (set.cpa_alarm) "" else ", collision alarm off" });
             }
             if (lost) return say(buf, .notice, "{s}: your boat has no course", .{none});

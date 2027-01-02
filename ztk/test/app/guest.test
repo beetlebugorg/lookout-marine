@@ -746,8 +746,11 @@ test guest-42 {among 256 nearer boats the one that comes is judged, and rings} -
     set many {}
     for {set i 0} {$i < 256} {incr i} { lappend many [list [expr {899001000 + $i}] "" 39 [expr {-75.985 + $i * .00002}] 5 0 0 1] }
     hear_ships {*}$many $::comes
-    list [soon "Only 256 of 257 ships shown" says_ships] [lmap r [rang] { lindex $r 0 }] [expr {{899000001 3} in [found]}]
-} -cleanup unplug -result {{Only 256 of 257 ships shown} cpa:899000001:899000001 1}
+    set all [list [soon "Only 256 of 257 ships shown" says_ships] [lmap r [rang] { lindex $r 0 }] [expr {{899000001 3} in [found]}]]
+    # A phone cuts the end of the line, so the alarm stands before the count.
+    boat {state live age 0 lon -76 lat 39} speedOverGround 5
+    lappend all [soon "No new collision alarm: your boat has no course. Only 256 of 257 ships shown" says_ships]
+} -cleanup unplug -result {{Only 256 of 257 ships shown} cpa:899000001:899000001 1 {No new collision alarm: your boat has no course. Only 256 of 257 ships shown}}
 
 test guest-46 {behind boats at their moorings that the boat passed a moment ago, the one that comes rings} -body {
     lmap count {255 256 2000 4095} {
