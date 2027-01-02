@@ -5,9 +5,19 @@ screen Two bars
   look  look.spec
   for   "The bar at the top is for the chart. The bar at the foot is for the boat, and is there as soon as a GPS or an AIS is set up."
 
-size desktop  1280 800   mouse
-size tablet   820 1180   finger
-size phone    390 720    finger
+# An inset is what the device takes at the edge of its screen: top, right, foot, left.
+# The numbers are examples: the app asks the device for them.
+size desktop         1280 800   mouse   "A window on a computer"
+size tablet          820 1180   finger  "iPad": inset 24 0 20 0, device tablet
+size phone           402 874    finger  "iPhone with an island": inset 62 0 34 0, device island
+size phone-notch     390 844    finger  "iPhone with a notch": like phone, inset 47 0 34 0, device notch
+size phone-plain     375 667    finger  "iPhone with a home button": like phone, inset 20 0 0 0, device none
+size android         412 915    finger  "Android with a hole, and gestures": like phone, inset 48 0 24 0, device hole
+size android-corner  360 780    finger  "Android with a hole in the corner, and three buttons": like phone, inset 36 0 48 0, device hole corner buttons
+size phone-side      874 402    finger  "iPhone with an island, on its side": like tablet, inset 0 62 21 62, device island side
+size android-side    915 412    finger  "Android with a hole, on its side": like tablet, inset 24 0 24 48, device hole side
+size plain-side      667 375    finger  "iPhone with a home button, on its side": like phone
+size mac             1512 982   mouse   "MacBook with a notch, full screen": like desktop, inset 32 0 0 0, device mac
 
 bar top: at top, unless rest
   button search: sign search, words "Go to a place", ink soft, text sub, not phone
@@ -103,11 +113,14 @@ show open on phone by night
 show choose on phone by day
 show rest on tablet phone by night
 show rest on desktop by day
+devices open on phone phone-notch phone-plain android android-corner tablet phone-side android-side plain-side mac
 compare foot: open pass alarm silent lost gone yet ais none rest on desktop
 compare foot: open pass alarm silent lost gone yet ais none rest on tablet
 compare foot: open pass alarm silent lost gone yet ais none rest on phone
 compare top: open turned warning two cross choose on desktop
 compare top: open turned warning two cross choose on phone
+compare top: two cross choose on phone-side
+compare foot: alarm lost ais none rest on phone-side
 draw top on desktop
 draw boat on desktop
 draw boat on desktop at lost
@@ -125,6 +138,16 @@ table "When something is lost" "What" "What the app does"
   "Follow" "It is off, and follows again by itself when the position is back"
   "The ships" "Their number stays. No distance is shown, as nobody knows it"
 
+table "The edge of the screen" "Where" "What the app does"
+  "Everywhere" "The color of a bar goes to the edge of the glass, and its buttons and words stay inside what the device leaves free. The chart goes behind all of it"
+  "An island, a notch, or a hole" "The chart bar begins at the edge, and its buttons stand below the clock. Nothing stands beside the island"
+  "The line or the buttons at the foot" "The boat bar goes down to the edge, and its buttons stand above"
+  "On its side" "Each side keeps free what the device asks for. An iPhone asks for the same at both sides, so nothing moves when it is turned the other way"
+  "One line or two" "From 710 free points on, the boat bar has one line, as on a tablet. With less it has two, as on a phone. A phone on its side can have either"
+  "A very narrow phone" "The button of the scale gives up to 12 of its width, and nothing else changes. All fits from 352 points on"
+  "A MacBook with a notch" "In full screen macOS puts the app below the notch, and the strip beside it is black. In a window nothing changes"
+  "At rest" "The chart fills the glass. The card goes to and fro only inside what the device leaves free"
+
 table "Warnings" "What" "What the app does"
   "Where" "Each hangs from the chart bar in a row of its own, so none hides another"
   "How long" "It can't be closed. It goes when its reason goes"
@@ -140,6 +163,6 @@ table "The boat bar" "What" "What the app does"
 
 table "The chart bar" "What" "What the app does"
   "The chart" "Its button is there only with two or more charts to choose from"
-  "The scale" "Its button is always 184 wide, so minus and plus never move"
+  "The scale" "Its button is 184 wide for every scale, so minus and plus never move"
   "A phone" "Two fingers zoom, so it has no minus and no plus. Day, Dusk, and Night are in Settings"
   "The cross" "Its place hangs from the chart bar, as a hand covers the foot. With a mouse the same row has the place of the pointer"

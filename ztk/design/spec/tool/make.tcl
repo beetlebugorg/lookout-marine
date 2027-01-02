@@ -38,6 +38,8 @@ proc take {screen size moment scheme {tall 0}} {
     lassign [real::build $want $W $H [expr {$moment eq "" ? "" : $scheme eq "day" ? "map-day" : "map-night"}]] boxes texts
     set png $::out/shots/$::base-[string map {{ } -} [dict get $screen name]]-$size-$moment-$scheme[expr {$tall ? "-tall" : ""}].png
     real::picture $png
+    set inset [dict get $z inset]; lassign $inset it ir ib il; set kind [dict get $z device]
+    set draw::over(shots/[file tail $png]) [draw::device $kind $W $H $inset [spec::color ink $scheme]]; set draw::safe(shots/[file tail $png]) $inset
     set at [join [lsearch -all -inline -not -exact [list $size $moment $scheme] ""] ", "]; set bad {}; set scrolls {}; set least [lindex [lindex [lsearch -inline -index 0 [dict get $::spec::look rules] {touch *}] 0] 1]
     dict for {n b} $boxes {
         foreach k {x y w h} { if {[dict get $b $k] != [dict get $want $n $k]} { lappend bad "$n has $k [dict get $b $k] and not [dict get $want $n $k]" } }
@@ -45,6 +47,8 @@ proc take {screen size moment scheme {tall 0}} {
         if {[dict exists $b need] && [dict get $b need] > [dict get $b h]} { lappend scrolls "the page is [dict get $b need] high and [dict get $b h] are seen, so it scrolls" }
         set paged [expr {[llength $scrolls] && [dict get $b kind] ni {bar window page}}]
         if {[dict get $b x] < 0 || [dict get $b y] < 0 || [dict get $b x] + [dict get $b w] > $W || !$paged && [dict get $b y] + [dict get $b h] > $H} { lappend bad "$n leaves the window" }
+        # No button, no number, and no window stands in what the device takes at an edge.
+        if {[dict get $b kind] ni {bar page hang strip} && ([dict get $b x] < $il || [dict get $b x] + [dict get $b w] > $W - $ir || !$paged && ([dict get $b y] < $it || [dict get $b y] + [dict get $b h] > $H - $ib))} { lappend bad "$n stands in the inset of the device" }
         if {$hand eq "finger" && [dict get $b kind] in {button row action strip} && min([dict get $b w], [dict get $b h]) < $least} { lappend bad "$n is too small for a finger" }
         dict for {m c} $boxes { if {$m ne $n && [dict get $c in] eq [dict get $b in] && [dict get $c in] ne "" && [dict get $b x] < [dict get $c x] && [dict get $b y] == [dict get $c y] && [dict get $b x] + [dict get $b w] > [dict get $c x]} { lappend bad "$n covers $m" } }
     }
@@ -56,6 +60,7 @@ proc take {screen size moment scheme {tall 0}} {
         lassign $t box x y wide words
         set b [dict get $boxes $box]
         set item [expr {[dict get $b kind] eq "item"}]
+        if {$x < $il || $x + $wide > $W - $ir || ![llength $scrolls] && ($y - .727 * [dict get $::spec::look text [lindex $t 5] size] < $it || $y > $H - $ib)} { lappend bad "\"$words\" stands in the inset of the device" }
         if {$item && [dict exists $texted $box] && [dict get $texted $box] != $y && [lindex $t 5] eq "body"} { lappend bad "the name of $box has no room beside its value" }
         if {$item} { dict for {n c} $boxes { if {[dict get $c in] eq $box && $x + $wide + [spec::size small $hand] > [dict get $c x]} { lappend bad "\"$words\" runs into $n" } } }
         if {$box eq $last && (!$item || $y == $lasty) && $x < $end + [spec::size [expr {[dict get $b kind] eq "number" ? "tiny" : "small"}] $hand] && ($y == $lasty || [dict get $b kind] ni {number button strip})} { lappend bad "\"$words\" has no room beside the words of $box" }
@@ -213,12 +218,12 @@ proc screenPages {screen} {
         set moment [lindex $s 0]; set by [lsearch $s by]; set scheme [lindex $s [expr {$by + 1}]]
         foreach size [lrange $s 2 [expr {$by - 1}]] {
             lassign [take $screen $size $moment $scheme] png boxes texts W H
-            set zoom [expr {$W > $H ? ([llength [lsearch -all -glob [dict get $screen show] "*desktop*"]] > 1 ? 540.0 : 650.0) / $W : min(270.0 / $W, 318.0 / $H)}]
-            lappend figs [list [expr {$W > $H}] "<div><h2>[string totitle $size], $scheme[expr {$moment eq "open" ? "" : ". [draw::esc [dict get $screen moments $moment for]]"}] <span>$W × $H, [dict get $screen sizes $size hand]</span></h2>[draw::whole $png $boxes $W $H $zoom]</div>"]
+            set zoom [expr {$W > $H ? ([llength [lsearch -all -glob [dict get $screen show] "*desktop*"]] > 1 ? 540.0 : 650.0) / $W : min(270.0 / $W, ($H > 2 * $W ? 620.0 : 334.0) / $H)}]
+            lappend figs [list [expr {$W > $H}] [expr {$H * $zoom + 88}] "<div><h2>[string totitle $size], $scheme[expr {$moment eq "open" ? "" : ". [draw::esc [dict get $screen moments $moment for]]"}] <span>$W × $H, [dict get $screen sizes $size hand]</span></h2>[draw::whole $png $boxes $W $H $zoom]</div>"]
         }
     }
     set wide {}; set tall {}
-    foreach f $figs { if {[lindex $f 0]} { lappend wide [lindex $f 1] } else { lappend tall [lindex $f 1] } }
+    foreach f $figs { if {[lindex $f 0]} { lappend wide [lindex $f 2] } else { lappend tall [lrange $f 1 2] } }
     set shots ""
     foreach c [dict get $screen compare] {
         set on [lsearch $c on]; set size [lindex $c [expr {$on + 1}]]
@@ -256,7 +261,8 @@ proc screenPages {screen} {
         }
     }
     if {$shots ne ""} { lappend pages [draw::page "$name, step by step" "What a person sees, one after the other." "<div class='grid' style='grid-template-columns:repeat(3,1fr)'>$shots</div>"] }
-    for {set i 0} {$i < [llength $tall]} {incr i 4} { lappend pages [draw::page "$name in the window" "The same file at the other sizes. At night only the colors change." "[draw::key]<div class='grid' style='grid-template-columns:1fr 1fr'>[join [lrange $tall $i $i+3] ""]</div>"] }
+    lappend pages {*}[flow $tall 2 "$name in the window" "The same file at the other sizes. At night only the colors change."]
+    foreach d [dict get $screen devices] { lappend pages {*}[devicePages $screen $d] }
     foreach d [dict get $screen draw] {
         set on [lsearch $d on]; set size [lindex $d [expr {$on + 1}]]; set part [lindex $d 0]; set hand [dict get $screen sizes $size hand]
         set when [expr {[lindex $d $on+2] eq "at" ? [lindex $d $on+3] : "open"}]
@@ -322,6 +328,57 @@ proc pieces {boxes bar} {
     }
     return [lappend out [list [expr {$end - $from + 4}] $names]]
 }
+# Figures {HEIGHT HTML} in COLS columns, on as many pages as they need
+proc flow {figs cols title sub} {
+    set pages {}; set body ""; set used 0
+    for {set i 0} {$i < [llength $figs]} {incr i $cols} {
+        set row [lrange $figs $i [expr {$i + $cols - 1}]]; set h [::tcl::mathfunc::max {*}[lmap f $row { lindex $f 0 }]]
+        if {$body ne "" && $used + $h > 870} { lappend pages $body; set body ""; set used 0 }
+        append body [join [lmap f $row { lindex $f 1 }] ""]; set used [expr {$used + $h + 20}]
+    }
+    if {$body ne ""} { lappend pages $body }
+    return [lmap b $pages { draw::page $title $sub "[draw::key]<div class='grid' style='grid-template-columns:repeat($cols,1fr);align-items:start'>$b</div>" }]
+}
+# Every moment on every size, from the file alone and without a picture: nothing stands in an
+# inset, nothing covers its neighbor, and no word is cut.
+proc everywhere {screen} {
+    set n 0; set bad {}
+    foreach size [dict keys [dict get $screen sizes]] {
+        set z [dict get $screen sizes $size]; lassign [dict get $z inset] it ir ib il; set W [dict get $z w]; set H [dict get $z h]
+        foreach moment [dict keys [dict get $screen moments]] {
+            incr n; set boxes [real::layout $screen $size $moment]
+            dict for {a b} $boxes {
+                if {[dict get $b kind] in {bar page hang strip}} continue
+                dict with b {
+                    set scrolls [expr {[dict exists $boxes $in] && [dict get $boxes $in kind] in {page card item}}]
+                    if {$x < $il || $x + $w > $W - $ir || !$scrolls && $kind ne "card" && $kind ne "item" && ($y < $it || $y + $h > $H - $ib)} { lappend bad "$a on $size at $moment stands in the inset" }
+                    foreach p $inside { if {[lindex $p 0] eq "text" && [lindex $p 1] + [lindex $p 2] > $w} { lappend bad "a word of $a on $size at $moment is cut" } }
+                }
+                dict for {c d} $boxes { if {$c ne $a && [dict get $d in] ne "" && [dict get $d in] eq [dict get $b in] && [dict get $d y] == [dict get $b y] && [dict get $d x] >= [dict get $b x] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
+            }
+            # What floats stands between the two bars.
+            dict for {a b} $boxes {
+                if {[dict get $b kind] ni {float hang window}} continue
+                dict for {c d} $boxes { if {[dict get $d kind] in {bar float} && $c ne $a && [dict get $b y] < [dict get $d y] + [dict get $d h] && [dict get $d y] < [dict get $b y] + [dict get $b h] && [dict get $b x] < [dict get $d x] + [dict get $d w] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
+            }
+        }
+    }
+    say [expr {![llength $bad]}] "$n layouts, each moment on each size: nothing in an inset, nothing covered, no word cut[expr {[llength $bad] ? ": [join $bad {; }]" : ""}]"
+}
+# The same moment on each device, and then what each of them takes at its edges
+proc devicePages {screen d} {
+    set name [dict get $screen name]; set on [lsearch $d on]; set tall {}; set wide {}
+    set t "<table><tr>[join [lmap h {Device Width Height Top Right Foot Left {Takes the layout of}} { string cat [expr {$h in {Device {Takes the layout of}} ? "<th>" : "<th class=r>"}] $h }] ""]</tr>"
+    foreach size [lrange $d $on+1 end] {
+        set z [dict get $screen sizes $size]; lassign [dict get $z inset] it ir ib il
+        lassign [take $screen $size [lindex $d 0] day] png boxes - W H; set zoom [expr {$W > $H ? min(600.0 / $W, 330.0 / $H) : min(160.0 / $W, 330.0 / $H)}]
+        set f [list [expr {$H * $zoom + ($W > $H ? 80 : 88)}] "<div><h2 style='margin:0 0 8px;font-size:13px;line-height:17px[expr {$W > $H ? "" : ";min-height:34px"}]'>[draw::esc [dict get $z title]] <span>$W × $H</span></h2>[draw::whole $png $boxes $W $H $zoom]</div>"]
+        if {$W > $H} { lappend wide $f } else { lappend tall $f }
+        append t "<tr><td><b>[draw::esc [dict get $z title]]</b>[join [lmap v [list $W $H $it $ir $ib $il] { string cat "<td class=r>" $v }] ""]<td>[expr {[dict get $z like] eq "" ? "its own" : "the [dict get $z like]"}]</tr>"
+    }
+    set sub "Green at an edge is what the device takes. A bar fills it with its color, and no button stands in it."
+    return [concat [flow $tall 3 "$name on each device" $sub] [flow $wide 1 "$name on each device" $sub] [list [draw::page "$name: what each device takes" "The numbers are examples. The app asks the device, also when it is turned, and never keeps a list." "$t</table>"]]]
+}
 # The top or the foot of the window in each of these moments, one below the other
 proc edgePages {screen edge size moments} {
     set figs {}; set pages {}; set W [dict get $screen sizes $size w]; set cols [expr {$W > 500 ? 1 : 2}]; set zoom [expr {$cols == 1 ? 700.0 / $W : 340.0 / $W}]
@@ -337,7 +394,7 @@ proc edgePages {screen edge size moments} {
     set body ""; set used 0; set name [dict get $screen name]
     foreach row [concat [lmap i [lsearch -all [lrepeat [expr {([llength $figs] + $cols - 1) / $cols}] 0] 0] { lrange $figs [expr {$i * $cols}] [expr {$i * $cols + $cols - 1}] }] end] {
         set h [expr {$row eq "end" ? 9999 : [::tcl::mathfunc::max {*}[lmap f $row { lindex $f 0 }]]}]
-        if {$used + $h > 890} { lappend pages [draw::page "$name: the $edge of the window on a $size" "One moment below the other, for a [dict get $screen sizes $size hand]." "<div class='grid' style='grid-template-columns:repeat($cols,1fr);gap:18px 20px;align-items:start'>$body</div>"]; set body ""; set used 0 }
+        if {$used + $h > 890} { lappend pages [draw::page "$name: the $edge of the window on a [string map {-side { on its side}} $size]" "One moment below the other, for a [dict get $screen sizes $size hand]." "<div class='grid' style='grid-template-columns:repeat($cols,1fr);gap:18px 20px;align-items:start'>$body</div>"]; set body ""; set used 0 }
         if {$row ne "end"} { append body [join [lmap f $row { lindex $f 1 }] ""]; set used [expr {$used + $h}] }
     }
     return $pages
@@ -349,6 +406,7 @@ if {$isLook} { set spec::look [spec::readLook $file] } else {
     set screen [spec::readScreen $file]; set spec::look [spec::readLook [file join $dir [dict get $screen look]]]
 }
 real::style day; real::lines; lookRules
+if {!$isLook} { everywhere $screen }
 if {$isLook} { pdf "The look of [dict get $spec::look name]" [lookPages] } else { pdf [dict get $screen name] [screenPages $screen] }
 } why]} { puts "FAIL  $why"; exit 1 }
 puts [expr {$failed ? "$failed rules failed" : "All rules pass"}]

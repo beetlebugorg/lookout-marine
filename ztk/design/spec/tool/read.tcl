@@ -81,7 +81,7 @@ proc spec::readLook {file} {
 
 proc spec::readScreen {file} {
     variable kinds; variable known
-    set s [dict create file [file tail $file] name "" look look.spec for "" sizes {} parts {} moments {} show {} draw {} compare {} tables {}]
+    set s [dict create file [file tail $file] name "" look look.spec for "" sizes {} parts {} moments {} show {} draw {} compare {} devices {} tables {}]
     set top ""
     foreach line [lines $file] {
         lassign $line n deep text
@@ -96,14 +96,21 @@ proc spec::readScreen {file} {
         }
         switch $first {
             screen { dict set s name [lrange $w 1 end]; set top screen }
-            size { dict set s sizes [lindex $w 1] [dict create w [lindex $w 2] h [lindex $w 3] hand [lindex $w 4]] }
+            size {
+                if {![regexp {^size ([a-z0-9-]+)\s+(\d+)\s+(\d+)\s+(mouse|finger)(?:\s+"([^"]*)")?(?::\s*(.*))?$} $text -> name W H hand title rest]} { fail $file $n "write size NAME WIDTH HEIGHT mouse | finger \"DEVICE\": inset TOP RIGHT FOOT LEFT" }
+                set z [dict merge {inset {0 0 0 0} device "" like ""} [props $rest] [dict create w $W h $H hand $hand title [expr {$title eq "" ? [string totitle $name] : $title}]]]
+                foreach k [dict keys $z] { if {$k ni {inset device like w h hand title}} { fail $file $n "\"$k\" is nothing that a size can have" } }
+                if {[llength [dict get $z inset]] != 4} { fail $file $n "an inset has four numbers: top, right, foot, left" }
+                if {[dict get $z like] ne "" && ![dict exists $s sizes [dict get $z like]]} { fail $file $n "there is no size \"[dict get $z like]\" above this line" }
+                dict set s sizes $name $z
+            }
             table { set top table; set title [lindex $w 1]; set cells [list [lrange $w 2 end]]; dict set s tables $title $cells }
             bar - window - plain - page - popup - message - hang - float {
                 if {![regexp {^[a-z]+ ([a-z0-9-]+):\s*(.*)$} $text -> top rest]} { fail $file $n "write $first NAME: where it stands" }
                 dict set s parts $top [dict create kind $first {*}[props $rest] children {}]
             }
             moment { dict set s moments [lindex $w 1] [dict create for [lindex $w 2] has [props [lindex [regexp -inline {"[^"]*"\s*(.*)$} $text] 1]]] }
-            show - draw - compare { dict lappend s $first [lrange $w 1 end] }
+            show - draw - compare - devices { dict lappend s $first [lrange $w 1 end] }
             default { fail $file $n "\"$first\" is no part of a screen" }
         }
     }

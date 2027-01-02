@@ -107,9 +107,14 @@ proc real::inside {p hand width {control button} {square ""}} {
     return [list [expr {$width ? $width : $x + $pad}] $out]
 }
 
+# Is this size one of LIST? A size that is `like phone` counts as a phone too.
+proc real::on {size list} { variable like; expr {$size in $list || $like ne "" && $like in $list} }
+
 # The boxes of one screen: {NAME {kind x y w h in state inside}}, from the files alone.
 proc real::layout {screen size moment {tall 0}} {
     set z [dict get $screen sizes $size]; set hand [dict get $z hand]; set W [dict get $z w]; set H [expr {$tall ? $tall : [dict get $z h]}]
+    # What the device takes at each edge: a bar fills it with its color, and no button stands in it.
+    variable like [dict get $z like]; variable safe [dict get $z inset]; lassign $safe it ir ib il
     set has [expr {$moment eq "" ? {} : [dict get $screen moments $moment has]}]; set out {}
     set touch [spec::size touch $hand]
     dict for {name p} [dict get $screen parts] {
@@ -118,7 +123,7 @@ proc real::layout {screen size moment {tall 0}} {
         if {[dict exists $p when] && $moment ni [dict get $p when] || [dict exists $p unless] && $moment in [dict get $p unless]} continue
         set kids {}
         dict for {n c} [dict get $p children] {
-            if {[dict exists $c only] && $size ni [dict get $c only] || [dict exists $c not] && $size in [dict get $c not]} continue
+            if {[dict exists $c only] && ![on $size [dict get $c only]] || [dict exists $c not] && [on $size [dict get $c not]]} continue
             if {[dict exists $c when] && $moment ni [dict get $c when] || [dict exists $c unless] && $moment in [dict get $c unless]} continue
             dict set kids $n $c
         }
@@ -128,7 +133,7 @@ proc real::layout {screen size moment {tall 0}} {
             # The button that opens it can have another name on a phone: the first that is there.
             foreach u [dict get $p under] { if {[dict exists $out $u]} { set b [dict get $out $u]; break } }
             set h [expr {2 * $pad}]; dict for {n c} $kids { incr h [tall $c $hand] }
-            set x [expr {round([dict get $b x] + [dict get $b w] / 2.0 - $w / 2.0)}]; set x [expr {max(0, min($x, $W - $w))}]
+            set x [expr {round([dict get $b x] + [dict get $b w] / 2.0 - $w / 2.0)}]; set x [expr {max($il, min($x, $W - $ir - $w))}]
             set bar [dict get $out [dict get $b in]]; set y [expr {[dict get $bar y] + [dict get $bar h]}]
             dict set out $name [dict create kind window x $x y $y w $w h $h in "" state "" inside {}]
             set cy [expr {$y + $pad}]
@@ -141,19 +146,29 @@ proc real::layout {screen size moment {tall 0}} {
         # A bar has lower buttons than a list: the chart needs the room.
         set bar [expr {$kind eq "bar"}]; set pad [expr {$bar ? [spec::size hair $hand] : 0}]
         set in [expr {$bar ? [spec::size tool $hand] : $touch}]; set h [expr {$bar ? [spec::size bar $hand] : $touch}]
-        set y [expr {[dict exists $p top] ? [dict get $p top] : [dict exists $p at] && [dict get $p at] eq "foot" ? $H - $h : 0}]
-        dict set out $name [dict create kind $kind x 0 y $y w $W h $h in "" state "" inside {}]
-        set two [expr {[dict exists $p two] && $size in [dict get $p two]}]
+        set y [expr {[dict exists $p top] ? [dict get $p top] : [dict exists $p at] && [dict get $p at] eq "foot" ? $H - $h - $ib : 0}]
+        dict set out $name [dict create kind $kind x 0 y $y w $W h [expr {$bar ? $h + ($y ? $ib : $it) : $h}] in "" state "" inside {}]
+        if {$bar && !$y} { set y $it }
+        set from [expr {max($pad, $il)}]; set to [expr {$W - max($pad, $ir)}]
+        set two [expr {[dict exists $p two] && [on $size [dict get $p two]]}]
         if {$two} { dict set out $name lines 2 }
         foreach side {left center right} { set group($side) [group $kids $side $hand $in $two]; set wide($side) [total $group($side)] }
         # The group in the middle shows as many numbers as have room, and an old one leaves
         # first. Without room in the middle it stands beside the left group, so it never moves.
-        set free [expr {$W - 2 * $pad - $wide(left) - $wide(right)}]
+        set free [expr {$to - $from - $wide(left) - $wide(right)}]
         while {$wide(center) > $free && [lindex $group(center) end-4] eq "number"} { set group(center) [fewer $kids $hand $in $two [lmap {- n - - -} $group(center) { set n }]]; set wide(center) [total $group(center)] }
-        set x [expr {round(($W - $wide(center)) / 2.0)}]
-        if {$x < $pad + $wide(left) || $x + $wide(center) > $W - $pad - $wide(right)} { set x [expr {$pad + $wide(left)}] }
+        # On the narrowest phone a button with a fixed width gives up to 12 of its own edges.
+        if {$wide(center) > $free && $wide(center) - $free <= 12} {
+            set less [expr {$wide(center) - $free}]; set i 0
+            foreach {- n c w parts} $group(center) {
+                if {[dict exists $c width]} { lset group(center) $i+3 [expr {$w - $less}]; lset group(center) $i+4 [lmap p $parts { lset p 1 [expr {[lindex $p 1] - $less / 2}] }]; incr wide(center) -$less; break }
+                incr i 5
+            }
+        }
+        set x [expr {round(($from + $to - $wide(center)) / 2.0)}]
+        if {$x < $from + $wide(left) || $x + $wide(center) > $to - $wide(right)} { set x [expr {$from + $wide(left)}] }
         foreach side {left center right} {
-            set at [switch $side { left { expr {$pad} } center { expr {$x} } right { expr {$W - $pad - $wide(right)} } }]
+            set at [switch $side { left { expr {$from} } center { expr {$x} } right { expr {$to - $wide(right)} } }]
             set out [dict merge $out [seat $group($side) $at [expr {$y + $pad}] $in $name $has]]
         }
     }

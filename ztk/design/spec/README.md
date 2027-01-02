@@ -22,8 +22,10 @@ ZTK=ztk CHROMIUM=chromium FONT=../ztk/assets/fonts/InterVariable.ttf ./make.sh F
 - A line that begins at the left starts a part, and the lines with two spaces belong to it. A `#` begins a remark.
 - A screen takes its sizes and colors from `look.spec` by name. Change a number there, and each screen changes.
 - A button is `button NAME: sign SIGN, words "WORDS", more "WORDS", side left | center | right, not SIZE, only SIZE`.
+- `size NAME WIDTH HEIGHT mouse | finger "DEVICE": inset TOP RIGHT FOOT LEFT, device KIND, like SIZE`. An inset is what the device takes at the edge: a bar fills it with its color, and nothing else stands in it. KIND is `island`, `notch`, `hole`, `none`, `tablet`, or `mac`, with `side`, `corner`, or `buttons` after it, and only draws the device over the picture. With `like phone` all that is said for `phone` holds for this size too.
+- `devices MOMENT on SIZE ...` shows one moment on each device, and a table of what each takes.
 - A page has cards, and the lines after a `card NAME` are its rows: `row NAME: words "WORDS", below "MORE WORDS"`. At its right end a row can have `end SIGN`, `value "WORDS"`, `press NAME "WORDS"`, `then NAME "WORDS"`, `switch on`, `steps "VALUE"`, `choice WORD WORD, at WORD`, or `field "WORDS"`. `done 34` draws the bar of progress.
-- A bar has buttons and numbers: `number NAME: label "WORDS", value "5.2", room "00.0", unit "kn"`. `room` is the longest text that can come, so nothing moves. `age "40 s"` says that the number is old, and it leaves first when there is no room. `width 184` gives a button a fixed width.
+- A bar has buttons and numbers: `number NAME: label "WORDS", value "5.2", room "00.0", unit "kn"`. `room` is the longest text that can come, so nothing moves. `age "40 s"` says that the number is old, and it leaves first when there is no room. `width 184` gives a button a fixed width. On the narrowest phone it gives up to 12 of it.
 - `two SIZE` after a bar gives it two lines of text on that size, and `lines "ONE" "TWO"` are the two lines of a button.
 - `hang NAME: under BAR, wide SIZE` has rows that hang from a bar: `strip NAME: sign SIGN, words "WORDS"`. `float NAME: at foot right` or `at X Y` has buttons and numbers that float over the chart, and `calm` gives them the colors of the rest.
 - `picture NAME` puts a small picture before the words of a row.
@@ -39,6 +41,7 @@ It ends with 1 and the word FAIL when one of these is not true:
 - Each pair of colors has its contrast, by day, at dusk, and at night
 - Each real control has the place and the size that the file gives
 - All text of one row stands on one line, or on one of the two lines of a bar with two, and no word is cut
+- No button, number, window, or word stands in an inset, and nothing covers its neighbor. This is counted for each moment on each size, also where no picture is made
 - Nothing leaves the window, no text runs into a button, and a finger has at least 44. A page may be longer than the window, and then the program says that it scrolls
 - No page of the PDF is cut
 

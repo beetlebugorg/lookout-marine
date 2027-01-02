@@ -1,5 +1,5 @@
 # Draws the measures on the pictures of the real controls, as SVG in a page of letter size.
-namespace eval draw { variable size "#b3131b"; variable gap "#0b6e4f"; variable line "#7a1fa2" }
+namespace eval draw { variable size "#b3131b"; variable gap "#0b6e4f"; variable line "#7a1fa2"; variable over; variable safe }
 proc draw::esc {t} { string map {& &amp; < &lt; > &gt; \" &quot;} $t }
 proc draw::n {v} { expr {$v == int($v) ? int($v) : [format %.1f $v]} }
 
@@ -28,12 +28,46 @@ proc draw::chain {axis at out parts} {
     }
     return $s
 }
+# What the device shows over the app: the island, the notch, or the hole, the clock, the line or
+# the buttons of the system, and the round corners of the glass. KIND is {NAME ?side? ?corner? ?buttons?}.
+# The places are about those of such a device. Only the insets count for the layout.
+proc draw::device {kind W H inset ink} {
+    if {$kind eq ""} { return "" }
+    lassign $inset it ir ib il; set what [lindex $kind 0]; set side [expr {"side" in $kind}]; set s ""
+    set r [dict get {island 55 notch 47 hole 36 none 0 tablet 18 mac 0} $what]; set cx [expr {$W / 2.0}]; set cy [expr {$H / 2.0}]
+    set clock {}
+    switch $what {
+        island { if {$side} { append s [pill 14 [expr {$cy - 62.5}] 37 125 #000] } else { append s [pill [expr {$cx - 62.5}] 14 125 37 #000]; set clock [list 62 39 [expr {$W - 62}] 17] } }
+        notch { if {$side} { append s "<path fill='#000' d='M0 [expr {$cy - 81}]h13a20 20 0 0 1 20 20v122a20 20 0 0 1 -20 20h-13z'/>" } else { append s "<path fill='#000' d='M[expr {$cx - 81}] 0v13a20 20 0 0 0 20 20h122a20 20 0 0 0 20 -20v-13z'/>"; set clock [list 54 31 [expr {$W - 54}] 15] } }
+        hole {
+            set hx [expr {$side ? $il / 2.0 : "corner" in $kind ? 30 : $cx}]; set hy [expr {$side ? $cy : $it / 2.0}]
+            append s [pill [expr {$hx - 11}] [expr {$hy - 11}] 22 22 #000]
+            if {$it} { set clock [list [expr {$side ? $il + 26 : "corner" in $kind ? 72 : 44}] [expr {$it / 2.0 + 5}] [expr {$W - 44}] 13] }
+        }
+        none { if {$it} { set clock [list $cx 15 [expr {$W - 24}] 12] } }
+        tablet { set clock [list 40 17 [expr {$W - 36}] 13] }
+        mac { append s "<path fill='#000' d='M0 0h${W}v${it}H0z'/><path stroke='#5a6670' fill='#000' d='M[expr {$cx - 92.5}] 0v22a10 10 0 0 0 10 10h165a10 10 0 0 0 10 -10v-22'/>" }
+    }
+    if {[llength $clock]} {
+        lassign $clock x y bx size
+        append s "<text x='$x' y='$y' text-anchor='middle' style='font:600 ${size}px I;fill:$ink'>9:41</text><path stroke='$ink' stroke-width='1.5' d='M[expr {$bx - 12}] [expr {$y - 11}]h22a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3h-22a3 3 0 0 1 -3 -3v-5a3 3 0 0 1 3 -3z'/><path fill='$ink' d='M[expr {$bx - 12}] [expr {$y - 8}]h16v5h-16z'/>"
+    }
+    if {$ib && "buttons" in $kind} {
+        set y [expr {$H - $ib / 2.0}]; append s "<path stroke='$ink' stroke-width='2' d='M[expr {$W * .25 + 7}] [expr {$y - 8}]v16l-13 -8zM[expr {$cx - 8}] ${y}a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M[expr {$W * .75 - 7}] [expr {$y - 7}]h14v14h-14z'/>"
+    } elseif {$ib} { append s [pill [expr {$cx - 70}] [expr {$H - ($what eq "hole" ? $ib / 2.0 + 2 : 13)}] 140 [expr {$what eq "hole" ? 4 : 5}] $ink] }
+    if {$r} { append s "<path fill='#fff' fill-rule='evenodd' d='M-1 -1h[expr {$W + 2}]v[expr {$H + 2}]h-[expr {$W + 2}]zM$r 0H[expr {$W - $r}]a$r $r 0 0 1 $r ${r}V[expr {$H - $r}]a$r $r 0 0 1 -$r ${r}H${r}a$r $r 0 0 1 -$r -${r}V${r}a$r $r 0 0 1 $r -${r}z'/><path stroke='#b9c3ca' stroke-width='2' d='M$r 1H[expr {$W - $r}]a[expr {$r - 1}] [expr {$r - 1}] 0 0 1 [expr {$r - 1}] [expr {$r - 1}]V[expr {$H - $r}]a[expr {$r - 1}] [expr {$r - 1}] 0 0 1 -[expr {$r - 1}] [expr {$r - 1}]H${r}a[expr {$r - 1}] [expr {$r - 1}] 0 0 1 -[expr {$r - 1}] -[expr {$r - 1}]V${r}a[expr {$r - 1}] [expr {$r - 1}] 0 0 1 [expr {$r - 1}] -[expr {$r - 1}]z'/>" }
+    return $s
+}
+proc draw::pill {x y w h color} { return "<rect x='$x' y='$y' width='$w' height='$h' rx='[expr {min($w, $h) / 2.0}]' style='fill:$color'/>" }
 # A figure: the part X Y W H of a picture of the size PW PH, at ZOOM, with room around it.
 proc draw::figure {png pw ph x y w h zoom room inner} {
     lassign $room l t r b
     set fw [expr {$w * $zoom}]; set fh [expr {$h * $zoom}]
     set W [expr {$l + $fw + $r}]; set H [expr {$t + $fh + $b}]
-    return "<svg class='fig' width='$W' height='$H' viewBox='[expr {-$l}] [expr {-$t}] $W $H'><svg x='0' y='0' width='$fw' height='$fh' viewBox='$x $y $w $h'><image href='$png' width='$pw' height='$ph' preserveAspectRatio='none'/></svg><rect x='-.5' y='-.5' width='[expr {$fw+1}]' height='[expr {$fh+1}]' stroke='#b9c3ca'/>$inner</svg>"
+    variable over; set glass [expr {[info exists over($png)] ? $over($png) : ""}]
+    # A whole device has the edge of its glass, and needs no frame.
+    set frame [expr {$glass ne "" && $w == $pw && $h == $ph ? "" : "<rect x='-.5' y='-.5' width='[expr {$fw+1}]' height='[expr {$fh+1}]' stroke='#b9c3ca'/>"}]
+    return "<svg class='fig' width='$W' height='$H' viewBox='[expr {-$l}] [expr {-$t}] $W $H'><svg x='0' y='0' width='$fw' height='$fh' viewBox='$x $y $w $h'><image href='$png' width='$pw' height='$ph' preserveAspectRatio='none'/>$glass</svg>$frame$inner</svg>"
 }
 # From lengths along a box to a chain: LENGTHS is {NUMBER KIND ...}, from START.
 proc draw::run {start zoom lengths} {
@@ -69,17 +103,22 @@ proc draw::tags {box start zoom at} {
 }
 # The whole window of one size: where each large part stands, and how far it is from each edge.
 proc draw::whole {png boxes W H zoom} {
+    variable safe; lassign [expr {[info exists safe($png)] ? $safe($png) : {0 0 0 0}}] it ir ib il
     set s ""; set edge [expr {$W * $zoom}]; set foot [expr {$H * $zoom}]
     set kinds [lmap n [dict keys $boxes] { dict get $boxes $n kind }]
     if {"window" ni $kinds && "page" ni $kinds} {
-        set v {}; dict for {n b} $boxes { if {[dict get $b kind] in {bar float hang}} { lappend v $b } }
+        set v {}; dict for {n b} $boxes { if {[dict get $b kind] in {bar float hang}} {
+            # What a bar fills for the device counts as free space, and not as its height.
+            if {[dict get $b kind] eq "bar"} { if {![dict get $b y]} { dict set b y $it; dict incr b h -$it } else { dict incr b h -$ib } }
+            lappend v $b
+        } }
         set v [lsort -command {apply {{a b} { expr {[dict get $a y] - [dict get $b y]} }}} $v]
-        append s [chain y [expr {$edge + 14}] 1 [run 0 $zoom [stack $v 0 $H]]][chain x [expr {$foot + 14}] 1 [list [list 0 $edge [n $W] size]]]
+        append s [chain y [expr {$edge + 14}] 1 [run 0 $zoom [stack $v 0 $H]]][chain x [expr {$foot + 14}] 1 [run 0 $zoom [list $il gap [expr {$W - $il - $ir}] size $ir gap]]]
     }
     dict for {name b} $boxes {
         if {[dict get $b kind] ni {window page}} continue
         dict with b { append s [chain x [expr {$foot + 14}] 1 [run 0 $zoom [list $x gap $w size [expr {$W - $x - $w}] gap]]]
-            append s [chain y [expr {$edge + 14}] 1 [run 0 $zoom [list $y size $h size [expr {$H - $y - $h}] gap]]]
+            append s [chain y [expr {$edge + 14}] 1 [run 0 $zoom [list $it gap {*}[expr {$y ? [list [expr {$y - $it}] size $h size] : [list [expr {$h - $it}] size]}] [expr {$H - $y - $h}] gap]]]
             append s "<path stroke='#b3131b' stroke-width='.6' stroke-dasharray='3 3' d='M[expr {$x*$zoom}] [expr {($y+$h)*$zoom}]V[expr {$foot+10}]M[expr {($x+$w)*$zoom}] [expr {($y+$h)*$zoom}]V[expr {$foot+10}]M[expr {($x+$w)*$zoom}] [expr {($y+$h)*$zoom}]H[expr {$edge+10}]M[expr {($x+$w)*$zoom}] [expr {$y*$zoom}]H[expr {$edge+10}]'/>" }
     }
     return [figure $png $W $H 0 0 $W $H $zoom {2 2 62 42} $s]

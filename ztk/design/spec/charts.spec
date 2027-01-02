@@ -1,12 +1,22 @@
-# The page Charts, for idea B. The words are those of Marlowe in post 25557. All numbers are examples.
+# The page Charts, for idea B. The words are those of Marlowe in posts 25557 and 25637. All numbers are examples.
 
 screen Charts
   look  look.spec
   for   "It shows what is on this device, and one button gets everything. It opens from Settings. The arrow goes back there, and the cross or Escape closes it."
 
-size desktop  1280 800   mouse
-size tablet   820 1180   finger
-size phone    390 720    finger
+# An inset is what the device takes at the edge of its screen: top, right, foot, left.
+# The numbers are examples: the app asks the device for them.
+size desktop         1280 800   mouse   "A window on a computer"
+size tablet          820 1180   finger  "iPad": inset 24 0 20 0, device tablet
+size phone           402 874    finger  "iPhone with an island": inset 62 0 34 0, device island
+size phone-notch     390 844    finger  "iPhone with a notch": like phone, inset 47 0 34 0, device notch
+size phone-plain     375 667    finger  "iPhone with a home button": like phone, inset 20 0 0 0, device none
+size android         412 915    finger  "Android with a hole, and gestures": like phone, inset 48 0 24 0, device hole
+size android-corner  360 780    finger  "Android with a hole in the corner, and three buttons": like phone, inset 36 0 48 0, device hole corner buttons
+size phone-side      874 402    finger  "iPhone with an island, on its side": like tablet, inset 0 62 21 62, device island side
+size android-side    915 412    finger  "Android with a hole, on its side": like tablet, inset 24 0 24 48, device hole side
+size plain-side      667 375    finger  "iPhone with a home button, on its side": like phone
+size mac             1512 982   mouse   "MacBook with a notch, full screen": like desktop, inset 32 0 0 0, device mac
 
 bar top: at top
   button search: sign search, words "Go to a place", ink soft, text sub
@@ -26,19 +36,19 @@ bar boat: at foot
 
 page charts: between top boat, full phone, title "Charts", back
   card screen
-  row shown: words "On the screen", value "Charts on this device", end next
+  row shown: words "Now showing", value "Charts on this device", end next
 
   label noaa-name: words "Charts from NOAA"
   card noaa
   row count: words "118 charts", below "96 MB on this device. All up to date.", end check, endink go, when open pointer keys online ask-all
   row view: words "118 charts, 4 more on the way", below "Severn River", done 35, press stop-view "Stop", when view
   row loading: words "2,310 of 6,840 charts", below "0.6 of 1.9 GB", done 34, press stop-all "Stop", when loading ask-remove-more
-  row stopped: words "Stopped", below "Your charts get no updates until you press Go on.", press go-on "Go on", when stopped stopped-old
-  row none: words "No charts from NOAA", below "Lookout downloads none until you press Go on.", press go-on-none "Go on", when removed
-  row agree: words "Get free charts from NOAA", below "They come for the places that you look at.", end next, when agree
-  row paused: words "Paused", below "This network may cost money. Lookout goes on with another one.", done 34, press now "Download now", when paused
-  row full: words "This device is full", below "1.3 GB more is needed, and 0.2 GB is free. Lookout goes on when there is room.", done 34, end warning, endink warn, when full
-  row offline: words "118 charts", below "No network. Your charts show as always. Checked yesterday.", when offline
+  row stopped: words "Stopped", below "Your charts get no updates until you press Resume.", press go-on "Resume", when stopped stopped-old
+  row none: words "No charts from NOAA", below "Lookout downloads none until you press Resume.", press go-on-none "Resume", when removed
+  row agree: words "Get free charts from NOAA", below "They download for the places you view.", end next, when agree
+  row paused: words "Paused", below "This network may cost money. The download resumes on another network.", done 34, press now "Download now", when paused
+  row full: words "This device is full", below "1.3 GB more is needed, and 0.2 GB is free. The download resumes when there is room.", done 34, end warning, endink warn, when full
+  row offline: words "118 charts", below "No network. Your charts still work. Checked yesterday.", when offline
   row old: words "118 charts, 2 out of date", below "NOAA has newer ones. They download as soon as our server has them.", end clock, endink warn, when old
   row old-offline: words "118 charts, 2 out of date", below "NOAA has newer ones. They download when there is a network.", end clock, endink warn, when old-offline
   row old-stopped: words "118 charts, 2 out of date", below "96 MB on this device.", end clock, endink warn, when stopped-old
@@ -49,21 +59,21 @@ page charts: between top boat, full phone, title "Charts", back
   row checked: words "Checked at 09:12", below "Lookout checks once a day.", press check "Check now", then stop "Stop", when open pointer keys online missed ask-all
   row week: words "Checked 9 days ago", below "NOAA may have newer charts.", press check-week "Check now", then stop-week "Stop", when week
   row everything: words "Download everything", below "All NOAA charts, 1.9 GB. You have 212 GB free.", press download "Download", when open pointer keys online missed view week
-  row ask-all: words "Download everything?", below "6,840 charts, 1.9 GB. You have 212 GB free. You can stop, and go on later.", when ask-all
+  row ask-all: words "Download everything?", below "6,840 charts, 1.9 GB. You have 212 GB free. You can stop and resume later.", when ask-all
   answers all-answers: first yes-all "Download", second no-all "Not now", when ask-all
   row remove: words "Remove all NOAA charts", below "Frees 96 MB", press remove-all "Remove", unless ask-remove ask-remove-more removed agree loading paused full
   row remove-more: words "Remove all NOAA charts", below "Frees 0.6 GB", press remove-loaded "Remove", when loading paused full
   row ask-remove: words "Remove all 118 charts?", below "This frees 96 MB, and stops new charts and updates. Your own charts stay.", when ask-remove
   row ask-remove-more: words "Remove all 2,310 charts?", below "This frees 0.6 GB, and stops the download and all updates. Your own charts stay.", when ask-remove-more
   answers remove-answers: first yes-remove "Remove", second no-remove "Keep them", when ask-remove ask-remove-more
-  note by-themselves: words "Charts come by themselves where you look.", unless stopped stopped-old removed agree
+  note by-themselves: words "Charts download automatically for the places you view.", unless stopped stopped-old removed agree
 
   label own-name: words "Your own charts"
   card own
   row folder: words "Chesapeake", below "1 chart, 2 MB", end next
   pair add: first file "Add a file", second folder-add "Add a folder"
 
-  label online-name: words "Online, from others"
+  label online-name: words "Online charts"
   card online
   row source: words "Satellite picture", below "Not for navigation. Lookout does not check this chart.", end next, when online
   row add-online: words "Add an online chart", end next
@@ -93,6 +103,7 @@ show open on desktop by day
 show open on tablet phone by day
 show open on phone by dusk
 show open on tablet by night
+devices open on phone phone-notch phone-plain android android-corner tablet phone-side android-side plain-side mac
 compare noaa: pointer keys view ask-all loading paused full stopped stopped-old ask-remove ask-remove-more removed missed offline old old-offline week agree on desktop
 compare online: online on desktop
 draw charts on desktop
