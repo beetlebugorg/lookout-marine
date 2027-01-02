@@ -1,7 +1,7 @@
 # Reads the .spec files. A file is plain text: a line with no space before it begins a
 # part, and the lines with two spaces below it belong to it. Nothing in a file is run.
 namespace eval spec {
-    variable known {sign words more ink text side not only state when unless below belowink value end endink press then switch steps least choice at field done first second label unit age room width lines picture lead fill spare}
+    variable known {sign words more ink text side not only state when unless below belowink value end endink press then switch steps least choice at field done first second label unit age room width lines picture lead fill spare menu high}
     variable look {}; variable kinds {button row label card pair answers note number strip tag}
 }
 
@@ -106,7 +106,7 @@ proc spec::readScreen {file} {
                 dict set s sizes $name $z
             }
             table { set top table; set title [lindex $w 1]; set cells [list [lrange $w 2 end]]; dict set s tables $title $cells }
-            bar - window - plain - page - popup - message - hang - float - mark - ruler {
+            bar - window - plain - page - menu - popup - message - hang - float - mark - ruler {
                 if {![regexp {^[a-z]+ ([a-z0-9-]+):\s*(.*)$} $text -> top rest]} { fail $file $n "write $first NAME: where it stands" }
                 dict set s parts $top [dict create kind $first {*}[props $rest] children {}]
             }

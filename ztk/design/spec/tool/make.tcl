@@ -194,7 +194,7 @@ proc screenPages {screen} {
             foreach x $mine { lassign $x - - y - w style; lappend words [draw::esc $w]; lappend points [dict get $::spec::look text $style size]; lappend weight [dict get $::spec::look text $style weight]; lappend line $y }
             append t "<tr><td><b>$n</b><td class=r>[dict get $c x]<td class=r>[dict get $c y]<td class=r>[dict get $c w]<td class=r>[dict get $c h]<td>[join $words { · }]<td class=r>[join $points { · }]<td class=r>[join $weight { · }]<td class=r>[join [lsort -unique -integer $line] { · }]</tr>"
         }
-        set kind [expr {[dict get $b kind] eq "bar" ? "The [expr {$part eq "top" ? "chart" : $part}] bar" : [dict get $b kind] eq "hang" ? "The rows" : [dict get $b kind] eq "float" ? "What floats" : "The window"}]
+        set kind [expr {[dict get $b kind] eq "bar" ? "The [expr {$part eq "top" ? "chart" : $part}] bar" : [dict get $b kind] eq "hang" ? "The rows" : [dict get $b kind] eq "float" ? "What floats" : [dict get $b kind] eq "popup" ? "The menu" : "The window"}]
         set note [expr {$when eq "open" ? "" : " [dict get $screen moments $when for]."}]
         if {[llength $pieces]} {
             set f ""

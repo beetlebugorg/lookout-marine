@@ -168,8 +168,16 @@ proc real::page {out name p kids size hand W H has} {
     set last ""
     for {set i 0} {$i < [llength $list]} {} {
         lassign [lindex $list $i] n c; incr i; set kind [dict get $c kind]
-        if {$last ne ""} { incr at [spec::size [expr {$last eq "label" ? "tiny" : $kind eq "note" ? "small" : "normal"}] $hand] }
-        set last $kind; set pad [spec::size wide $hand]
+        # A label with `high` is as high as a button, and so has its space above and below already.
+        set high [dict exists $c high]
+        if {$last ne "" && $last ne "high"} { incr at [spec::size [expr {$last eq "label" || $high ? "tiny" : $kind eq "note" ? "small" : "normal"}] $hand] }
+        set last [expr {$high ? "high" : $kind}]; set pad [spec::size wide $hand]
+        if {$high} {
+            set touch [spec::size touch $hand]; set t [dict get $c words]
+            dict set out $n [box item $cx $at $cw $touch $name rest [list [list text $pad [text label $t] $t label soft [line $touch label]]]]
+            if {[dict exists $c menu]} { set m [dict get $c menu]; dict set out $m [box button [expr {$cx + $cw - $touch}] $at $touch $touch $n [state $has $m {}] [lindex [inside {sign more} $hand 0] 1]] }
+            incr at $touch; continue
+        }
         if {$kind in {label note}} {
             set style [expr {$kind eq "label" ? "label" : "sub"}]; set in {}; set h 0
             foreach l [wrap $style [dict get $c words] [expr {$cw - 2 * $pad}]] { lappend in [list text $pad [text $style $l] $l $style soft [expr {$h + [line [high $style] $style]}]]; incr h [high $style] }
@@ -189,6 +197,16 @@ proc real::page {out name p kids size hand W H has} {
         set th [expr {round($see * double($see) / ($need - $hh))}]
         dict set out $name-scroll [box frame [expr {$x + $w - ($side + $tw) / 2}] [expr {$y + $hh}] $tw $th $name rest [list [list fill 0 $tw soft r-3 "" 0 $th]]]
     }
+    return $out
+}
+# The rows that a button on a page opens: `of BUTTON`. It is as wide as its longest row, and stands
+# below the button, with its right edge under that of the button.
+proc real::menu {out name p kids size hand W H has} {
+    set b [dict get $out [dict get $p of]]; set pad [spec::size small $hand]; set touch [spec::size touch $hand]; set w 0
+    dict for {n c} $kids { set w [expr {max($w, [lindex [inside $c $hand 0] 0])}] }
+    set x [expr {[dict get $b x] + [dict get $b w] - $w - 2 * $pad}]; set y [expr {[dict get $b y] + [dict get $b h]}]
+    dict set out $name [box popup $x $y [expr {$w + 2 * $pad}] [expr {2 * $pad + [dict size $kids] * $touch}] "" "" {}]; incr y $pad
+    dict for {n c} $kids { dict set out $n [box row [expr {$x + $pad}] $y $w $touch $name [state $has $n $c] [lindex [inside $c $hand $w] 1]]; incr y $touch }
     return $out
 }
 # A small window that floats over the chart: `at X Y`.

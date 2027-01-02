@@ -42,6 +42,7 @@ The words of a page come from its `.spec` file. The line `state` below `screen` 
 - `picture NAME` puts a small picture before the words of a row.
 - `table "TITLE" "HEAD" "HEAD"` writes what no picture shows, one line for each row.
 - `pair` is two buttons as wide as the card, and `answers` the two below a question. `label` stands above a card, and `note` below it.
+- A label with `high` is as high as a button. `menu NAME` puts a button with three dots at its right end, and `menu NAME: of BUTTON` has the rows that it opens.
 - `when MOMENT ...` shows a row only in these moments, and `unless MOMENT ...` in all others.
 - `moment` names a state of the screen, `show` draws the whole window, `draw` draws one part with all its measures, and `compare` puts moments side by side. `compare CARD: MOMENT ...` shows one card in each of them, and `compare top: ...` or `compare foot: ...` one edge of the window. `draw PART on SIZE at MOMENT` takes another moment than `open`.
 

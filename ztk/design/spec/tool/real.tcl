@@ -3,6 +3,7 @@ namespace eval real { variable scale 2; variable wide; variable foot; variable s
 
 foreach {name data} {
     plus "M12 5v14M5 12h14" minus "M5 12h14" search "M10.5 3.5a7 7 0 1 0 0 14a7 7 0 0 0 0-14M16 16l5 5"
+    more "M5 11a1 1 0 1 0 0 2a1 1 0 0 0 0-2M12 11a1 1 0 1 0 0 2a1 1 0 0 0 0-2M19 11a1 1 0 1 0 0 2a1 1 0 0 0 0-2"
     north "M12 3l5 16l-5-3.5l-5 3.5z"
     day "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8M12 2v2.5M12 19.5v2.5M2 12h2.5M19.5 12h2.5M5 5l1.7 1.7M17.3 17.3l1.7 1.7M5 19l1.7-1.7M17.3 6.7l1.7-1.7"
     settings "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 0 4a2 2 0 0 0 0-4M9 15a2 2 0 1 0 0 4a2 2 0 0 0 0-4"
@@ -171,7 +172,7 @@ proc real::layout {screen size moment {tall 0}} {
         if {[dict exists $has hide] && $name in [dict get $has hide]} continue
         if {[dict exists $p when] && $moment ni [dict get $p when] || [dict exists $p unless] && $moment in [dict get $p unless]} continue
         set kids [there $p $size $moment]
-        if {$kind in {page popup message hang float mark ruler}} { set out [$kind $out $name $p $kids $size $hand $W $H $has]; continue }
+        if {$kind in {page menu popup message hang float mark ruler}} { set out [$kind $out $name $p $kids $size $hand $W $H $has]; continue }
         if {$kind eq "window"} {
             set pad [spec::size small $hand]; set w [dict get $p width]
             # The button that opens it can have another name on a phone: the first that is there.
