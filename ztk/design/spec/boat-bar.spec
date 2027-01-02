@@ -26,8 +26,8 @@ bar top: at top, two phone, unless rest
   button search: sign search, words "Go to a place", ink soft, text sub, not phone
   button search-sign: sign search, only phone, unless one
   button search-phone: sign search, lines "Go to" "a place", ink soft, fill 180, only phone, when one
-  button chart-phone: sign chart, lines "Charts on" "this device", fill 180, only phone, unless tiles load missing offline one over
-  button chart-phone-over: sign chart, lines "Satellite" "picture", fill 180, only phone, state chosen, when over
+  button chart-phone: sign chart, lines "Charts on" "this device", fill 180, only phone, unless tiles load missing offline one over hidden
+  button chart-phone-over: sign chart, lines "Satellite" "picture", fill 180, only phone, state chosen, when over hidden
   button chart-phone-tiles: sign chart, words "Open Waters Seamap", more "12 tiles", fill 180, only phone, done 60, when tiles
   button chart-phone-load: sign chart, words "Charts on this device", more "40 %", fill 180, only phone, done 40, when load
   button chart-phone-missing: sign chart, lines "Open Waters" "Seamap", fill 180, only phone, when missing offline
@@ -35,8 +35,8 @@ bar top: at top, two phone, unless rest
   button scale: words "Harbor", more "1:25,000", side center, width 184, not phone
   button closer: sign plus, side center, not phone
   button scale-phone: words "Harbor", more "1:25,000", side right, width 88, only phone
-  button chart: sign chart, words "Charts on this device", side right, only desktop, unless tiles load one missing offline over
-  button chart-over: sign chart, words "Satellite picture", side right, only desktop, state chosen, when over
+  button chart: sign chart, words "Charts on this device", side right, only desktop, unless tiles load one missing offline over hidden
+  button chart-over: sign chart, words "Satellite picture", side right, only desktop, state chosen, when over hidden
   button chart-tiles: sign chart, words "Open Waters Seamap", lead "12 tiles", done 60, side right, only desktop, when tiles
   button chart-load: sign chart, words "Charts on this device", lead "40 %", done 40, side right, only desktop, when load
   button chart-missing: sign chart, words "Open Waters Seamap", side right, only desktop, when missing offline
@@ -61,10 +61,10 @@ bar boat: at foot, two phone, unless rest
   button gone-phone: lines "No position" "for 3 min", room "176° 27.978' W", ink warn, only phone, when gone
   button yet-phone: lines "No position" "yet", room "176° 27.978' W", ink soft, only phone, when yet
 
+  number depth: label "Depth", value "5.4", room "00.0", unit "m", side center, unless ais none
   number speed: label "Speed", value "5.2", room "00.0", unit "kn", side center, unless lost personlost gone yet ais none blind
   number speed-old: label "Speed", value "5.2", room "00.0", unit "kn", age "40 s", side center, when lost personlost blind
   number speed-none: label "Speed", value "– –", room "00.0", unit "kn", ink soft, side center, when gone yet
-  number depth: label "Depth", value "5.4", room "00.0", unit "m", side center, unless ais none
   number course: label "Course", value "327°", room "000°", side center, unless lost personlost gone yet ais none blind
   number course-old: label "Course", value "327°", room "000°", age "40 s", side center, when lost personlost blind
   number course-none: label "Course", value "– –", room "000°", ink soft, side center, when gone yet
@@ -85,11 +85,12 @@ bar boat: at foot, two phone, unless rest
   button ships-far: sign ships, words "14 ships", more "distance unknown", side right, not phone, when lost personlost gone yet blind
   button ships-only: sign ships, words "14 ships", more "distance unknown", side right, when ais
   button ships-empty: sign ships, words "No ships", more "heard by AIS", side right, not phone, when empty
-  button ships-empty-phone: lines "No" "ships", width 52, side right, only phone, when empty
+  number ais-empty: label "AIS", value "0", room "0", width 44, side right, only phone, when empty
   button ships-nodata: sign noships, words "No AIS data", ink soft, side right, not phone, when nodata none
-  button ships-nodata-phone: lines "No" "AIS", ink soft, width 44, side right, only phone, when nodata
-  button ships-none-phone: lines "No AIS" "data", ink soft, side right, only phone, when none
-  button ships-silent: sign ships, words "AIS lost", more "4 min", ink warn, side right, when silent
+  number ais-nodata: label "AIS", value "– –", room "– –", width 44, ink soft, side right, only phone, when nodata
+  number ais-none: label "AIS", value "– –", room "– –", width 44, ink soft, side right, only phone, when none
+  button ships-silent: sign ships, words "AIS lost", more "4 min", ink warn, side right, not phone, when silent
+  button ships-silent-phone: lines "AIS" "lost", ink warn, width 46, side right, only phone, when silent
 
   button follow: sign boat, words "Follow", side right, state chosen, only desktop, unless ais none
   button follow-sign: sign boat, side right, state chosen, not desktop, unless ais none
@@ -113,17 +114,18 @@ hang says: above boat, wide phone, unless rest
 
 mark aim: at 560 440, when cross blind ais none
 
-window charts: under chart chart-sign chart-phone chart-over chart-phone-over, width 320, when choose over
+window charts: under chart chart-sign chart-phone chart-over chart-phone-over, width 320, when choose over hidden
   row c-noaa: picture noaa, words "Charts on this device"
-  row c-own: picture own, words "Chesapeake", unless over
-  row c-over: picture own, words "Chesapeake", switch on, when over
   row c-satellite: picture satellite, words "Satellite picture"
+  row c-own: picture own, words "Chesapeake", when choose
+  row c-over: picture own, words "Chesapeake", below "On top of this chart", switch on, when over
+  row c-hidden: picture own, words "Chesapeake", below "Hidden", switch off, when hidden
   row c-number: words "US5MD1MC", more "Facts of this chart"
   row c-all: words "All charts"
 
-window all: above speed, width 320, when numbers
-  row a-speed: words "Speed", value "5.2 kn", text sub, ink soft, spare speed
+window all: above depth, width 320, when numbers
   row a-depth: words "Depth", value "5.4 m", text sub, ink soft, spare depth
+  row a-speed: words "Speed", value "5.2 kn", text sub, ink soft, spare speed
   row a-course: words "Course", value "327°", text sub, ink soft, spare course
   row a-heading: words "Heading", value "322°", text sub, ink soft, spare heading
   row a-wind: words "Wind", value "12 kn", text sub, ink soft, spare wind
@@ -135,8 +137,8 @@ window all: above speed, width 320, when numbers
 float calm: at 430 700, two phone, calm, when rest
   button calm-position: sign boat, words "38° 58.212' N  76° 27.978' W", not phone
   button calm-phone: lines "38° 58.212' N" "76° 27.978' W", only phone
-  number calm-speed: label "Speed", value "0.0", room "00.0", unit "kn"
   number calm-depth: label "Depth", value "5.4", room "00.0", unit "m"
+  number calm-speed: label "Speed", value "0.0", room "00.0", unit "kn"
 hang calm-over: above calm, calm, when rest
   strip calm-old: sign warning, words "Old charts may be missing a danger", ink warn
 
@@ -169,6 +171,7 @@ moment one      "Only one chart, and charts download"
 moment turned   "The chart is turned"
 moment choose   "The list of charts is open"   chart chosen, chart-sign chosen, chart-phone chosen, c-noaa chosen
 moment over     "Your own chart on top of an online chart"   chart-sign chosen, c-satellite chosen
+moment hidden   "Your own chart is hidden"   chart-sign chosen, c-satellite chosen
 moment sends    "The boat sends more numbers"
 moment numbers  "The list of all numbers is open"
 moment rest     "The screen rests"
@@ -211,8 +214,8 @@ compare foot: person both personlost empty nodata sends numbers on tablet
 compare foot: person both personlost empty nodata sends numbers on phone
 compare foot: person both personlost empty nodata numbers on phone-plain
 compare foot: person both empty nodata numbers on phone-side
-compare top: finer offline over on desktop
-compare top: finer offline over on phone
+compare top: finer offline over hidden on desktop
+compare top: finer offline over hidden on phone
 compare top: two cross choose on phone-side
 compare foot: cross alarm lost blind ais none rest on phone-side
 draw top on desktop
@@ -224,6 +227,8 @@ draw top on phone at load
 draw boat on phone
 draw over on desktop at two
 draw charts on desktop at choose
+draw charts on phone at over
+draw boat on phone at silent
 draw boat on desktop at cross
 draw boat on phone at cross
 draw says on phone at person
@@ -251,9 +256,9 @@ table "Somebody in distress, and the ships" "What" "What the app does"
   "Other signals" "A rescue transmitter and an emergency beacon have the same row, with their own names. If there is more than one signal, the row shows the nearest, and the list has all of them"
   "A ship comes too close at the same time" "The ship is red in its own place in the boat bar. You see both at once"
   "A ship in the alarm goes silent" "It stays red in the boat bar, with its last distance, and with heard 4 min ago"
-  "No ships" "The AIS works, and it hears no ship. It says heard by AIS, because there can be ships without AIS. A phone has room for No ships only. Press it to read the rest"
-  "No AIS data" "Lookout has heard nothing since it started. The words are gray, and the symbol has a line through it. On a phone, it says No AIS. Press it to open Settings, Boat data. If you have no AIS, take it out with Edit this bar"
-  "AIS lost" "There were reports, and then none for 3 minutes. It has the color of a warning. There may still be ships"
+  "No ships" "The AIS works, and it hears no ship. It says heard by AIS, because there can be ships without AIS. On a phone, it is a number, AIS 0. Press it to read the rest"
+  "No AIS data" "Lookout has heard nothing since it started. The words are gray, and the symbol has a line through it. On a phone, two dashes are below AIS. Press it to open Settings, Boat data. If you have no AIS, take it out with Edit this bar"
+  "AIS lost" "There were reports, and then none for 3 minutes. It has the color of a warning. There may still be ships. A phone has no room for how long ago that was. Press it to read it"
   "AIS off" "The plugin for AIS is not running. It looks like AIS lost. Press it to open Settings, Plugins"
 
 table "When something is lost" "What" "What the app does"
@@ -283,16 +288,17 @@ table "Warnings" "What" "What the app does"
   "An alarm of a ship" "Its banner stays as it is today, and is not on this page"
 
 table "The boat bar" "What" "What the app does"
-  "How many numbers" "As many as fit: speed, depth, course, and then heading, wind, water speed, water temperature, and the numbers of plugins. If there is too little room, an old number disappears first. Each number has room for its longest value"
+  "How many numbers" "As many as fit: depth, speed, course, and then heading, wind, water speed, water temperature, and the numbers of plugins. If there is too little room, an old number disappears first. Each number has room for its longest value"
+  "The depth" "It is the first number and the last to go. On a phone, the words about a ship that passes close take the room of the speed, and never that of the depth. On a phone and a tablet held upright, the depth is at the same place in each moment"
   "A press" "Ships opens the list of ships. A number opens a list with all numbers that do not fit in the bar, and with Edit this bar"
   "Edit this bar" "Only the boat bar can be changed. You can also hold a finger on the bar, or right-click it, as today"
   "No room for Follow" "On a tablet and a phone, it is a symbol without a word"
-  "Connect a GPS" "With no GPS, it is at the right end of the boat bar, also when nothing is connected. It opens Settings, Boat data"
+  "Connect a GPS" "With no GPS, it is at the right end of the boat bar, also when nothing is connected, or when you took the position out of the bar. It opens Settings, Boat data"
   "At rest" "The chart bar disappears. The boat bar becomes a card that moves slowly"
 
 table "The chart bar" "What" "What the app does"
   "The chart" "Its button is there only when there are two or more charts to choose from"
-  "The list of the charts" "A switch shows your own chart on top of an online chart, or hides it. Below is the number of the chart in the middle of the window. Press it to see the facts of that chart"
+  "The list of the charts" "Each row with a picture shows one chart. While you see an online chart, your own chart has a switch, and the words below its name say On top of this chart, or Hidden. Below the charts is the number of the chart in the middle of the window. Press it to see the facts of that chart"
   "The scale" "Its button is always 184 points wide, so minus and plus never move. On a phone, it is 88 points wide, with the name above the number"
   "The line with a distance" "It stays on the chart, as today, and shows how long a round distance is, such as 50 m. It is above the boat bar at the right, because the word Crosshairs is at the left. A row above the bar moves it up. It disappears only while an open list needs its place. In these pictures it is 30 points long, which is 200 m at 1:25,000"
   "The name of the chart" "On a phone, it can have two lines, and is up to 180 points wide. So you see which chart it is without a press"

@@ -103,7 +103,13 @@ proc real::inside {p hand width {control button} {square ""}} {
     if {[dict exists $p lead]} { set w [text sub [dict get $p lead]]; lappend out [list text $x $w [dict get $p lead] sub soft]; incr x [expr {$w + $gap}] }
     if {[dict exists $p picture]} { lappend out [list picture $x 64 [dict get $p picture] "" ""]; incr x [expr {64 + $gap}] }
     if {[dict exists $p sign]} { lappend out [list sign $x $sign [dict get $p sign] "" $ink]; incr x [expr {$sign + $gap}] }
-    set w [text $style [dict get $p words]]; lappend out [list text $x $w [dict get $p words] $style $ink]; incr x $w
+    set w [text $style [dict get $p words]]
+    # A row of a window can have a second line, and both together stand in its middle.
+    if {$width && [dict exists $p below]} {
+        set at [expr {([tall $p $hand] - [high body] - [high sub]) / 2}]; set bw [text sub [dict get $p below]]
+        lappend out [list text $x $w [dict get $p words] $style $ink [expr {$at + [line [high body] body]}]] [list text $x $bw [dict get $p below] sub soft [expr {$at + [high body] + [line [high sub] sub]}]]; set w [expr {max($w, $bw)}]
+    } else { lappend out [list text $x $w [dict get $p words] $style $ink] }
+    incr x $w
     # The value of a row stands at its right end, in the letters of a button.
     if {[dict exists $p value] && $width} { set w [text body [dict get $p value]]; set at [expr {$width - $pad - $w}]; lappend out [list text $at $w [dict get $p value] body ""]; set x [expr {$at + $w}] }
     if {[dict exists $p switch]} {
@@ -195,6 +201,7 @@ proc real::layout {screen size moment {tall 0}} {
             set cy [expr {$y + $pad}]
             dict for {n c} $kids {
                 dict set out $n [dict create kind row x [expr {$x + $pad + $i / $half * $each}] y $cy w $each h [tall $c $hand] in $name state [state $has $n $c] inside [lindex [inside $c $hand $each] 1]]
+                if {[dict exists $c below]} { dict set out $n lines 2 }
                 incr cy [tall $c $hand]; if {[incr i] == $half} { set cy [expr {$y + $pad}] }
             }
             continue
@@ -222,9 +229,11 @@ proc real::layout {screen size moment {tall 0}} {
         if {$most ne ""} { dict set kids $most width [expr {min([dict get $kids $most fill], $to - $from - $sum)}] }
         foreach side {left center right} { set group($side) [group $kids $side $hand $in $two]; set wide($side) [total $group($side)] }
         # The group in the middle shows as many numbers as have room, and an old one leaves
-        # first. Without room in the middle it stands beside the left group, so it never moves.
+        # first. Without room in the middle it stands beside the left group, so it never moves,
+        # and the first number keeps its place when the others leave.
         set free [expr {$to - $from - $wide(left) - $wide(right)}]
-        while {$wide(center) > $free && [lindex $group(center) end-4] eq "number"} { set group(center) [fewer $kids $hand $in $two [lmap {- n - - -} $group(center) { set n }]]; set wide(center) [total $group(center)] }
+        set fewer 0
+        while {$wide(center) > $free && [lindex $group(center) end-4] eq "number"} { set group(center) [fewer $kids $hand $in $two [lmap {- n - - -} $group(center) { set n }]]; set wide(center) [total $group(center)]; set fewer 1 }
         # On the narrowest phone a button with a fixed width gives up to 12 of its own edges.
         if {$wide(center) > $free && $wide(center) - $free <= 12} {
             set less [expr {$wide(center) - $free}]; set i 0
@@ -233,7 +242,7 @@ proc real::layout {screen size moment {tall 0}} {
                 incr i 5
             }
         }
-        set x [expr {round(($from + $to - $wide(center)) / 2.0)}]
+        set x [expr {$fewer ? $from + $wide(left) : round(($from + $to - $wide(center)) / 2.0)}]
         if {$x < $from + $wide(left) || $x + $wide(center) > $to - $wide(right)} {
             # A button with a fixed width stays as near to the middle as it can.
             set fixed 0; foreach {- - c - -} $group(center) { if {[dict exists $c width]} { set fixed 1 } }
@@ -248,7 +257,7 @@ proc real::layout {screen size moment {tall 0}} {
     }
     return $out
 }
-proc real::tall {c hand} { expr {max([spec::size touch $hand], [dict exists $c picture] ? 40 + 2 * [spec::size [expr {$::real::long < 480 ? "tiny" : "small"}] $hand] : 0)} }
+proc real::tall {c hand} { expr {max([spec::size touch $hand], [dict exists $c below] ? [high body] + [high sub] + 2 * [spec::size small $hand] : 0, [dict exists $c picture] ? 40 + 2 * [spec::size [expr {$::real::long < 480 ? "tiny" : "small"}] $hand] : 0)} }
 # The parts of a bar that stand together: {KIND NAME WHAT WIDTH INSIDE ...}. With one number
 # among them all words stand on a line between that of a button and that of a number.
 proc real::group {kids side hand high two} {

@@ -70,7 +70,7 @@ proc take {screen size moment scheme {tall 0}} {
         if {$why ne ""} { lappend bad "\"$words\" $why" }
         if {$item && [dict exists $texted $box] && [dict get $texted $box] != $y && [lindex $t 5] eq "body"} { lappend bad "the name of $box has no room beside its value" }
         if {$item} { dict for {n c} $boxes { if {[dict get $c in] eq $box && $x + $wide + [spec::size small $hand] > [dict get $c x]} { lappend bad "\"$words\" runs into $n" } } }
-        if {$box eq $last && (!$item || $y == $lasty) && $x < $end + [spec::size [expr {[dict get $b kind] eq "number" ? "tiny" : "small"}] $hand] && ($y == $lasty || [dict get $b kind] ni {number button strip})} { lappend bad "\"$words\" has no room beside the words of $box" }
+        if {$box eq $last && (!$item || $y == $lasty) && $x < $end + [spec::size [expr {[dict get $b kind] eq "number" ? "tiny" : "small"}] $hand] && ($y == $lasty || [dict get $b kind] ni {number button strip row})} { lappend bad "\"$words\" has no room beside the words of $box" }
         set last $box; set lasty $y; set end [expr {$x + $wide}]
         if {$x + $wide > [dict get $b x] + [dict get $b w]} { lappend bad "\"$words\" is cut" }
         if {!$item} { dict lappend lines [dict get $b in],[dict get $b y] $y }
