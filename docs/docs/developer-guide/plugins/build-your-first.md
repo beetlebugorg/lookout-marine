@@ -6,7 +6,7 @@ title: Build your first plugin
 
 This plugin draws a ring around the boat, one mile away. The person can choose another distance, and the panel says how long the boat needs to the ring.
 
-You need Lookout on a computer, and a text editor. There is nothing to build.
+You need Lookout 1.0.0-beta1 or newer on a computer, and a text editor. When the [releases](https://github.com/beetlebugorg/lookout-marine/releases) do not list it yet, [build Lookout from source](../building.md). The releases 0.3.0 and before take no such plugin. The plugin itself needs no build.
 
 ## Writing the manifest
 

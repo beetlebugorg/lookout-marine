@@ -129,7 +129,7 @@ fn say() void {
 2. Open its manifest with Lookout:
 
    ```sh
-   lookout ring/manifest.json
+   lookout-marine ring/manifest.json
    ```
 
 3. Press "Install".
