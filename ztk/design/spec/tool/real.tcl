@@ -23,7 +23,7 @@ proc real::style {scheme} {
         append css "Frame.s-$k { background: [spec::color [dict get $p fill] $scheme]; border: 0 solid [spec::color [dict get $p edge] $scheme]; box-shadow: none; }\n"
     }
     set l [spec::size stroke mouse]px; set r [spec::size corner mouse]px
-    append css "Frame.s-top { border-width: 0 0 $l 0; }\nFrame.s-foot { border-width: $l 0 0 0; }\nFrame.s-window { border-width: 0 $l $l $l; border-radius: 0 0 $r $r; }\nFrame.s-plain { background: var(--c-card); border: 0; }\n"
+    append css "Frame.s-top { border-width: 0 0 $l 0; }\nFrame.s-foot { border-width: $l 0 0 0; }\nFrame.s-window { border-width: 0 $l $l $l; border-radius: 0 0 $r $r; }\nFrame.s-tab { background: [spec::color card $scheme]; border: 0 solid [spec::color line $scheme]; border-width: 0 $l $l $l; border-radius: 0 0 $r $r; }\nFrame.s-plain { background: var(--c-card); border: 0; }\n"
     append css "Label.s-t { background: transparent; padding: 0; }\nButton.s-b { border: 0; padding: 0; min-width: 0; min-height: 0; box-shadow: none; outline: 0 solid transparent; }\n"
     dict for {n t} [dict get $::spec::look text] { append css "Label.t-$n { font-size: [dict get $t size]px; font-weight: [dict get $t weight]; }\n" }
     dict for {n -} [dict get $::spec::look colors] { append css "Label.i-$n { color: var(--c-$n); }\n" }
@@ -113,23 +113,56 @@ proc real::inside {p hand width {control button} {square ""}} {
 # Is this size one of LIST? A size that is `like phone` counts as a phone too.
 proc real::on {size list} { variable like; expr {$size in $list || $like ne "" && $like in $list} }
 
+# The glass: where the notch is, how round its corners are, and if the system shows a clock there.
+# A bar goes around the notch, and all else stays inside the insets.
+proc real::glass {z} {
+    variable like [dict get $z like]; variable safe [dict get $z inset]; variable notch [dict get $z notch]; variable round [dict get $z round]; variable clock [dict get $z clock]
+    variable long [dict get $z h]; variable broad [dict get $z w]
+}
+# How far a button from Y to Y+H has to stay from the edge, so that GAP is free between its own corner
+# and the round one of the glass.
+proc real::away {y h least {gap 0}} {
+    variable round; variable long; set r [spec::size corner mouse]; set in [expr {$round - $r}]
+    foreach edge [list [expr {$y + $r}] [expr {$long - $y - $h + $r}]] {
+        set up [expr {$round - $edge}]; if {$in > 0 && $up > 0} { set least [expr {max($least, $up >= $in - $gap ? $in : int(ceil($in - sqrt(($in - $gap) * ($in - $gap) - $up * $up))))}] }
+    }
+    return $least
+}
+# Do the lines from Y to Y+H meet the notch?
+proc real::beside {y h} { variable notch; if {![llength $notch]} { return 0 }; lassign $notch - ny - nh; expr {$y < $ny + $nh && $ny < $y + $h} }
+# Why something may not stand there: "" when it may. What is on a bar, or hangs from it, may use
+# the glass beside the notch. All else keeps out of the insets.
+proc real::blocked {x y w h bar {scrolls 0} {gap 0}} {
+    variable safe; variable notch; variable round; variable clock; variable long; variable broad; lassign $safe it ir ib il
+    if {!$bar} { return [expr {$x < $il || $x + $w > $broad - $ir || !$scrolls && ($y < $it || $y + $h > $long - $ib) ? "stands in the inset of the device" : ""}] }
+    if {$clock && $y < $it} { return "stands under the clock" }
+    if {$y + $h > $long - $ib} { return "stands in the inset at the foot" }
+    if {[beside $y $h]} { lassign $notch nx - nw -; if {$x < $nx + $nw && $nx < $x + $w} { return "stands under the notch" } }
+    set off [away $y $h 0 $gap]; if {$x < $off || $x + $w > $broad - $off} { return "is cut by a round corner" }
+    return ""
+}
+# What of a part is there on this size, in this moment
+proc real::there {p size moment} {
+    set kids {}
+    dict for {n c} [dict get $p children] {
+        if {[dict exists $c only] && ![on $size [dict get $c only]] || [dict exists $c not] && [on $size [dict get $c not]]} continue
+        if {[dict exists $c when] && $moment ni [dict get $c when] || [dict exists $c unless] && $moment in [dict get $c unless]} continue
+        dict set kids $n $c
+    }
+    return $kids
+}
+
 # The boxes of one screen: {NAME {kind x y w h in state inside}}, from the files alone.
 proc real::layout {screen size moment {tall 0}} {
     set z [dict get $screen sizes $size]; set hand [dict get $z hand]; set W [dict get $z w]; set H [expr {$tall ? $tall : [dict get $z h]}]
-    # What the device takes at each edge: a bar fills it with its color, and no button stands in it.
-    variable like [dict get $z like]; variable safe [dict get $z inset]; lassign $safe it ir ib il
+    glass $z; variable long $H; variable safe; variable clock; variable notch; lassign $safe it ir ib il
     set has [expr {$moment eq "" ? {} : [dict get $screen moments $moment has]}]; set out {}
     set touch [spec::size touch $hand]
     dict for {name p} [dict get $screen parts] {
         set kind [dict get $p kind]
         if {[dict exists $has hide] && $name in [dict get $has hide]} continue
         if {[dict exists $p when] && $moment ni [dict get $p when] || [dict exists $p unless] && $moment in [dict get $p unless]} continue
-        set kids {}
-        dict for {n c} [dict get $p children] {
-            if {[dict exists $c only] && ![on $size [dict get $c only]] || [dict exists $c not] && [on $size [dict get $c not]]} continue
-            if {[dict exists $c when] && $moment ni [dict get $c when] || [dict exists $c unless] && $moment in [dict get $c unless]} continue
-            dict set kids $n $c
-        }
+        set kids [there $p $size $moment]
         if {$kind in {page popup message hang float mark}} { set out [$kind $out $name $p $kids $size $hand $W $H $has]; continue }
         if {$kind eq "window"} {
             set pad [spec::size small $hand]; set w [dict get $p width]
@@ -150,14 +183,36 @@ proc real::layout {screen size moment {tall 0}} {
         set bar [expr {$kind eq "bar"}]; set pad [expr {$bar ? [spec::size hair $hand] : 0}]
         set in [expr {$bar ? [spec::size tool $hand] : $touch}]; set h [expr {$bar ? [spec::size bar $hand] : $touch}]
         set y [expr {[dict exists $p top] ? [dict get $p top] : [dict exists $p at] && [dict get $p at] eq "foot" ? $H - $h - $ib : 0}]
-        dict set out $name [dict create kind $kind x 0 y $y w $W h [expr {$bar ? $h + ($y ? $ib : $it) : $h}] in "" state "" inside {}]
-        if {$bar && !$y} { set y $it }
-        set from [expr {max($pad, $il)}]; set to [expr {$W - max($pad, $ir)}]
+        # At the top a bar stands below the clock. With no clock it begins at the edge, and beside
+        # a notch it is as high as the notch needs, with its buttons in the middle of it.
+        set tall [expr {$bar ? $h + ($y ? $ib : $clock ? $it : 0) : $h}]; set split [expr {$bar && !$y && !$clock && [beside 0 $h]}]
+        if {$split && $hand eq "finger"} { set tall [expr {max($it, $in + 2 * [spec::size tiny $hand])}]; set pad [expr {($tall - $in) / 2}] }
+        dict set out $name [dict create kind $kind x 0 y $y w $W h $tall in "" state "" inside {}]
+        if {$bar && !$y && $clock} { set y $it }
+        # 8 stay free between a button and a round corner, or as much as above it. Beside a notch
+        # with little room it is less, so that two buttons fit there.
+        set from 0; set gap [spec::size small $hand]; if {$bar && !$y} { set gap [expr {min($gap, $pad)}] }
+        if {$bar} { set from [away [expr {$y + $pad}] $in [spec::size hair $hand] $gap]
+            if {$split && $hand eq "finger"} { while {$gap && $from + 2 * $in > [lindex $notch 0]} { set from [away [expr {$y + $pad}] $in [spec::size hair $hand] [incr gap -1]] } } }
+        set to [expr {$W - $from}]
+        # A hole near the corner: all buttons begin right of it.
+        if {$split && [lindex $notch 0] < $W / 4} { set from [expr {[lindex $notch 0] + [lindex $notch 2] + [spec::size tiny $hand]}] }
+        if {$bar} { dict set out $name from $from; dict set out $name to $to }
         set two [expr {[dict exists $p two] && [on $size [dict get $p two]]}]
         if {$two} { dict set out $name lines 2 }
         foreach side {left center right} { set group($side) [group $kids $side $hand $in $two]; set wide($side) [total $group($side)] }
         # The group in the middle shows as many numbers as have room, and an old one leaves
         # first. Without room in the middle it stands beside the left group, so it never moves.
+        # Beside a notch there is no middle. On a phone that group hangs below it as a tab. A row that
+        # hangs from the bar would hide it: then the bar fills both sides of it, and the row comes below.
+        if {$split && $hand eq "finger"} {
+            set tx [expr {round(($W - $wide(center)) / 2.0)}]; set hair [spec::size hair $hand]; set rows 0
+            dict for {- q} [dict get $screen parts] { if {[dict get $q kind] eq "hang" && [dict exists $q under] && [dict get $q under] eq $name && !([dict exists $q unless] && $moment in [dict get $q unless]) && [dict size [there $q $size $moment]]} { set rows 1 } }
+            if {$rows} { dict set out $name h [expr {$tall + $in + $hair}]; dict set out $name fills [expr {$in + $hair}] } else {
+                dict set out $name-tab [box tab [expr {$tx - $hair}] [expr {$tall - 1}] [expr {$wide(center) + 2 * $hair}] [expr {$in + $hair + 1}] "" "" {}]
+            }
+            set out [dict merge $out [seat $group(center) $tx $tall $in [expr {$rows ? $name : "$name-tab"}] $has]]; set group(center) {}; set wide(center) 0
+        }
         set free [expr {$to - $from - $wide(left) - $wide(right)}]
         while {$wide(center) > $free && [lindex $group(center) end-4] eq "number"} { set group(center) [fewer $kids $hand $in $two [lmap {- n - - -} $group(center) { set n }]]; set wide(center) [total $group(center)] }
         # On the narrowest phone a button with a fixed width gives up to 12 of its own edges.
@@ -174,6 +229,8 @@ proc real::layout {screen size moment {tall 0}} {
             set fixed 0; foreach {- - c - -} $group(center) { if {[dict exists $c width]} { set fixed 1 } }
             set x [expr {max($from + $wide(left), $fixed ? $to - $wide(right) - $wide(center) : 0)}]
         }
+        # With a mouse the group in the middle stands left of the notch.
+        if {$split && $hand eq "mouse"} { set x [expr {[lindex $notch 0] - $wide(center) - [spec::size small $hand]}] }
         foreach side {left center right} {
             set at [switch $side { left { expr {$from} } center { expr {$x} } right { expr {$to - $wide(right)} } }]
             set out [dict merge $out [seat $group($side) $at [expr {$y + $pad}] $in $name $has]]
@@ -264,7 +321,7 @@ proc real::build {boxes W H map} {
     set texts {}; set n 0
     # A page stands below the bars, so that what scrolls goes under them.
     set order {}
-    dict for {name b} $boxes { if {[dict get $b kind] in {bar window} || [dict exists $boxes [dict get $b in]] && [dict get $boxes [dict get $b in] kind] in {bar window}} { lappend after $name $b } else { lappend order $name $b } }
+    dict for {name b} $boxes { if {[dict get $b kind] in {bar tab window} || [dict exists $boxes [dict get $b in]] && [dict get $boxes [dict get $b in] kind] in {bar tab window}} { lappend after $name $b } else { lappend order $name $b } }
     foreach {name b} [concat $order [expr {[info exists after] ? $after : ""}]] {
         set kind [dict get $b kind]; set w .b$name
         set ctl [expr {$kind eq "action" ? "action" : "button"}]

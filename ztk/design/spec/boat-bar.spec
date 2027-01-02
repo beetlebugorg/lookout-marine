@@ -5,19 +5,22 @@ screen Two bars
   look  look.spec
   for   "The bar at the top is for the chart. The bar at the foot is for the boat. With no GPS it has the position of the crosshairs."
 
-# An inset is what the device takes at the edge of its screen: top, right, foot, left.
-# The numbers are examples: the app asks the device for them.
+# An inset is what the device takes at the edge of its screen: top, right, foot, left. A notch is
+# the island, the notch, or the hole itself: x, y, width, height. Round is the corner of the glass.
+# With "clock" the system shows its clock at the top. The numbers are examples of such devices.
 size desktop         1280 800   mouse   "A window on a computer"
-size tablet          820 1180   finger  "iPad": inset 24 0 20 0, device tablet
-size phone           402 874    finger  "iPhone with an island": inset 62 0 34 0, device island
-size phone-notch     390 844    finger  "iPhone with a notch": like phone, inset 47 0 34 0, device notch
-size phone-plain     375 667    finger  "iPhone with a home button": like phone, inset 20 0 0 0, device none
-size android         412 915    finger  "Android with a hole, and gestures": like phone, inset 48 0 24 0, device hole
-size android-corner  360 780    finger  "Android with a hole in the corner, and three buttons": like phone, inset 36 0 48 0, device hole corner buttons
-size phone-side      874 402    finger  "iPhone with an island, on its side": like tablet, inset 0 62 21 62, device island side
-size android-side    915 412    finger  "Android with a hole, on its side": like tablet, inset 24 0 24 48, device hole side
+size tablet          820 1180   finger  "iPad": inset 24 0 20 0, round 18, clock, device tablet
+size phone           402 874    finger  "iPhone with an island": inset 62 0 34 0, notch 138 14 126 37, round 55, device island
+size phone-clock     402 874    finger  "iPhone with an island, the clock stays": like phone, inset 62 0 34 0, notch 138 14 126 37, round 55, clock, device island
+size phone-notch     390 844    finger  "iPhone with a notch": like phone, inset 47 0 34 0, notch 114 0 162 33, round 47, device notch
+size phone-wide      390 844    finger  "Older iPhone with a wide notch": like phone, inset 47 0 34 0, notch 90 0 210 32, round 47, clock, device notch
+size phone-plain     375 667    finger  "iPhone with a home button": like phone, device none
+size android         412 915    finger  "Android with a hole, and gestures": like phone, inset 48 0 24 0, notch 195 13 22 22, round 36, device hole
+size android-corner  360 780    finger  "Android with a hole in the corner, and three buttons": like phone, inset 36 0 48 0, notch 19 7 22 22, round 36, device hole buttons
+size phone-side      874 402    finger  "iPhone with an island, on its side": like tablet, inset 0 62 21 62, notch 14 138 37 126, round 55, device island side
+size android-side    915 412    finger  "Android with a hole, on its side": like tablet, inset 0 0 24 48, notch 13 195 22 22, round 36, device hole side
 size plain-side      667 375    finger  "iPhone with a home button, on its side": like phone
-size mac             1512 982   mouse   "MacBook with a notch, full screen": like desktop, inset 32 0 0 0, device mac
+size mac             1512 982   mouse   "MacBook with a notch, in a full screen of our own": like desktop, inset 32 0 0 0, notch 663 0 186 32, round 10, device mac
 
 bar top: at top, unless rest
   button search: sign search, words "Go to a place", ink soft, text sub, not phone
@@ -136,7 +139,7 @@ show open on phone by night
 show choose on phone by day
 show rest on tablet phone by night
 show rest on desktop by day
-devices open on phone phone-notch phone-plain android android-corner tablet phone-side android-side plain-side mac
+devices open on phone phone-clock phone-wide phone-notch phone-plain android android-corner tablet phone-side android-side plain-side mac
 compare foot: open cross pass alarm silent lost blind gone yet ais none rest on desktop
 compare foot: open cross pass alarm silent lost blind gone yet ais none rest on tablet
 compare foot: open cross pass alarm silent lost blind gone yet ais none rest on phone
@@ -145,6 +148,7 @@ compare top: open tiles load missing one on desktop
 compare top: open tiles load missing one on tablet
 compare top: open turned warning two cross choose on phone
 compare top: open tiles load missing one on phone
+compare top: open two choose cross on phone-clock
 compare top: two cross choose on phone-side
 compare foot: cross alarm lost blind ais none rest on phone-side
 draw top on desktop
@@ -152,6 +156,7 @@ draw boat on desktop
 draw boat on desktop at lost
 draw boat on tablet
 draw top on phone
+draw top-tab on phone
 draw boat on phone
 draw over on desktop at two
 draw charts on desktop at choose
@@ -177,13 +182,16 @@ table "When something is lost" "What" "What the app does"
   "The ships" "Their number stays. No distance is shown, as nobody knows it"
 
 table "The edge of the screen" "Where" "What the app does"
-  "Everywhere" "The color of a bar goes to the edge of the glass, and its buttons and words stay inside what the device leaves free. The chart goes behind all of it"
-  "An island, a notch, or a hole" "The chart bar begins at the edge, and its buttons stand below the clock. Nothing stands beside the island"
-  "The line or the buttons at the foot" "The boat bar goes down to the edge, and its buttons stand above"
-  "On its side" "Each side keeps free what the device asks for. An iPhone asks for the same at both sides, so nothing moves when it is turned the other way"
-  "One line or two" "From 710 free points on, the boat bar has one line, as on a tablet. With less it has two, as on a phone. A phone on its side can have either"
-  "A very narrow phone" "The button of the scale gives up to 12 of its width, and nothing else changes. All fits from 352 points on"
-  "A MacBook with a notch" "In full screen macOS puts the app below the notch, and the strip beside it is black. In a window nothing changes"
+  "Everywhere" "The chart and the color of a bar go to the edge of the glass. Buttons and words keep clear of the notch, the line at the foot, and the round corners. No corner cuts a button"
+  "A phone upright" "While the chart is seen, the clock and the battery of the phone are hidden. Search and chart stand left of the notch, north and settings right of it, and the scale hangs below it. On a page, such as Settings, the clock is there"
+  "A hole near the corner" "The buttons begin right of it, and all else is the same"
+  "A row below the bar" "The bar fills both sides of the scale, and the row comes below. No button moves. A list covers the scale while it is open"
+  "No room beside the notch" "Each side needs 112. With less, as on an older iPhone, the clock stays, and the bar with the scale stands below it"
+  "On its side" "Both bars go above and below the notch to the edge, and only the round corners keep the buttons away. Both ends are the same, so nothing moves when the phone is turned the other way"
+  "One line or two" "From 710 points between the corners on, the boat bar has one line, as on a tablet. With less it has two, as on a phone"
+  "A very narrow phone" "With no notch the button of the scale gives up to 12 of its width, and nothing else changes. All fits from 352 points on"
+  "A tablet" "The clock stays. Nothing is in the way there, and it takes only 24"
+  "A MacBook with a notch" "In full screen the chart bar stands beside the notch, and the scale left of it. macOS has no such full screen of its own, so Lookout would need one. In a window nothing changes"
   "At rest" "The chart fills the glass. The card goes to and fro only inside what the device leaves free"
 
 table "Warnings" "What" "What the app does"

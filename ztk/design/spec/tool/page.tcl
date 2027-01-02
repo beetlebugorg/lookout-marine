@@ -154,7 +154,7 @@ proc real::page {out name p kids size hand W H has} {
     set full [expr {[dict exists $p full] && [on $size [dict get $p full]]}]; set y 0; set foot $H
     if {[dict exists $p between]} {
         lassign [dict get $p between] top low
-        if {$full} { dict for {n b} $out { if {$n eq $top || [dict get $b in] eq $top} { dict unset out $n } }
+        if {$full} { dict for {n b} $out { if {$n in [list $top $top-tab] || [dict get $b in] in [list $top $top-tab]} { dict unset out $n } }
         } elseif {[dict exists $out $top]} { set y [dict get $out $top h] }
         if {[dict exists $out $low]} { set foot [dict get $out $low y] }
     }
@@ -216,7 +216,9 @@ proc real::message {out name p kids size hand W H has} {
 proc real::hang {out name p kids size hand W H has} {
     if {![dict size $kids]} { return $out }
     set high [spec::size tool $hand]; set gap [spec::size small $hand]; set pad [spec::size normal $hand]; set full [expr {[dict exists $p wide] && [on $size [dict get $p wide]]}]
-    variable safe; lassign $safe it ir ib il; set off [expr {[dict exists $p above] ? 0 : $il}]
+    variable safe; lassign $safe it ir ib il; set off 0
+    # On a phone on its side the words begin below the first button of the bar.
+    if {[dict exists $p under] && $il} { set off [expr {[dict get $out [dict get $p under] from] - [spec::size hair $hand]}] }
     set rows {}; set most 0; set sum 0
     dict for {n c} $kids {
         if {[dict get $c kind] eq "tag"} {
@@ -232,11 +234,11 @@ proc real::hang {out name p kids size hand W H has} {
         }
         if {[dict exists $c end]} { incr w [expr {$gap + [spec::size sign $hand]}] }
         if {$full} { set w $W }
-        if {[dict exists $c end]} { set s [spec::size sign $hand]; lappend in [list sign [expr {$w - $pad - $s - ($full ? $ir : 0)}] $s [dict get $c end] "" [expr {[dict exists $c ink] ? [dict get $c ink] : "soft"}]] }
+        if {[dict exists $c end]} { set s [spec::size sign $hand]; lappend in [list sign [expr {$w - $pad - $s - ($full && $ir ? $off : 0)}] $s [dict get $c end] "" [expr {[dict exists $c ink] ? [dict get $c ink] : "soft"}]] }
         lappend rows $n $w $h $in [dict exists $c below]; set most [expr {max($most, $w)}]; incr sum $h
     }
     if {[dict exists $p above]} { set b [dict get $out [dict get $p above]]; set x [expr {min([dict get $b x], $W - $ir - $most - $gap)}]; set y [expr {[dict get $b y] - $gap - $sum}]
-        if {[dict get $b kind] eq "bar"} { set x [expr {$il + [spec::size hair $hand]}]; set y [expr {[dict get $b y] - $sum}] }
+        if {[dict get $b kind] eq "bar"} { set x [dict get $b from]; set y [expr {[dict get $b y] - $sum}] }
     } else { set b [dict get $out [dict get $p under]]; set x 0; set y [expr {[dict get $b y] + [dict get $b h]}] }
     dict set out $name [box hang $x $y $most $sum "" "" {}]
     foreach {n w h in two} $rows {
@@ -253,7 +255,7 @@ proc real::mark {out name p kids size hand W H has} {
     lassign [dict get $p at] x y
     if {$hand ne "mouse"} {
         set top 0; set foot $H
-        dict for {n b} $out { if {[dict get $b kind] eq "bar"} { if {[dict get $b y]} { set foot [dict get $b y] } else { set top [dict get $b h] } } }
+        dict for {n b} $out { if {[dict get $b kind] eq "bar"} { if {[dict get $b y]} { set foot [dict get $b y] } else { set top [expr {[dict get $b h] - ([dict exists $b fills] ? [dict get $b fills] : 0)}] } } }
         set x [expr {$W / 2}]; set y [expr {($top + $foot) / 2}]
     }
     set in {}; set mid [expr {$all / 2}]

@@ -7,16 +7,16 @@ screen Charts
 # An inset is what the device takes at the edge of its screen: top, right, foot, left.
 # The numbers are examples: the app asks the device for them.
 size desktop         1280 800   mouse   "A window on a computer"
-size tablet          820 1180   finger  "iPad": inset 24 0 20 0, device tablet
-size phone           402 874    finger  "iPhone with an island": inset 62 0 34 0, device island
-size phone-notch     390 844    finger  "iPhone with a notch": like phone, inset 47 0 34 0, device notch
-size phone-plain     375 667    finger  "iPhone with a home button": like phone, inset 20 0 0 0, device none
-size android         412 915    finger  "Android with a hole, and gestures": like phone, inset 48 0 24 0, device hole
-size android-corner  360 780    finger  "Android with a hole in the corner, and three buttons": like phone, inset 36 0 48 0, device hole corner buttons
-size phone-side      874 402    finger  "iPhone with an island, on its side": like tablet, inset 0 62 21 62, device island side
-size android-side    915 412    finger  "Android with a hole, on its side": like tablet, inset 24 0 24 48, device hole side
+size tablet          820 1180   finger  "iPad": inset 24 0 20 0, round 18, clock, device tablet
+size phone           402 874    finger  "iPhone with an island": inset 62 0 34 0, notch 138 14 126 37, round 55, clock, device island
+size phone-notch     390 844    finger  "iPhone with a notch": like phone, inset 47 0 34 0, notch 114 0 162 33, round 47, clock, device notch
+size phone-plain     375 667    finger  "iPhone with a home button": like phone, inset 20 0 0 0, clock, device none
+size android         412 915    finger  "Android with a hole, and gestures": like phone, inset 48 0 24 0, notch 195 13 22 22, round 36, clock, device hole
+size android-corner  360 780    finger  "Android with a hole in the corner, and three buttons": like phone, inset 36 0 48 0, notch 19 7 22 22, round 36, clock, device hole buttons
+size phone-side      874 402    finger  "iPhone with an island, on its side": like tablet, inset 0 62 21 62, notch 14 138 37 126, round 55, device island side
+size android-side    915 412    finger  "Android with a hole, on its side": like tablet, inset 0 0 24 48, notch 13 195 22 22, round 36, device hole side
 size plain-side      667 375    finger  "iPhone with a home button, on its side": like phone
-size mac             1512 982   mouse   "MacBook with a notch, full screen": like desktop, inset 32 0 0 0, device mac
+size mac             1512 982   mouse   "MacBook with a notch, in a full screen of our own": like desktop, inset 32 0 0 0, notch 663 0 186 32, round 10, device mac
 
 bar top: at top
   button search: sign search, words "Go to a place", ink soft, text sub
@@ -46,7 +46,7 @@ page charts: between top boat, full phone, title "Charts", back
   row stopped: words "Stopped", below "Your charts get no updates until you press Resume.", press go-on "Resume", when stopped stopped-old
   row none: words "No charts from NOAA", below "Lookout downloads none until you press Resume.", press go-on-none "Resume", when removed
   row agree: words "Get free charts from NOAA", below "They download for the places you view.", end next, when agree
-  row paused: words "Paused", below "This network may cost money. The download resumes on another network.", done 34, press now "Download now", when paused
+  row paused: words "Paused", below "This network may cost money. Download now allows it until you close Lookout.", done 34, press now "Download now", when paused
   row full: words "This device is full", below "1.3 GB more is needed, and 0.2 GB is free. The download resumes when there is room.", done 34, end warning, endink warn, when full
   row offline: words "118 charts", below "No network. Your charts still work. Checked yesterday.", when offline
   row old: words "118 charts, 2 out of date", below "NOAA has newer ones. They download as soon as our server has them.", end clock, endink warn, when old

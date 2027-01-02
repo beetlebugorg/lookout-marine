@@ -26,6 +26,11 @@ proc lookRules {} {
         }
     }
 }
+# Is NAME a part of a bar, or of what hangs from one? It may use the glass beside the notch.
+proc onBar {boxes name} {
+    set b [dict get $boxes $name]; set in [dict get $b in]
+    expr {[dict get $b kind] in {bar tab tag strip hang} && ![dict exists $b calm] || [dict exists $boxes $in] && [dict get $boxes $in kind] in {bar tab}}
+}
 # One picture of one moment: {FILE BOXES TEXTS W H}, and the rules that it must keep
 # With TALL the window is as high as its page needs, so that nothing of it is hidden.
 proc take {screen size moment scheme {tall 0}} {
@@ -38,8 +43,10 @@ proc take {screen size moment scheme {tall 0}} {
     lassign [real::build $want $W $H [expr {$moment eq "" ? "" : $scheme eq "day" ? "map-day" : "map-night"}]] boxes texts
     set png $::out/shots/$::base-[string map {{ } -} [dict get $screen name]]-$size-$moment-$scheme[expr {$tall ? "-tall" : ""}].png
     real::picture $png
-    set inset [dict get $z inset]; lassign $inset it ir ib il; set kind [dict get $z device]
-    set draw::over(shots/[file tail $png]) [draw::device $kind $W $H $inset [spec::color ink $scheme]]; set draw::safe(shots/[file tail $png]) $inset
+    set inset [dict get $z inset]; lassign $inset it ir ib il; set draw::over(shots/[file tail $png]) [draw::device $z $H [spec::color ink $scheme]]
+    # What stays free of buttons: below the clock, and from each side to the first button of the bar.
+    set off [expr {$il || $ir ? [lindex [lmap b [dict values $want] { if {![dict exists $b from]} continue; dict get $b from }] 0] : 0}]
+    set draw::safe(shots/[file tail $png]) [list [expr {[dict get $z clock] ? $it : 0}] $off $ib $off]
     set at [join [lsearch -all -inline -not -exact [list $size $moment $scheme] ""] ", "]; set bad {}; set scrolls {}; set least [lindex [lindex [lsearch -inline -index 0 [dict get $::spec::look rules] {touch *}] 0] 1]
     dict for {n b} $boxes {
         foreach k {x y w h} { if {[dict get $b $k] != [dict get $want $n $k]} { lappend bad "$n has $k [dict get $b $k] and not [dict get $want $n $k]" } }
@@ -47,8 +54,8 @@ proc take {screen size moment scheme {tall 0}} {
         if {[dict exists $b need] && [dict get $b need] > [dict get $b h]} { lappend scrolls "the page is [dict get $b need] high and [dict get $b h] are seen, so it scrolls" }
         set paged [expr {[llength $scrolls] && [dict get $b kind] ni {bar window page}}]
         if {[dict get $b x] < 0 || [dict get $b y] < 0 || [dict get $b x] + [dict get $b w] > $W || !$paged && [dict get $b y] + [dict get $b h] > $H} { lappend bad "$n leaves the window" }
-        # No button, no number, and no window stands in what the device takes at an edge.
-        if {[dict get $b kind] ni {bar page hang strip} && ([dict get $b x] < $il || [dict get $b x] + [dict get $b w] > $W - $ir || !$paged && ([dict get $b y] < $it || [dict get $b y] + [dict get $b h] > $H - $ib))} { lappend bad "$n stands in the inset of the device" }
+        # No button and no number under the notch, a clock, or a round corner, and no window in an inset.
+        if {[dict get $b kind] ni {bar page hang strip}} { set why [real::blocked [dict get $b x] [dict get $b y] [dict get $b w] [dict get $b h] [onBar $boxes $n] $paged [expr {[dict get $b state] in {chosen alarm} ? 2 : 0}]]; if {$why ne ""} { lappend bad "$n $why" } }
         if {$hand eq "finger" && [dict get $b kind] in {button row action strip} && min([dict get $b w], [dict get $b h]) < $least} { lappend bad "$n is too small for a finger" }
         dict for {m c} $boxes { if {$m ne $n && [dict get $c in] eq [dict get $b in] && [dict get $c in] ne "" && [dict get $b x] < [dict get $c x] && [dict get $b y] == [dict get $c y] && [dict get $b x] + [dict get $b w] > [dict get $c x]} { lappend bad "$n covers $m" } }
     }
@@ -60,7 +67,8 @@ proc take {screen size moment scheme {tall 0}} {
         lassign $t box x y wide words
         set b [dict get $boxes $box]
         set item [expr {[dict get $b kind] eq "item"}]
-        if {$x < $il || $x + $wide > $W - $ir || ![llength $scrolls] && ($y - .727 * [dict get $::spec::look text [lindex $t 5] size] < $it || $y > $H - $ib)} { lappend bad "\"$words\" stands in the inset of the device" }
+        set cap [expr {.727 * [dict get $::spec::look text [lindex $t 5] size]}]; set why [real::blocked $x [expr {$y - $cap}] $wide $cap [onBar $boxes $box] [llength $scrolls]]
+        if {$why ne ""} { lappend bad "\"$words\" $why" }
         if {$item && [dict exists $texted $box] && [dict get $texted $box] != $y && [lindex $t 5] eq "body"} { lappend bad "the name of $box has no room beside its value" }
         if {$item} { dict for {n c} $boxes { if {[dict get $c in] eq $box && $x + $wide + [spec::size small $hand] > [dict get $c x]} { lappend bad "\"$words\" runs into $n" } } }
         if {$box eq $last && (!$item || $y == $lasty) && $x < $end + [spec::size [expr {[dict get $b kind] eq "number" ? "tiny" : "small"}] $hand] && ($y == $lasty || [dict get $b kind] ni {number button strip})} { lappend bad "\"$words\" has no room beside the words of $box" }
@@ -295,7 +303,7 @@ proc screenPages {screen} {
             foreach x $mine { lassign $x - - y - w style; lappend words [draw::esc $w]; lappend points [dict get $::spec::look text $style size]; lappend weight [dict get $::spec::look text $style weight]; lappend line $y }
             append t "<tr><td><b>$n</b><td class=r>[dict get $c x]<td class=r>[dict get $c y]<td class=r>[dict get $c w]<td class=r>[dict get $c h]<td>[join $words { · }]<td class=r>[join $points { · }]<td class=r>[join $weight { · }]<td class=r>[join [lsort -unique -integer $line] { · }]</tr>"
         }
-        set kind [expr {[dict get $b kind] eq "bar" ? "The [expr {$part eq "top" ? "chart" : $part}] bar" : [dict get $b kind] eq "hang" ? "The rows" : [dict get $b kind] eq "float" ? "What floats" : "The window"}]
+        set kind [expr {[dict get $b kind] eq "bar" ? "The [expr {$part eq "top" ? "chart" : $part}] bar" : [dict get $b kind] eq "hang" ? "The rows" : [dict get $b kind] eq "float" ? "What floats" : [dict get $b kind] eq "tab" ? "The scale below the notch" : "The window"}]
         set note [expr {$when eq "open" ? "" : " [dict get $screen moments $when for]."}]
         if {[llength $pieces]} {
             set f ""
@@ -357,19 +365,21 @@ proc everywhere {screen} {
                 if {[dict get $b kind] in {bar page hang strip}} continue
                 dict with b {
                     set scrolls [expr {[dict exists $boxes $in] && [dict get $boxes $in kind] in {page card item}}]
-                    if {$x < $il || $x + $w > $W - $ir || !$scrolls && $kind ne "card" && $kind ne "item" && ($y < $it || $y + $h > $H - $ib)} { lappend bad "$a on $size at $moment stands in the inset" }
+                    set why [real::blocked $x $y $w $h [onBar $boxes $a] [expr {$scrolls || $kind in {card item}}] [expr {$state in {chosen alarm} ? 2 : 0}]]; if {$why ne ""} { lappend bad "$a on $size at $moment $why" }
                     foreach p $inside { if {[lindex $p 0] eq "text" && [lindex $p 1] + [lindex $p 2] > $w} { lappend bad "a word of $a on $size at $moment is cut" } }
                 }
                 dict for {c d} $boxes { if {$c ne $a && [dict get $d in] ne "" && [dict get $d in] eq [dict get $b in] && [dict get $d y] == [dict get $b y] && [dict get $d x] >= [dict get $b x] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
             }
-            # What floats stands between the two bars.
+            # The words of a row that hangs, as the row itself goes to the edge
+            dict for {a b} $boxes { if {[dict get $b kind] eq "strip"} { foreach p [dict get $b inside] { set why [real::blocked [expr {[dict get $b x] + [lindex $p 1]}] [expr {[dict get $b y] + 8}] [lindex $p 2] [expr {[dict get $b h] - 16}] [onBar $boxes $a]]; if {$why ne ""} { lappend bad "a word of $a on $size at $moment $why" } } } }
+            # What floats stands between the two bars. A window may cover the tab, as it is gone soon, and a row may not.
             dict for {a b} $boxes {
                 if {[dict get $b kind] ni {float hang window}} continue
-                dict for {c d} $boxes { if {[dict get $d kind] in {bar float} && $c ne $a && [dict get $b y] < [dict get $d y] + [dict get $d h] && [dict get $d y] < [dict get $b y] + [dict get $b h] && [dict get $b x] < [dict get $d x] + [dict get $d w] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
+                dict for {c d} $boxes { if {([dict get $d kind] in {bar float} || [dict get $d kind] eq "tab" && [dict get $b kind] eq "hang") && $c ne $a && [dict get $b y] < [dict get $d y] + [dict get $d h] && [dict get $d y] < [dict get $b y] + [dict get $b h] && [dict get $b x] < [dict get $d x] + [dict get $d w] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
             }
         }
     }
-    say [expr {![llength $bad]}] "$n layouts, each moment on each size: nothing in an inset, nothing covered, no word cut, and no fixed button moves[expr {[llength $bad] ? ": [join $bad {; }]" : ""}]"
+    say [expr {![llength $bad]}] "$n layouts, each moment on each size: nothing in an inset, under a notch, or in a round corner, nothing covered, no word cut, and no fixed button moves[expr {[llength $bad] ? ": [join $bad {; }]" : ""}]"
 }
 # The same moment on each device, and then what each of them takes at its edges
 proc devicePages {screen d} {
@@ -382,7 +392,7 @@ proc devicePages {screen d} {
         if {$W > $H} { lappend wide $f } else { lappend tall $f }
         append t "<tr><td><b>[draw::esc [dict get $z title]]</b>[join [lmap v [list $W $H $it $ir $ib $il] { string cat "<td class=r>" $v }] ""]<td>[expr {[dict get $z like] eq "" ? "its own" : "the [dict get $z like]"}]</tr>"
     }
-    set sub "Green at an edge is what the device takes. A bar fills it with its color, and no button stands in it."
+    set sub "Green at an edge stays free of buttons. The color of a bar goes to the glass."
     return [concat [flow $tall 3 "$name on each device" $sub] [flow $wide 1 "$name on each device" $sub] [list [draw::page "$name: what each device takes" "The numbers are examples. The app asks the device, also when it is turned, and never keeps a list." "$t</table>"]]]
 }
 # The top or the foot of the window in each of these moments, one below the other
@@ -400,7 +410,7 @@ proc edgePages {screen edge size moments} {
     set body ""; set used 0; set name [dict get $screen name]
     foreach row [concat [lmap i [lsearch -all [lrepeat [expr {([llength $figs] + $cols - 1) / $cols}] 0] 0] { lrange $figs [expr {$i * $cols}] [expr {$i * $cols + $cols - 1}] }] end] {
         set h [expr {$row eq "end" ? 9999 : [::tcl::mathfunc::max {*}[lmap f $row { lindex $f 0 }]]}]
-        if {$used + $h > 890} { lappend pages [draw::page "$name: the $edge of the window on a [string map {-side { on its side}} $size]" "One moment below the other, for a [dict get $screen sizes $size hand]." "<div class='grid' style='grid-template-columns:repeat($cols,1fr);gap:18px 20px;align-items:start'>$body</div>"]; set body ""; set used 0 }
+        if {$used + $h > 890} { lappend pages [draw::page "$name: the $edge of the window on a [string map {-side { on its side} -clock { with its clock}} $size]" "One moment below the other, for a [dict get $screen sizes $size hand]." "<div class='grid' style='grid-template-columns:repeat($cols,1fr);gap:18px 20px;align-items:start'>$body</div>"]; set body ""; set used 0 }
         if {$row ne "end"} { append body [join [lmap f $row { lindex $f 1 }] ""]; set used [expr {$used + $h}] }
     }
     return $pages

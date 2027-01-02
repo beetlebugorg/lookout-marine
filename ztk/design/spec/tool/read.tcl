@@ -98,9 +98,10 @@ proc spec::readScreen {file} {
             screen { dict set s name [lrange $w 1 end]; set top screen }
             size {
                 if {![regexp {^size ([a-z0-9-]+)\s+(\d+)\s+(\d+)\s+(mouse|finger)(?:\s+"([^"]*)")?(?::\s*(.*))?$} $text -> name W H hand title rest]} { fail $file $n "write size NAME WIDTH HEIGHT mouse | finger \"DEVICE\": inset TOP RIGHT FOOT LEFT" }
-                set z [dict merge {inset {0 0 0 0} device "" like ""} [props $rest] [dict create w $W h $H hand $hand title [expr {$title eq "" ? [string totitle $name] : $title}]]]
-                foreach k [dict keys $z] { if {$k ni {inset device like w h hand title}} { fail $file $n "\"$k\" is nothing that a size can have" } }
+                set z [dict merge {inset {0 0 0 0} device "" like "" notch {} round 0 clock 0} [props $rest] [dict create w $W h $H hand $hand title [expr {$title eq "" ? [string totitle $name] : $title}]]]
+                foreach k [dict keys $z] { if {$k ni {inset device like notch round clock w h hand title}} { fail $file $n "\"$k\" is nothing that a size can have" } }
                 if {[llength [dict get $z inset]] != 4} { fail $file $n "an inset has four numbers: top, right, foot, left" }
+                if {[llength [dict get $z notch]] ni {0 4}} { fail $file $n "a notch has four numbers: x, y, width, height" }
                 if {[dict get $z like] ne "" && ![dict exists $s sizes [dict get $z like]]} { fail $file $n "there is no size \"[dict get $z like]\" above this line" }
                 dict set s sizes $name $z
             }

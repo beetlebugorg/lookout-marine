@@ -29,25 +29,21 @@ proc draw::chain {axis at out parts} {
     return $s
 }
 # What the device shows over the app: the island, the notch, or the hole, the clock, the line or
-# the buttons of the system, and the round corners of the glass. KIND is {NAME ?side? ?corner? ?buttons?}.
-# The places are about those of such a device. Only the insets count for the layout.
-proc draw::device {kind W H inset ink} {
-    if {$kind eq ""} { return "" }
-    lassign $inset it ir ib il; set what [lindex $kind 0]; set side [expr {"side" in $kind}]; set s ""
-    set r [dict get {island 55 notch 47 hole 36 none 0 tablet 18 mac 0} $what]; set cx [expr {$W / 2.0}]; set cy [expr {$H / 2.0}]
-    set clock {}
-    switch $what {
-        island { if {$side} { append s [pill 14 [expr {$cy - 62.5}] 37 125 #000] } else { append s [pill [expr {$cx - 62.5}] 14 125 37 #000]; set clock [list 62 39 [expr {$W - 62}] 17] } }
-        notch { if {$side} { append s "<path fill='#000' d='M0 [expr {$cy - 81}]h13a20 20 0 0 1 20 20v122a20 20 0 0 1 -20 20h-13z'/>" } else { append s "<path fill='#000' d='M[expr {$cx - 81}] 0v13a20 20 0 0 0 20 20h122a20 20 0 0 0 20 -20v-13z'/>"; set clock [list 54 31 [expr {$W - 54}] 15] } }
-        hole {
-            set hx [expr {$side ? $il / 2.0 : "corner" in $kind ? 30 : $cx}]; set hy [expr {$side ? $cy : $it / 2.0}]
-            append s [pill [expr {$hx - 11}] [expr {$hy - 11}] 22 22 #000]
-            if {$it} { set clock [list [expr {$side ? $il + 26 : "corner" in $kind ? 72 : 44}] [expr {$it / 2.0 + 5}] [expr {$W - 44}] 13] }
+# the buttons of the system, and the round corners of the glass. Z is the size, as the file gives it.
+proc draw::device {z H ink} {
+    set kind [dict get $z device]; if {$kind eq ""} { return "" }
+    lassign [dict get $z inset] it ir ib il; set W [dict get $z w]; set what [lindex $kind 0]; set side [expr {"side" in $kind}]; set s ""
+    set r [expr {$what eq "mac" ? 0 : [dict get $z round]}]; set cx [expr {$W / 2.0}]; set clock {}
+    if {[llength [dict get $z notch]]} {
+        lassign [dict get $z notch] x y w h
+        switch $what {
+            island - hole { append s [pill $x $y $w $h #000] }
+            notch { append s [expr {$side ? "<path fill='#000' d='M0 ${y}h[expr {$w - 20}]a20 20 0 0 1 20 20v[expr {$h - 40}]a20 20 0 0 1 -20 20h-[expr {$w - 20}]z'/>" : "<path fill='#000' d='M$x 0v[expr {$h - 20}]a20 20 0 0 0 20 20h[expr {$w - 40}]a20 20 0 0 0 20 -20v-[expr {$h - 20}]z'/>"}] }
+            mac { append s "<path fill='#000' d='M$x 0v[expr {$h - 10}]a10 10 0 0 0 10 10h[expr {$w - 20}]a10 10 0 0 0 10 -10v-[expr {$h - 10}]z'/>" }
         }
-        none { if {$it} { set clock [list $cx 15 [expr {$W - 24}] 12] } }
-        tablet { set clock [list 40 17 [expr {$W - 36}] 13] }
-        mac { append s "<path fill='#000' d='M0 0h${W}v${it}H0z'/><path stroke='#5a6670' fill='#000' d='M[expr {$cx - 92.5}] 0v22a10 10 0 0 0 10 10h165a10 10 0 0 0 10 -10v-22'/>" }
     }
+    # The clock and the battery, where the system shows them
+    if {[dict get $z clock]} { set clock [switch $what { island { list 62 39 [expr {$W - 62}] 17 } notch { list [expr {$x / 2 + 4}] 31 [expr {$W - $x / 2 - 4}] 15 } tablet { list 40 17 [expr {$W - 36}] 13 } default { list 44 [expr {$it / 2.0 + 5}] [expr {$W - 44}] 13 } }] }
     if {[llength $clock]} {
         lassign $clock x y bx size
         append s "<text x='$x' y='$y' text-anchor='middle' style='font:600 ${size}px I;fill:$ink'>9:41</text><path stroke='$ink' stroke-width='1.5' d='M[expr {$bx - 12}] [expr {$y - 11}]h22a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3h-22a3 3 0 0 1 -3 -3v-5a3 3 0 0 1 3 -3z'/><path fill='$ink' d='M[expr {$bx - 12}] [expr {$y - 8}]h16v5h-16z'/>"
