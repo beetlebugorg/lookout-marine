@@ -359,6 +359,8 @@ pub const Links = struct {
     holes: std.ArrayList(TileKey) = .empty,
     /// One of the holes is on the screen (`look`), and the UI says so.
     missing: bool = false,
+    /// How many of the holes are on the screen (`look`).
+    gone: usize = 0,
     /// The services of the holes on the screen, with a space between. Owned.
     lacks: []u8 = &.{},
 
@@ -1441,6 +1443,7 @@ pub const Links = struct {
     /// `own` is true for a hole in the chart of Lookout, which has no link.
     pub fn look(self: *Links, box: Box, zoom: f64, own: bool) void {
         var now = own;
+        self.gone = 0;
         // A chart has few services, so more than there is room for do not matter.
         var room: [1024]u8 = undefined;
         var n: usize = 0;
@@ -1449,6 +1452,7 @@ pub const Links = struct {
             const s = &self.sources.items[h.source];
             if (!h.shows(s.deepest, box, zoom)) continue;
             now = true;
+            self.gone += 1;
             const from = service(s.templateFor(h.x, h.y) orelse continue);
             if (from.len == 0 or n + from.len + 1 > room.len) continue;
             var names = std.mem.splitScalar(u8, room[0..n], ' ');
@@ -1472,6 +1476,14 @@ pub const Links = struct {
         if (now == self.missing) return;
         self.missing = now;
         self.changed = true;
+    }
+
+    /// The tiles on their way or in the queue, and the holes on the screen. They
+    /// change with each tile, so they do not raise `changed`: a shell reads the
+    /// whole list again for that.
+    pub const Tiles = struct { open: usize, missing: usize };
+    pub fn tileCount(self: *const Links) Tiles {
+        return .{ .open = self.tiles_inflight + self.tile_queue.items.len, .missing = self.gone };
     }
 
     /// The part of URL that names its service: "https://a.example:80" of
@@ -1543,6 +1555,7 @@ pub const Links = struct {
         self.holes.clearRetainingCapacity();
         if (self.missing) self.changed = true;
         self.missing = false;
+        self.gone = 0;
         self.freeStr(&self.lacks);
         for (self.sources.items) |*s| {
             for (s.templates.items) |t| self.alloc.free(t);
@@ -2729,6 +2742,7 @@ test "chartlinks: a tile is fetched through the same door and answered back" {
     f.links.changed = false;
     f.links.look(all, 4, false);
     try testing.expect(f.links.missing and f.links.changed);
+    try testing.expectEqual(Links.Tiles{ .open = 0, .missing = 1 }, f.links.tileCount());
     try testing.expectEqualStrings("https://a", f.links.lacks);
     f.links.askTile("base", 81, 4, 7, 5);
     try f.answer("4/7/5.png", "TILE", 200);
@@ -2746,14 +2760,18 @@ test "chartlinks: a tile is fetched through the same door and answered back" {
     f.links.look(.{ .x0 = 1.2, .y0 = 0.2, .x1 = 1.4, .y1 = 0.5 }, 4, false);
     try testing.expect(f.links.missing);
     // The tile comes at the second try.
+    // A second try is open, and the hole stays until it has an answer.
     f.links.askTile("base", 82, 4, 5, 5);
+    try testing.expectEqual(Links.Tiles{ .open = 1, .missing = 1 }, f.links.tileCount());
     try f.answer("4/5/5.png", "TILE", 200);
     f.links.look(all, 4, false);
     try testing.expect(!f.links.missing);
     try testing.expectEqualStrings("", f.links.lacks);
-    // A hole in the chart of Lookout counts too.
+    try testing.expectEqual(Links.Tiles{ .open = 0, .missing = 0 }, f.links.tileCount());
+    // A hole in the chart of Lookout is missing too, and has no count.
     f.links.look(all, 4, true);
     try testing.expect(f.links.missing);
+    try testing.expectEqual(@as(usize, 0), f.links.tileCount().missing);
     f.links.look(all, 4, false);
     try testing.expect(!f.links.missing);
     f.tiles.shrinkRetainingCapacity(3);
@@ -2821,6 +2839,7 @@ test "chartlinks: a resolve fetch is never queued behind a full tile budget" {
     for (0..MAX_TILE_INFLIGHT + 5) |i| f.links.askTile("base", 1000 + i, 6, @intCast(i), 1);
     try testing.expectEqual(MAX_TILE_INFLIGHT, f.links.tiles_inflight);
     try testing.expectEqual(@as(usize, 5), f.links.tile_queue.items.len);
+    try testing.expectEqual(MAX_TILE_INFLIGHT + 5, f.links.tileCount().open);
 
     // The mariner adds a chart. Its style must go out at once, not wait for a
     // tile budget a fresh zoom level has filled.

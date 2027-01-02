@@ -127,6 +127,7 @@ An event means that something changed. It has no data: read the state again. Sev
 | `<<LookoutLibrary>>` | `library list`, `library charts`, `library progress` |
 | `<<LookoutRaster>>` | `raster list` |
 | `<<LookoutOnline>>` | `online state`, and a picture that was `pending` |
+| `<<LookoutTiles>>` | `online tiles` |
 | `<<LookoutNoaa>>` | `noaa state` |
 | `<<LookoutShips>>` | `guest ships` |
 

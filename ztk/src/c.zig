@@ -207,6 +207,7 @@ pub const NoaaState = extern struct {
     look_run: u8 = 0,
     store: enum(u8) { noaa = 0, store = 1, tests = 2, _ } = .noaa,
     store_looked_at: i64 = 0,
+    chart: [16]u8 = @splat(0),
 };
 
 /// `lookout_depth_plan`: what a boat needs from the chart, in meters. The fields
@@ -417,6 +418,7 @@ pub const Api = struct {
     chart_link_picture: *const fn (*Handle, [*:0]const u8, c_int, f64, f64, f64, c_int, c_int, [*]u8) callconv(.c) c_int,
     chart_link_pictures_cancel: *const fn (*Handle) callconv(.c) void,
     chart_links_changed: *const fn (*Handle) callconv(.c) c_int,
+    chart_link_tiles: *const fn (*Handle, *u32, *u32) callconv(.c) void,
     links_read: *const fn (*Handle) callconv(.c) ?*Links,
     links_free: *const fn (*Links) callconv(.c) void,
     links_state: *const fn (*const Links) callconv(.c) *const LinkState,
@@ -559,6 +561,7 @@ pub const core: Api = .{
     .chart_link_picture = lookout_chart_link_picture,
     .chart_link_pictures_cancel = lookout_chart_link_pictures_cancel,
     .chart_links_changed = lookout_chart_links_changed,
+    .chart_link_tiles = lookout_chart_link_tiles,
     .links_read = lookout_links_read,
     .links_free = lookout_links_free,
     .links_state = lookout_links_state,
@@ -825,6 +828,7 @@ extern fn lookout_chart_link_remove(h: *Handle, url: [*:0]const u8) void;
 extern fn lookout_chart_link_picture(h: *Handle, url: [*:0]const u8, kind: c_int, lon: f64, lat: f64, zoom: f64, w: c_int, height: c_int, dst: [*]u8) c_int;
 extern fn lookout_chart_link_pictures_cancel(h: *Handle) void;
 extern fn lookout_chart_links_changed(h: *Handle) c_int;
+extern fn lookout_chart_link_tiles(h: *Handle, open: *u32, missing: *u32) void;
 extern fn lookout_links_read(h: *Handle) ?*Links;
 extern fn lookout_links_free(r: *Links) void;
 extern fn lookout_links_state(r: *const Links) *const LinkState;

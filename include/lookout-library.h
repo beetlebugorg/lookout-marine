@@ -842,6 +842,12 @@ void lookout_chart_link_pictures_cancel(lookout *h);
 char *lookout_chart_links_json(lookout *h);
 int lookout_chart_links_changed(lookout *h); /* 1 since last poll, then clears */
 
+/* The tiles of the active link that are on their way or wait for their turn,
+ * and those that did not come and are in the view. A tile that is tried again
+ * counts in both. They change with each tile, and lookout_chart_links_changed
+ * does not tell it: read them once for each frame. NULL for one not wanted. */
+void lookout_chart_link_tiles(lookout *h, uint32_t *out_open, uint32_t *out_missing);
+
 /* One-time migration from a shell's old store. Pass the old link-list JSON
  * once; lookout adopts and persists it, and the shell then deletes its store.
  * Ignored when lookout has already persisted a list, so a crash between the
@@ -1072,6 +1078,8 @@ typedef struct {
     /* When that store last looked at NOAA, in unix seconds, or 0. An old time
      * means that NOAA can have newer charts. Always 0 with LOOKOUT_NOAA_FROM_NOAA. */
     int64_t store_looked_at;
+    /* The name of the chart, when the download has only one. Else empty. */
+    char chart[16];
 } lookout_noaa_state;
 
 /* lookout_noaa_state.store */

@@ -76,7 +76,7 @@ id d5 name Mid-Atlantic box {-78.5 33.8 -73.4 40.6} panel states
 error {there is no catalogue yet}
 ```
 
-`state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` has the cause. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds.
+`state` has `catalog`, which is 1 when the list of NOAA is there, and `reading` and `problem` about the list. `work` is `none`, `running`, `done`, `empty`, `stopped`, `failed`, or `refused`, and `reason` has the cause. `done` and `total` count the files, `bytes` and `size` the download, and `prepared` and `toprepare` the charts that Lookout makes of them. `left` is about how many seconds are left, or -1 when nobody can tell. `waits` is 1 when the download had no byte for ten seconds. `chart` has the name of the chart when the download has only one, and is empty for more.
 
 `look` tells what the charts that load by themselves do: `off`, `done`, `getting`, `network` when NOAA does not answer, `store` when this device cannot keep a chart, `refused`, `stopped`, or `full`. `lacks` counts the charts that the view still needs, `again` has the seconds until the next try, and `own` is 1 when nobody ordered the work of now.
 
@@ -110,6 +110,7 @@ Show "Same as NOAA on 25 December" only with a `same` above 0. It stays as it is
 |---|---|---|
 | `add LINK` | Action | Reads a MapLibre style or a TileJSON, keeps the link, and shows the map |
 | `state` | State | A dict: `active`, the link on the screen, its `credit`, the last `problem`, `busy`, `missing`, which is 1 while a part of the map in view did not come, `lacks`, the services of those parts, and `links` as `URL NAME ...` |
+| `tiles` | State | `OPEN MISSING`: the parts of the map that are on their way or wait, and those in view that did not come. A part that is tried again counts in both |
 | `select ?URL?` | Action | Shows a map of the list, or with no link the chart of Lookout |
 | `refresh URL`, `remove URL` | Action | Reads the link again, or forgets it |
 | `picture URL LON LAT ZOOM WIDTH HEIGHT ?-render BOOL? -command CMD` | Question | A small picture for a list: `ready PPM`, `pending`, or `none`. After `pending`, ask again at `<<LookoutOnline>>` |

@@ -23,6 +23,7 @@ const Allocator = std.mem.Allocator;
 
 pub const run = command.area("online", .{
     .state = now,
+    .tiles = tiles,
     .loader = loader,
     .give = give,
     .add = add,
@@ -44,6 +45,9 @@ pub const Online = struct {
     /// The links that `add` gave to the core. The script knows by it whether a
     /// state is older than its link.
     added: i64 = 0,
+    /// The tiles on their way in the upper half, and the missing ones in the
+    /// lower. In one word, so the main thread reads both of the same moment.
+    tiles: std.atomic.Value(u64) = .init(0),
 
     const shift = 48;
 
@@ -65,6 +69,11 @@ pub const Online = struct {
     pub fn step(x: *Online, ch: *Chart) void {
         const h = ch.h orelse return;
         if (ch.api.chart_links_changed(h) != 0) x.publish(ch, h);
+        var open: u32 = 0;
+        var missing: u32 = 0;
+        ch.api.chart_link_tiles(h, &open, &missing);
+        const both = @as(u64, open) << 32 | missing;
+        if (x.tiles.swap(both, .monotonic) != both) ch.answers.changed(.{ .LookoutTiles = true });
     }
 
     fn publish(x: *Online, ch: *Chart, h: *core.Handle) void {
@@ -117,6 +126,16 @@ fn now(c: Call) Result {
     try c.count(0, 0, "");
     const one = try c.it.list(try command.app.chart.online.state.value(c.it));
     return if (one.len > 0) one[0] else .empty;
+}
+
+/// Answers `OPEN MISSING`. It is apart from `state`, as it changes with each tile.
+fn tiles(c: Call) Result {
+    try c.count(0, 0, "");
+    const both = command.app.chart.online.tiles.load(.monotonic);
+    const a = try c.it.alloc().alloc(ztcl.Value, 2);
+    a[0] = .{ .int = @intCast(both >> 32) };
+    a[1] = .{ .int = @intCast(both & 0xffff_ffff) };
+    return ztcl.value.newList(c.it.alloc(), a);
 }
 
 fn loader(c: Call) Result {

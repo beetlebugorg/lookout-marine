@@ -260,6 +260,8 @@ pub const Noaa = struct {
                 // `noaa`, or `store` for copies with a signed list, or `tests`
                 .{ "from", .{ .text = @tagName(s.store) } },
                 .{ "seen", .{ .int = s.store_looked_at } },
+                // The one chart of the download, or nothing for more
+                .{ "chart", .{ .text = try a.dupe(u8, std.mem.sliceTo(&s.chart, 0)) } },
                 .{ "waters", .{ .dict = waters } },
             }),
         }});

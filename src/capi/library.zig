@@ -305,6 +305,15 @@ export fn lookout_chart_links_changed(h: ?*lookout) c_int {
     return if (l.links.takeChanged()) 1 else 0;
 }
 
+/// The tiles of the active link that are open, and those missing in the view.
+export fn lookout_chart_link_tiles(h: ?*lookout, out_open: ?*u32, out_missing: ?*u32) void {
+    const l = locked(h);
+    defer l.apiUnlock();
+    const t = l.links.tileCount();
+    if (out_open) |p| p.* = @intCast(t.open);
+    if (out_missing) |p| p.* = @intCast(t.missing);
+}
+
 /// One-time migration from a shell's old store. See lookout.h.
 export fn lookout_chart_links_import(h: ?*lookout, links_json: ?[*:0]const u8) void {
     const l = locked(h);

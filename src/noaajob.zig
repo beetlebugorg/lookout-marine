@@ -276,6 +276,8 @@ pub const State = extern struct {
     store: u8 = 0,
     /// When that store last looked at NOAA, in unix seconds. 0 for never.
     store_looked_at: i64 = 0,
+    /// The name of the chart, when the download has only one. Else empty.
+    chart: [16]u8 = @splat(0),
 };
 
 /// What the charts that load by themselves do, for State.look.
@@ -2206,6 +2208,7 @@ pub const Service = struct {
             s.catalog_cells = @intCast(c.cells.len);
             copyZ(&s.date, c.date);
         }
+        if (self.plan.items.len == 1 and self.plan.items[0].cells == 1 and self.plan.items[0].district == 0) copyZ(&s.chart, self.plan.items[0].name);
         copyZ(&s.err, self.err);
         copyZ(&s.catalog_error, self.catalog_err);
         self.changed = false;
@@ -4434,6 +4437,8 @@ test "a bundle part way down counts the charts its bytes have brought" {
     // One bundle standing for thirty cells of a thousand bytes each.
     try testing.expectEqual(@as(u32, 30), s.snapshot().total);
     try testing.expectEqual(@as(u32, 0), s.snapshot().done);
+    // A bundle is no chart, so there is no name to say.
+    try testing.expectEqual(@as(u8, 0), s.snapshot().chart[0]);
 
     // Half the bytes have landed and nothing has finished.
     const id = rec.ids.items[0];

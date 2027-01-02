@@ -645,6 +645,7 @@ const Core = struct {
         .chart_link_picture = Net.picture,
         .chart_link_pictures_cancel = Net.rest,
         .chart_links_changed = Net.changed,
+        .chart_link_tiles = Net.tiles,
         .links_read = Net.read,
         .links_free = Net.free,
         .links_state = Net.state,
@@ -2800,7 +2801,7 @@ test "the charts of NOAA: the script brings the files, and the service orders th
     {
         defer r.deinit();
         _ = try r.it.eval("lookout::noaa loader {lappend loads}");
-        try r.until("dict size [lookout::noaa state]", "37");
+        try r.until("dict size [lookout::noaa state]", "38");
         // The page is there first, and then the service goes on.
         for (0..400) |_| {
             if (@atomicLoad(u32, &x.resumed, .acquire) != 0) break;
@@ -2942,6 +2943,8 @@ const Net = struct {
     var body_len: usize = 0;
     var now: c.LinkState = .{ .active = "", .attribution = "", .err = "", .busy = 0 };
     var fresh = false;
+    var ways: u32 = 0;
+    var gone: u32 = 0;
     var asked: u32 = 0;
     const link: c.Link = .{ .url = "https://a.example/style.json", .name = "Sea" };
     const list = [1]*const c.Link{&link};
@@ -2994,6 +2997,10 @@ const Net = struct {
         defer fresh = false;
         return @intFromBool(fresh);
     }
+    fn tiles(_: *c.Handle, o: *u32, m: *u32) callconv(.c) void {
+        o.* = @atomicLoad(u32, &ways, .monotonic);
+        m.* = @atomicLoad(u32, &gone, .monotonic);
+    }
     fn read(_: *c.Handle) callconv(.c) ?*c.Links {
         return @ptrCast(&now);
     }
@@ -3037,6 +3044,15 @@ test "charts by link: the script brings the files, and an answer for the chart b
     _ = try r.it.eval("lookout::online select");
     try r.until("dict get [lookout::online state] active", "");
     try testing.expectEqualStrings("select -", Net.order[0..Net.order_len]);
+
+    // The count of the tiles has an event of its own.
+    try r.expect("lookout::online tiles", "0 0");
+    @atomicStore(u32, &Net.gone, 3, .monotonic);
+    @atomicStore(u32, &Net.ways, 12, .monotonic);
+    // Any command wakes the thread of the chart, which looks at the count then.
+    _ = try r.it.eval("lookout::online rest");
+    try r.until("lookout::online tiles", "12 3");
+    try r.until("expr {\"LookoutTiles\" in $events}", "1");
 
     // A picture: ask again after `pending`.
     _ = try r.it.eval("lookout::online picture {} -76 39 9 1 1 -command answer");
