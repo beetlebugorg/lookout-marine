@@ -88,9 +88,6 @@ proc screen::open {} {
     variable form ""
     # The field that the page scrolled to, and the height for it
     variable seen {}
-    hud::work .bar.work
-    # It lies on the edge of the bar and has no press of its own.
-    foreach w {.bar.work .bar.work.done} { bind $w <ButtonRelease-1> {screen::Edge [expr {%X - [winfo rootx .chart]}] [expr {%Y - [winfo rooty .chart]}] touch} }
     set ::chart::seen 0
     hud::strip .bar.strip
     frame .bar.numbers
@@ -98,6 +95,7 @@ proc screen::open {} {
     hud::numbers .bar.numbers
     hud::fix .bar.fix
     choose::cell .bar.chart
+    hud::work
     scales::part .bar.scale
     ships::part .bar.ships
     hud::top .top goto::place
@@ -968,6 +966,8 @@ proc screen::Bar {width h} {
     raise .bar.turn
     pack $n -fill x
     hud::Words
+    # The cell of the chart can have come or gone, and the words hang on it.
+    hud::Strip
     if {$one} { place forget .bar.strip } else { place .bar.strip -x 0 -rely 1 -relwidth 1 -height [hud::Foot] -anchor sw }
     raise .bar.strip
     raise .bar.words
@@ -976,9 +976,6 @@ proc screen::Bar {width h} {
     foreach id $upper { raise .bar.$id }
     raise .bar.turn
     raise .bar.goto
-    # The bar has round corners.
-    place .bar.work -x 6 -y 0 -relwidth 1 -width -12 -height 3
-    raise .bar.work
     update idletasks
     foreach id $numbers { hud::Fit $n.$id }
     foreach id $upper { hud::upper $id Fit }

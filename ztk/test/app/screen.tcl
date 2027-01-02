@@ -14,6 +14,8 @@ foreach file {app letters motion net icons chart/gestures chart/ripple chart/men
 # With no display a picture comes at another time than a timer, and a test steps the timers. The
 # motions with the pictures of a true window are in test/smooth.
 set motion::pictures 0
+# For a test that makes them shorter
+set waits $hud::workwaits
 set f [open [file join $root app/theme.css]]
 fconfigure $f -encoding utf-8
 ztk::style add [read $f]
@@ -127,7 +129,7 @@ proc core::screen {} {
     namespace eval ::lan { variable now {} on 1 }
     namespace eval ::core {
         variable state open opens 1 cores 1 building 0 waiting 0 withdrawn 0 view {-76.4767 38.9763 14 0} scale 25000.0 overscale 1.0 finer 0.0 follow off courseup off
-        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} loading 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 file {} scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_lines 0 setup_bar {} setup_favorites {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0
+        variable origin {} water [lrepeat 48 60] outdated {} refused {} lacking {} loading 0 faults 0 faulty {} boxes {} fix {state live lon -76.4596 lat 38.9671} pins {} pinned {640 300} at {-76.4663 38.9702} symbol {} objects {} alerts {} danger {} remembered 0 file {} scheme day mariner {} languages {} charts {} sets {} noaa {} here {} online {} pictures {} layers {} alone 0 added {} hull {} byhand 0 setup_done 0 setup_full 0 setup_lines 0 setup_bar {} setup_favorites {} setup_guests {} news {} ships {{} {}} refuses {} old {} kept {} number 0 progress {state idle path {} done 0 total 0 chart {} reason {}} marks {} on {} full 0 tiles {0 0}
     }
     boat {value 2.675 age 0.4 state live} {value 327.2 age 0.4 state live} {value 5.42 age 0.8 state live}
     does chart {verb args} {
@@ -264,6 +266,7 @@ proc core::screen {} {
     does online {verb args} {
         set url [lindex $args 0]
         switch $verb {
+            tiles { return $::core::tiles }
             state { return [dict merge {active "" credit "" problem "" busy 0 missing 0 lacks "" added 0 links {}} $::core::online] }
             add {
                 if {[info exists ::core::late]} return
@@ -289,7 +292,7 @@ proc core::screen {} {
             state {
                 set waters {}
                 foreach id {d1 d5 d7 d8 d9 d11 d13 d14 d17} { dict set waters $id [expr {$id in $::core::here ? {charts 118 here 118 chosen 1 ordered 1 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 1700000000} : {charts 118 here 0 chosen 0 ordered 0 absent {} newer 0 waiting 0 older 0 ahead 0 unknown 0 same 0}}] }
-                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 from noaa seen 0 updatesize 0 behind {} unloaded {} cancelled {} waters $waters] $::core::noaa]
+                return [dict merge [list catalog 1 reading 0 problem {} work none loading 0 done 0 total 0 failed 0 bytes 0 size 0 preparing 0 prepared 0 toprepare 0 left -1 waits 0 bands {} reason {} run 0 removing 0 check daily checking 0 checked 0 outdated 0 withdrawn 0 looks 0 look off listed [clock seconds] lacks 0 again 0 own 0 from noaa seen 0 chart {} updatesize 0 behind {} unloaded {} cancelled {} waters $waters] $::core::noaa]
             }
             origin { {*}[lindex $args end] ok [lmap p [lindex $args 0] { set ::core::origin }] }
             looks { dict set ::core::noaa looks [lindex $args 0]; event generate . <<LookoutNoaa>> -when tail }

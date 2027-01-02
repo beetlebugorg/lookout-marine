@@ -164,16 +164,19 @@ test window.rest-4 {at rest the compass stays, and "Back to boat" is there also 
     lappend out [core::calls {chart follow ?}]
 } -result {1 1 1 1 {} {{chart follow 1}}}
 
-test window.building-5 {charts that get ready show their share, also while the picture is built} -body {
-    set ::hud::workwaits {20 100}
+test window.building-5 {charts that get ready show their share in the cell of the chart, also while the picture is built} -body {
+    set ::hud::workwaits {ready {20 100} tiles {20 100} missing {20 100} chart {20 100}}
     screen_on phone building 1
+    change::Mark chart 1
+    drive::Settle
     core::tell Chart
-    hud::working ready .25
+    hud::working ready .25 "Getting ready, 25 %" "25 %"
     wait 60
-    set out [list [winfo ismapped .bar.work.done] [expr {round(100.0 * [winfo width .bar.work.done] / [winfo width .bar.work])}]]
+    set out [list [.bar.chart.load cget -text] [expr {round(100.0 * [winfo width .bar.chart.line.done] / [winfo width .bar.chart.line])}]]
     hud::working ready ""
-    lappend out [winfo ismapped .bar.work.done] $::hud::worked
-} -cleanup { set ::hud::workwaits {1000 2000} } -result {1 25 0 1}
+    wait 200
+    lappend out [.bar.chart.load cget -text] [winfo ismapped .bar.chart.line.done] $::hud::worked
+} -cleanup { set ::hud::workwaits $::waits } -result {{25 %} 25 Drawing 0 chart}
 
 # The timers of a window with no screen run faster than the clock of the
 # computer. So the line of the cross has a clock that goes with `wait`.
@@ -4445,11 +4448,11 @@ test library.list-4 {the same file from two folders says which folder, and a lon
     lappend out [charts::Name /c/USA-Atlantic-CMap-Z8-16.mbtiles]
 } -result {{{NOAA, US5MD1MC.000, in Downloads} {NOAA, US5MD1MC.000, in Charts}} {{NOAA, US5MD1MC.000, in new} {NOAA, US5MD1MC.000, in old} {NOAA, US4MD1MC.000}} {{NOAA, US5MD1MC.000, in /} {NOAA, US5MD1MC.000, in ENC}} USA-Atlantic-…16.mbtiles}
 
-# How often the line at the bar showed and went, in SCRIPT
+# How often the words of the work showed and went, in SCRIPT
 proc blinks {script} {
     set ::turns {}
-    trace add execution hud::Work leave {lappend ::turns $::hud::worked ;#}
-    try { uplevel 1 $script } finally { trace remove execution hud::Work leave {lappend ::turns $::hud::worked ;#} }
+    trace add execution hud::Work leave {lappend ::turns [llength $::hud::worked] ;#}
+    try { uplevel 1 $script } finally { trace remove execution hud::Work leave {lappend ::turns [llength $::hud::worked] ;#} }
     return $::turns
 }
 test window.building-21 {a chart that moves does not ask for the list of all charts each time} -setup { set ::chart::loose {}; screen_on phone charts {/a.pmtiles /b.pmtiles} state open } -body {
@@ -4461,16 +4464,16 @@ test window.building-21 {a chart that moves does not ask for the list of all cha
 } -cleanup { foreach t [trace info execution ::lookout::library] { trace remove execution ::lookout::library {*}$t }; set ::core::building 0; core::tell Chart } -result {1 0}
 test window.building-3 {a chart that builds for a moment shows nothing, a longer one a line, and no message comes} -body {
     screen_on phone
-    set ::hud::workwaits {500 700}
+    dict set ::hud::workwaits chart {500 700}
     set places { list [box .bar] [box .scale] [box .compass] }
     set was [eval $places]
     set out [blinks { foreach on {1 0 1 0 1 0} { set ::core::building $on; core::tell Chart; wait 40 }; wait 900 }]
     lappend out [blinks { foreach {on ms} {1 800 0 40 1 40 0 40 1 40 0 1200} { set ::core::building $on; core::tell Chart; wait $ms } }]
     lappend out [winfo exists .note] [expr {[eval $places] eq $was}]
-} -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0 1}
+} -cleanup { set ::hud::workwaits $::waits } -result {{1 0} 0 1}
 test window.building-4 {the line shows and goes one time while 50 charts are made ready, and no panel comes} -body {
     screen_on phone sets {{id a name Bay kind folder path /d/Bay on 1 read 1 outdated 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}} charts {/a.pmtiles}
-    set ::hud::workwaits {15 200}
+    dict set ::hud::workwaits ready {15 200}
     set panel 0
     set turns [blinks {
         for {set n 0} {$n < 50} {incr n} {
@@ -4484,7 +4487,7 @@ test window.building-4 {the line shows and goes one time while 50 charts are mad
         wait 400
     }]
     list $turns $panel
-} -cleanup { set ::hud::workwaits {1000 2000} } -result {{1 0} 0}
+} -cleanup { set ::hud::workwaits $::waits } -result {{1 0} 0}
 
 test window.loader-1 {the start says each step, and the symbols only when they are made} -body {
     set set {{id a name Bay kind folder path /d/Bay on 1 read 0 outdated 0 charts 1 bytes 1 pictures 0 waiting 0 failed 0}}

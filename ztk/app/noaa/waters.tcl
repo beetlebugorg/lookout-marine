@@ -530,6 +530,7 @@ proc noaa::Progress {} {
     # Charts that an earlier start left, or that a new version makes again, belong to no download.
     if {[dict get $s preparing] && [dict get $s work] in {none empty done}} { dict set p state working }
     lassign [Far $s] done total text
+    dict set p loads [string match Download* $text]
     if {[dict get $s own]} {
         # Nobody ordered it, so an end without charts is no news. The page says it.
         if {[dict get $p state] eq "failed"} { dict set p state stopped }

@@ -25,10 +25,12 @@ namespace eval kept {
     # A service with no answer is not asked for this time while there is a kept file.
     variable pause 60000
     variable thread ""
-    # ID to {URL COMMAND BYTES STATUS TIMER}. With STATUS there is a kept file.
+    # ID to {URL COMMAND BYTES STATUS TIMER ASKED}. With STATUS there is a kept file.
     variable wants {}
     # A service to the time until which it is not asked
     variable down {}
+    # A service to {ANSWERED WHEN}, from its last answer or from a question with none
+    variable answers {}
     # A service with too much to do, to the time until which it gets no request at all, and
     # how long that is when it does not say so, and at most
     variable resting {}
@@ -192,6 +194,23 @@ proc kept::Thread {} {
 
 proc kept::Tell {args} { if {[set to [Thread]] ne ""} { thread::send -async $to $args } }
 
+# 1 when no service that got a question since the chart came gives an answer. A file that
+# nobody needs any more, or that came from this device, says nothing.
+proc kept::silent {} {
+    variable answers
+    if {$answers eq ""} { return 0 }
+    dict for {host is} $answers { if {[lindex $is 0]} { return 0 } }
+    return 1
+}
+# ASKED is the time of the question. One from before the last answer is no news: a service
+# can lose one file and give all others.
+proc kept::Heard {url yes asked} {
+    variable answers
+    set host [net::Host $url]
+    lassign [dict getdef $answers $host {0 0}] - last
+    if {$yes} { dict set answers $host [list 1 [clock milliseconds]] } elseif {$asked ne "" && $asked >= $last} { dict set answers $host [list 0 $last] }
+}
+
 proc kept::get {id url command} {
     variable wants
     variable since
@@ -237,6 +256,7 @@ proc kept::Looked {id state {bytes ""} {status ""} {etag ""} {date ""}} {
         if {$date ne ""} { lappend ask If-Modified-Since $date }
         dict set wants $id [list $url $command $bytes $status [after $patience [list kept::Late $id]]]
     }
+    dict set wants $id [list {*}[lrange [dict get $wants $id] 0 4] [clock milliseconds]]
     net::small $id $url [list kept::Loaded $id] $ask
 }
 
@@ -252,7 +272,8 @@ proc kept::Loaded {id bytes status {meta ""}} {
     variable wants
     variable down
     if {![dict exists $wants $id]} return
-    lassign [dict get $wants $id] url - old was
+    lassign [dict get $wants $id] url - old was - asked
+    Heard $url [expr {$status != 0}] $asked
     variable first
     set host [net::Host $url]
     set was_first [expr {[dict getdef $first $host ""] eq $id}]
@@ -341,7 +362,8 @@ proc kept::pause {} {
 proc kept::Late {id} {
     variable wants
     variable first
-    lassign [dict get $wants $id] url - bytes status
+    lassign [dict get $wants $id] url - bytes status - asked
+    Heard $url 0 $asked
     set host [net::Host $url]
     # Rest answers each file that still waits in the queue, and this one gets its answer below.
     net::drop $id

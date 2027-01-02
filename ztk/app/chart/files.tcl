@@ -480,7 +480,7 @@ proc chart::Warning {} {
 }
 
 # What the app does now. Before the first chart is open the line at the top says it. After
-# that, the thin line at the bar shows that the chart is not whole yet.
+# that, the cell of the chart in the bar shows that the chart is not whole yet.
 proc chart::Tell {} {
     variable seen
     set state [lindex [::lookout::chart state] 0]
@@ -489,7 +489,7 @@ proc chart::Tell {} {
     # moves tells of itself for each picture.
     variable loose
     if {!$seen && $state eq "open" && ![ready::finding] && ($loose ne "" || [::lookout::library charts] ne "")} { set seen 1 }
-    hud::working chart [expr {$state eq "opening" || [Waits] || [::lookout::chart building] ? -1 : ""}]
+    hud::working chart [expr {$state eq "opening" || [Waits] || [::lookout::chart building] ? -1 : ""}] Drawing Drawing
     hud::status chart [Step]
     screen::note ""
 }

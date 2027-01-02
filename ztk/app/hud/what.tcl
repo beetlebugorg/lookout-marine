@@ -18,9 +18,11 @@
 #   hud::status WHO TEXT ?COMMAND?
 #                                such as "Finding your charts…". A press runs
 #                                COMMAND. "" ends the words of WHO. The first of
-#                                "silent", "old", "ready", "chart", "editions", and
-#                                "notice" has the line. "silent" and "old" are about
-#                                safety, and no count hides them
+#                                "silent", "old", "tiles", "ready", "chart",
+#                                "editions", and "notice" has the line. The first
+#                                three are about safety, and no count hides them.
+#                                "tiles" is here only when the cell of the chart
+#                                has no words for it
 #
 # The arrow points down: the report opens there, out of this line, and the line is
 # the first line of it (pick/report.tcl). It stands at the top, where the hand that
@@ -96,14 +98,20 @@ proc hud::called {} {
 # The words of the app now, as {TEXT COMMAND}
 proc hud::Status {} {
     variable statuses
-    foreach who {silent old ready chart editions notice} { if {[dict exists $statuses $who]} { return [dict get $statuses $who] } }
+    foreach who {silent old tiles ready chart editions notice} {
+        if {$who eq "tiles" && ![Cellless]} continue
+        if {[dict exists $statuses $who]} { return [dict get $statuses $who] }
+    }
 }
 
 # 1 when the words of the app now are about safety
 proc hud::Dangerous {} {
     variable statuses
-    expr {[dict exists $statuses silent] || [dict exists $statuses old]}
+    expr {[dict exists $statuses silent] || [dict exists $statuses old] || [dict exists $statuses tiles] && [Cellless]}
 }
+
+# 1 when no cell in the bar has the words about missing tiles. That of a phone has only a sign.
+proc hud::Cellless {} { variable narrow; expr {$narrow || "chart" ni [uppers]} }
 
 proc hud::Press {} {
     variable whats

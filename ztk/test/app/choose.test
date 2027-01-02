@@ -175,23 +175,23 @@ test choose.over-5 {on a phone each touch of the button is one of the button, al
     set out
 } -cleanup { hud::status chart "" } -result {}
 
-test choose.over-6 {the mark of the work above the button takes no touch away} -body {
+test choose.over-6 {the line of the work at the foot of the cell takes no touch away from the button} -body {
     set out {}
     foreach size {320x568 390x844} {
-        foreach from {0 1 2} {
+        foreach from {1 2 3} {
             bar $size layers [scans NOAA_RNC_1 0]
             hud::chosen {speed depth chart}
-            hud::working test 0.9
+            hud::working ready 0.9 "Getting ready, 90 %" "90 %"
             drive::Wait 1500
             drive::Settle
             set b .bar.chart.over
-            if {[winfo width .bar.work.done] < 100} { lappend out "$size $from: no mark" }
-            touch [expr {[winfo rootx $b] - [winfo rootx .] + 20}] [expr {[winfo rooty .bar.work] - [winfo rooty .] + $from}]
+            if {[winfo width .bar.chart.line.done] < 100} { lappend out "$size $from: no line" }
+            touch [expr {[winfo rootx $b] - [winfo rootx .] + 20}] [expr {[winfo rooty .bar.chart] + [winfo height .bar.chart] - [winfo rooty .] - $from}]
             if {[choose::shown] || ![dict get [lindex [::lookout::raster list] 0] active]} { lappend out "$size $from" }
         }
     }
     set out
-} -cleanup { hud::working test "" } -result {}
+} -cleanup { hud::working ready "" } -result {}
 
 test choose.over-3 {the name and the button do not lie on each other, on a phone too} -body {
     lmap size {320x568 390x844 1280x800} {
@@ -427,3 +427,188 @@ test choose.button-1 {no word looks like a link: "All charts" and the work of a 
     foreach rule {Button.word Button.to.do} { lappend out [string match "*border: 1px solid*" [lindex [split [lsearch -inline [split $css \n] "$rule *"] ";"] end-1]] }
     set out
 } -cleanup { goto::close; drive::Settle } -result {1 0 1 1}
+
+# ---- What loads (hud/work.tcl)
+
+# The cell: {WORDS, or a dash with none; 1 with the sign of a phone; PERCENT of the line, or a dash}
+proc loads {} {
+    set c .bar.chart
+    list [expr {[winfo ismapped $c.load] ? [$c.load cget -text] : "-"}] [winfo ismapped $c.lacks] \
+        [expr {![winfo ismapped $c.line] ? "-" : [winfo ismapped $c.line.done] ? round(100.0 * [winfo width $c.line.done] / [winfo width $c.line]) : 0}]
+}
+proc warns {} { expr {[winfo ismapped .bar.words] ? [.bar.words cget -text] : ""} }
+# The same after the count of the tiles is OPEN MISSING for WAIT milliseconds
+proc count {open missing {wait 700}} {
+    set ::core::tiles [list $open $missing]
+    core::tell Tiles
+    drive::Wait $wait
+    drive::Settle
+    loads
+}
+proc loading {size args} {
+    bar $size {*}$args
+    foreach {name value} {answers {} served ""} { set ::[expr {$name eq "served" ? "online" : "kept"}]::$name $value }
+    change::Mark chart 1
+    drive::Wait 300
+    drive::Settle
+}
+proc network {on} {
+    if {$on} { rename ::ztcl::device {}; rename ::ztcl::device0 ::ztcl::device; return }
+    rename ::ztcl::device ::ztcl::device0
+    proc ::ztcl::device {verb args} { if {$verb eq "network"} { return {connected 0} }; ::ztcl::device0 $verb {*}$args }
+}
+set sea {active https://a.example/s.json credit C links {https://a.example/s.json "Harbor map"}}
+
+test choose.load-1 {tiles show after half a second with their count, the line never goes back, and the end is quiet} -body {
+    loading 1280x800 online $::sea
+    set places { lmap w {.bar .bar.chart .bar.chart.name .bar.chart.value} { list [winfo rootx $w] [winfo rooty $w] [winfo width $w] [winfo height $w] } }
+    set was [eval $places]
+    set out [list [count 12 0 200] [count 12 0] [count 6 0 50] [count 9 0 50] [count 1 0 50]]
+    set during [eval $places]
+    lappend out [count 0 0] [expr {$was eq $during && $was eq [eval $places]}]
+} -result {{- 0 -} {{12 tiles} 0 0} {{6 tiles} 0 50} {{9 tiles} 0 50} {{1 tile} 0 92} {- 0 -} 1}
+
+test choose.load-2 {a moment of work shows nothing} -body {
+    loading 1280x800 online $::sea
+    set out {}
+    foreach n {3 0 4 0 2 0} { lappend out {*}[lindex [count $n 0 200] 0] }
+    set out
+} -result {- - - - - -}
+
+test choose.load-3 {missing tiles stay, in three texts: no network, no answer, and an answer} -body {
+    loading 1280x800 online $::sea
+    set out [list [count 0 12]]
+    kept::Heard https://a.example/1 0 1
+    lappend out [count 0 11]
+    kept::Heard https://b.example/1 1 1
+    lappend out [count 0 1] [count 3 3]
+    network 0
+    lappend out [count 0 12 5000]
+    network 1
+    lappend out [expr {"warn" in [ztk::class .bar.chart.load]}] [warns] [count 0 0] [warns]
+} -result {{{12 tiles missing} 0 -} {{No answer, 11 missing} 0 -} {{1 tile missing} 0 -} {{3 tiles missing} 0 -} {{No network, 12 missing} 0 -} 1 {} {- 0 -} {}}
+
+test choose.load-4 {on a phone the cell has a sign for missing tiles, and the line for warnings has the words} -body {
+    loading 390x844 online $::sea
+    set out [list [count 12 0] [warns]]
+    network 0
+    lappend out [count 0 12] [warns]
+    network 1
+    kept::Heard https://a.example/1 0 1
+    lappend out [count 0 2] [warns] [expr {"warn" in [ztk::class .bar.words]}] [count 0 0] [warns]
+} -result {{{12 tiles} 0 0} {} {- 1 -} {No network, 12 tiles missing} {- 1 -} {No answer, 2 tiles missing} 1 {- 0 -} {}}
+
+test choose.load-5 {with no cell of the chart in the bar the line for warnings says what is missing, also on a computer} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        bar $size
+        set ::kept::answers {}
+        count 0 12
+        lappend out [winfo ismapped .bar.chart] [warns]
+        change::Mark chart 1
+        drive::Wait 300
+        drive::Settle
+        lappend out [winfo ismapped .bar.chart] [warns]
+    }
+    set out
+} -result {0 {12 tiles missing} 1 {12 tiles missing} 0 {12 tiles missing} 1 {}}
+
+test choose.load-6 {a hole that nobody can count} -body {
+    loading 1280x800 online {missing 1}
+    count 0 0
+} -result {{Parts missing} 0 -}
+
+test choose.load-7 {a download says its chart, or how many it has, and a phone only how far it is} -body {
+    set out {}
+    foreach {size chart total} {1280x800 US5MD1MC 1 1280x800 "" 12 390x844 US5MD1MC 1} {
+        loading $size sets {{path /n name NOAA on 1 read 1 charts 1 noaa 1}} charts {/a.pmtiles}
+        set ::core::noaa [list work running loading 1 done 0 total $total bytes 4000000 size 10000000 chart $chart]
+        core::tell Noaa Library
+        drive::Wait 700
+        drive::Settle
+        lappend out [loads] [dict get [ztk::accessible .bar.chart] -description]
+    }
+    # A press on the cell shows the rest.
+    choose::show
+    drive::Settle
+    lappend out [.goto.load cget -text]
+    goto::close
+    set ::core::noaa {work running preparing 1 prepared 4 toprepare 10 done 12 total 12}
+    core::tell Noaa Library
+    drive::Wait 100
+    lappend out [lindex [hud::load] 2]
+} -cleanup { set ::core::noaa {}; core::tell Noaa Library; drive::Wait 2500 } -result {{{US5MD1MC, 40 %} 0 40} {US5MD1MC, 40 %} {{12 charts, 40 %} 0 40} {12 charts, 40 %} {{40 %} 0 40} {US5MD1MC, 40 %} {US5MD1MC, 40 %} {Getting ready, 40 %}}
+
+test choose.load-11 {the number of a chart leaves room for the words on a phone, and nothing touches} -body {
+    set out {}
+    foreach {what tiles} {online 12 own 0} {
+        loading 390x844 objects {{title Depth cell US4MD1DD}} sets {{path /n name NOAA on 1 read 1 charts 1 noaa 1}} charts {/a.pmtiles}
+        change::Mark ships 1
+        drive::Wait 300
+        if {$what eq "own"} {
+            set ::core::noaa {work running loading 1 done 0 total 1 bytes 4000000 size 10000000 chart US5MD1MC}
+            core::tell Noaa Library
+        }
+        lappend out [lindex [count $tiles 0] 0] [.bar.chart.value cget -text]
+        set c .bar.chart
+        set end [expr {[winfo x $c.value] + [font measure [letters 14 bold] [$c.value cget -text]]}]
+        lappend out [expr {[winfo x $c.load] - $end >= 8 && [winfo x $c.load] + [winfo width $c.load] <= [winfo width $c] - 4}]
+    }
+    set out
+} -cleanup { set ::core::noaa {}; core::tell Noaa Library; drive::Wait 2500 } -result {{12 tiles} US4MD1DD 1 {40 %} US4MD1DD 1}
+
+test choose.load-12 {a count with many digits drops the reason where both have no room} -body {
+    loading 1280x800 objects {{title Depth cell US4MD1DD}} sets {{path /n name NOAA on 1 read 1 charts 1 noaa 1}} charts {/a.pmtiles}
+    network 0
+    set out [list [lindex [count 0 12] 0] [lindex [count 0 1200 5000] 0]]
+    network 1
+    set out
+} -result {{No network, 12 missing} {1200 missing}}
+
+test choose.load-8 {a long name on a small phone keeps its room, and the words wait outside} -body {
+    loading 320x568 online {active https://a.example/s.json credit C links {https://a.example/s.json "The whole Chesapeake Bay"}}
+    change::Mark ships 1
+    drive::Wait 300
+    drive::Settle
+    set was [.bar.chart.value cget -text]
+    list [count 12 0] [expr {[.bar.chart.value cget -text] eq $was}]
+} -result {{- 0 0} 1}
+
+source [file join [file dirname [file normalize [info script]]] textsize.tcl]
+test choose.load-9 {the words fit into the cell at each size, and with larger text} -body {
+    set out {}
+    foreach {size text} {1280x800 1 1024x768 1 1280x440 1 1280x800 1.3} {
+        loading $size online $::sea
+        textsize $text
+        foreach {open missing} {12 0 0 12 0 1200} {
+            if {$missing} { kept::Heard https://a.example/1 0 1 }
+            count $open $missing
+            set c .bar.chart
+            foreach w [list $c.load $c.line] {
+                if {![winfo ismapped $w]} continue
+                if {[winfo x $w] + [winfo reqwidth $w] > [winfo width $c] || [winfo y $w] + [winfo height $w] > [winfo height $c]} { lappend out "$size $text $open $missing: $w is cut" }
+                if {[winfo y $w] < [winfo y $c.value] + [winfo height $c.value] - 4} { lappend out "$size $text $open $missing: $w lies on the name, [winfo y $w]" }
+            }
+        }
+        textsize 1
+    }
+    set out
+} -result {}
+
+test choose.load-10 {a file that is not needed any more is no silence, and a late failure does not undo an answer} -body {
+    bar 1280x800
+    set ::kept::answers {}
+    set small [info body net::small]
+    proc ::net::small {id url command args} {}
+    foreach id {one two three} { kept::get $id https://a.example/$id {list}; if {![dict exists $::kept::wants $id]} continue; kept::Looked $id none }
+    set out [kept::silent]
+    kept::drop one
+    kept::Loaded one {} 0
+    lappend out [kept::silent]
+    kept::Loaded two {} 404
+    dict set ::kept::wants three [lreplace [dict get $::kept::wants three] 5 5 1]
+    kept::Loaded three {} 0
+    lappend out [kept::silent]
+    kept::Heard https://a.example/four 0 [expr {[clock milliseconds] + 5}]
+    lappend out [kept::silent]
+} -cleanup { proc ::net::small {id url command {ask -}} $small; set ::kept::answers {} } -result {0 0 0 1}

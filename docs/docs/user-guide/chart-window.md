@@ -145,6 +145,13 @@ not on the screen yet. It comes in a moment. **This chart did not open** on the 
 means that a part of its file could not be read. The page **Charts** names a file that fails
 as a whole. Do not take gray ground for free water.
 
+**Chart** in the bar tells how far new charts are. **US5MD1MC, 40 %** is a download of one chart,
+and **12 charts, 40 %** is one of more charts. **Getting ready, 40 %** means that Lookout prepares
+charts, and **12 tiles** means that 12 parts of an online chart are on their way. **No network, 12
+missing** means that 12 parts of the online chart are not there. Do not take the holes for free
+water. A phone shows **40 %** and, for missing parts, a warning sign, with the words at the top of
+the bar. Press the chart there to read the rest.
+
 ## Using a small window or a phone
 
 A narrow window has the settings, the position, and the buttons for your boat and for north

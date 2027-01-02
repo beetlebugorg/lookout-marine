@@ -36,6 +36,8 @@ for {set n 0} {$n <= 8} {incr n} {
     set y [expr {9 + 6 * $n / 8.0}]
     image create icon icon-arrow$n -data "M5 ${y}L12 [expr {16 - $n}]L19 $y" -size 26 -stroke 2 -viewbox {0 0 24 24}
 }
+# Parts of the chart are missing.
+image create icon icon-lacks -data "M12 3.500l9.500 16.500h-19zM12 10v4.500M12 17.300v.2" -size 18 -stroke 2 -viewbox {0 0 24 24}
 image create icon icon-clock -data "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3.5 2" -size 14 -stroke 2.5 -viewbox {0 0 24 24}
 # The cross of the chart, beside its position in a narrow window
 image create icon icon-cross -data "M12 2v7M12 15v7M2 12h7M15 12h7" -size 15 -stroke 3 -viewbox {0 0 24 24}

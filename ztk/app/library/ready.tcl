@@ -243,7 +243,7 @@ proc ready::Read {} {
         if {[First]} { set had [::lookout::library charts] }
         if {$first} { hud::status ready [Words $p] {page::open Charts} }
         set total [dict get $p total]
-        hud::working ready [expr {$total < 2 ? 0 : double([dict get $p done]) / $total}]
+        hud::working ready {*}[Load $p]
         # The core reads the list again when a scale is whole. With much more to
         # come, a person sees the coast now, and the harbors come into it. A new
         # list starts the picture again, so it waits until the last one is there.
@@ -404,6 +404,21 @@ proc ready::Words {p} {
     # A download counts its bytes.
     if {[string match Download* [dict getdef $p text ""]]} { return "Getting charts, [expr {100 * [dict get $p done] / [dict get $p total]}] %" }
     return "Preparing charts, [dict get $p done] of [dict get $p total]"
+}
+
+# The same for the cell of the chart: {SHARE WORDS SHORT}. A download says its chart, or how
+# many it has.
+proc ready::Load {p} {
+    set total [dict getdef $p total 0]
+    if {[dict get $p state] eq "reading" || $total < 2} { return {0 "Getting ready"} }
+    set share [expr {double([dict get $p done]) / $total}]
+    set percent "[expr {int(100 * $share)}] %"
+    set what "Getting ready"
+    if {[dict getdef $p loads 0]} {
+        set s [::lookout::noaa state]
+        set what [expr {[dict get $s chart] ne "" ? [dict get $s chart] : [charts::Count [dict get $s total] chart]}]
+    }
+    list $share "$what, $percent" $percent
 }
 
 # How far the work is, in words

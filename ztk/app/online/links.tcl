@@ -33,6 +33,8 @@ namespace eval online {
     # The place that the pictures show
     variable place {}
     variable label ""
+    # The chart that the answers of the services are about
+    variable served ""
 }
 
 page::define Shown online::Gallery online::Favorites
@@ -79,6 +81,10 @@ proc online::Changed {} {
     variable wanted
     variable label
     set s [State]
+    # Another chart has other services.
+    variable served
+    if {[dict get $s active] ne $served} { set served [dict get $s active]; set ::kept::answers {} }
+    hud::tiles
     variable begun
     if {$label ne ""} {
         set credit ""

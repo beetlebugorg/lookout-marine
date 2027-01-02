@@ -138,7 +138,7 @@ proc rest::Quiet {} {
 # The picture says all that a person needs: no chart is being made or drawn, and
 # the boat is on it.
 proc rest::Whole {} {
-    if {$::hud::busywith ne "" || [lindex [::lookout::chart state] 0] ne "open"} { return 0 }
+    if {[hud::making] || [lindex [::lookout::chart state] 0] ne "open"} { return 0 }
     if {[dict get [::lookout::boat position] state] ne "live" || [Demo] ne ""} { return 1 }
     expr {[Pin] ne ""}
 }

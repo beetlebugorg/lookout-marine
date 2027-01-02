@@ -280,3 +280,11 @@ test rest.work-1 {it waits for the charts that are being made} -body {
     lappend out [rest::state]
 } -cleanup done -result {chart rest}
 
+test rest.work-2 {tiles of an online chart do not hold it: holes can be all that comes} -body {
+    still phone
+    hud::working tiles 0.4 "12 tiles" "12 tiles"
+    hud::working missing -1 "12 tiles missing"
+    later 185
+    rest::state
+} -cleanup { hud::working tiles ""; hud::working missing ""; done } -result rest
+

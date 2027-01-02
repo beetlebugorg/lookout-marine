@@ -3,7 +3,7 @@
 # charts-loading-1300000-20 is at 1:1,300,000 with 20 percent done. The guide shows
 # charts-loading, a name that stays: the one at 1:1,300,000 with 20 percent, or the
 # last one when the charts are ready before.
-need {[dict size $hud::busywith] > 0} "no chart is under way"
+need {[hud::making]} "no chart is under way"
 ::lookout::chart glide 0
 proc done {} { tcl::mathfunc::max 0 {*}[lmap x [dict values $hud::busywith] { expr {[string is double -strict $x] ? $x : 0} }] }
 set taken 0
@@ -16,7 +16,7 @@ proc save {name} {
 }
 foreach {part scale} {.1 1300000 .2 1300000 .3 400000 .4 400000 .55 1300000 .7 400000} {
     ::lookout::chart go -122.5 37.8 -scale $scale -rotation 0
-    if {![wait {![dict size $hud::busywith] || [done] >= $part} 600000] || ![dict size $hud::busywith]} break
+    if {![wait {![hud::making] || [done] >= $part} 600000] || ![hud::making]} break
     wait 0 1500
     set last charts-loading-$scale-[expr {round([done] * 100)}]
     save $last

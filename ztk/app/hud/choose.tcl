@@ -142,6 +142,13 @@ proc choose::cell {w} {
     label $w.icon -image icon-charts
     label $w.name -text Chart -anchor w
     label $w.value -anchor w
+    # What loads now (hud/work.tcl): the words, the line with its part that is done, and the
+    # sign of a phone for missing tiles. They have their place apart, so nothing moves by them.
+    label $w.load -anchor w
+    label $w.lacks -image icon-lacks
+    frame $w.line -height 2
+    frame $w.line.done
+    foreach {part class} {load load lacks load lacks warn line load line.done loaded} { ztk::class $w.$part add $class }
     ztk::class $w.name add name
     ztk::class $w.value add place
     $w configure -takefocus 1
@@ -149,7 +156,7 @@ proc choose::cell {w} {
     bind $w <Map> {+choose::Moved}
     # "Chart" alone is the name of the chart itself.
     ztk::accessible $w.name -name "Name of the chart"
-    foreach p [list $w {*}[winfo children $w]] { bindtags $p [linsert [bindtags $p] 1 HudChart]; $p configure -cursor hand2 }
+    foreach p [list $w {*}[winfo children $w] $w.line.done] { bindtags $p [linsert [bindtags $p] 1 HudChart]; $p configure -cursor hand2 }
     # A scan that covers the water in view shows its sign here. While the scan shows, the
     # same place lays the own chart on it, or takes it away.
     button $w.over -width 44 -height 44
@@ -198,7 +205,7 @@ proc choose::form {narrow {pad 0}} {
 # keeps its color.
 proc choose::Lit {on} {
     variable cell
-    foreach w [list $cell $cell.icon $cell.name $cell.value] { app::class $w [expr {$on ? "add" : "remove"}] chosen }
+    foreach w [list $cell $cell.icon $cell.name $cell.value $cell.load $cell.lacks $cell.line $cell.line.done] { app::class $w [expr {$on ? "add" : "remove"}] chosen }
 }
 # Presses the button at X of the screen, and says if there is one.
 proc choose::Above {x} {
@@ -289,6 +296,7 @@ proc choose::Fit {} {
     if {$foot} { if {$over} { grid remove $cell.icon } else { grid $cell.icon } }
     grid configure $cell.value -padx [expr {!$foot || $over ? {12 6} : {0 8}}]
     set room [expr {[winfo width $cell] - ($foot && !$over ? 30 + [winfo reqwidth $cell.icon] : 14) - 50 * $over}]
+    set room [expr {$room - [Beside $room $name]}]
     set small 0
     # Not on the screen yet: it comes again with its size.
     # The sizes of theme.css
@@ -309,12 +317,61 @@ proc choose::Fit {} {
     if {$over} { place $cell.over -width 44 -height [expr {min(44, [winfo height $cell])}] -x [expr {max(0, min([winfo width $cell] - 46, [font measure [letters [expr {$small ? 15 : $size}] bold] $name] + 20))}] }
 }
 
+# The words about the work changed.
+proc choose::Load {} {
+    variable cell
+    if {![winfo exists $cell.load]} return
+    lassign [hud::load] who share words
+    if {$who ne "" && $share > 0} { place $cell.line.done -x 0 -y 0 -relheight 1 -relwidth $share } else { place forget $cell.line.done }
+    app::class $cell.load [expr {$who eq "missing" ? "add" : "remove"}] warn
+    Fit
+    Role
+    if {[winfo exists .goto.load]} { .goto.load configure -text $words }
+}
+# Places them, and gives the width that they take from the NAME in ROOM. In the line of a phone
+# they stand at its right: a name that would get shorter keeps its room, and the line says
+# enough. The sign for missing tiles always has its place.
+proc choose::Beside {room name} {
+    variable cell
+    variable foot
+    lassign [hud::load] who share words short
+    if {!$foot || $who ne "missing"} { place forget $cell.lacks }
+    if {$who in {"" missing}} { place forget $cell.line }
+    if {$who eq "" || ($foot && $who eq "missing")} { place forget $cell.load }
+    if {$who eq ""} { return 0 }
+    if {$foot} {
+        if {$who eq "missing"} {
+            place $cell.lacks -relx 1 -x -8 -rely .5 -anchor e
+            return [expr {[winfo reqwidth $cell.lacks] + 4}]
+        }
+        place $cell.line -x 0 -rely 1 -y 0 -relwidth 1 -width 0 -height 2 -anchor sw
+        $cell.load configure -text $short
+        # 8 after the name and 4 before the edge. ROOM ends 16 before the edge, or at the button.
+        set free [expr {$room - [winfo reqwidth $cell.load] + ([winfo manager $cell.over] eq "" ? 4 : -4)}]
+        if {$short eq "" || [font measure [letters 14 bold] $name] > $free} { place forget $cell.load; return 0 }
+        place $cell.load -relx 1 -x -4 -rely .5 -y 0 -anchor e
+        return 0
+    }
+    set wide [expr {[winfo width $cell] - 14}]
+    $cell.load configure -text $words
+    # With many digits the number says more than the reason.
+    if {[winfo reqwidth $cell.load] > $wide && [regexp {, (\d+ missing)$} $words -> few]} { $cell.load configure -text $few }
+    # Below the name, and never out of the cell
+    set high [expr {[winfo reqheight $cell.load] + ($who eq "missing" ? 0 : 3)}]
+    set y [expr {min([winfo y $cell.value] + [winfo height $cell.value], [winfo height $cell] - $high - 1)}]
+    place $cell.load -relx 0 -x 12 -rely 0 -y $y -anchor nw
+    if {$who ne "missing"} { place $cell.line -x 12 -rely 0 -y [expr {$y + $high - 2}] -relwidth 0 -width [expr {min(130, $wide - 4)}] -height 2 -anchor nw }
+    return 0
+}
+
 # The whole cell is one button. While a person changes the bar, it has another name.
 proc choose::Role {} {
     variable cell
     if {[change::on] || ![winfo exists $cell]} return
     set name "Chart: [Said]"
     if {[dict get [ztk::accessible $cell] -name] ne $name} { ztk::accessible $cell -role button -name $name }
+    set about [lindex [hud::load] 2]
+    if {[dict getdef [ztk::accessible $cell] -description ""] ne $about} { ztk::accessible $cell -description $about }
     $cell configure -takefocus 1
 }
 
@@ -359,6 +416,13 @@ proc choose::show {} {
     grid $w.all -row 0 -column 1 -sticky e -padx {0 12} -pady {15 8}
     grid $w.close -row 0 -column 2 -sticky e -padx {0 19} -pady {15 8}
     grid $w.row -row 3 -column 0 -columnspan 3 -sticky ew
+    # What loads now, as the cell of a phone has no room for all of it. It is here only when
+    # something loads as the card opens, and then its place stays, so the pictures do not move.
+    if {[set loads [lindex [hud::load] 2]] ne ""} {
+        label $w.load -text $loads -anchor w
+        ztk::class $w.load add load
+        grid $w.load -row 5 -column 0 -columnspan 3 -sticky w -padx {19 8} -pady {0 12}
+    }
     grid columnconfigure $w 0 -weight 1
     bind $w <Destroy> {if {"%W" eq ".goto"} online::Rest}
     facts::Forget

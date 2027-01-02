@@ -124,7 +124,7 @@ proc boxes {} {
     # A row that a page makes again has another path, so the words are the name here.
     foreach w [shown] {
         # How far the work is: it grows by itself.
-        if {$w eq ".bar.work.done"} continue
+        if {$w eq ".bar.chart.line.done"} continue
         set words [expr {[winfo class $w] in {Label Button Checkbutton} ? [$w cget -text] : ""}]
         lappend out "[winfo class $w] \"$words\" at [winfo rootx $w] [winfo rooty $w], [winfo width $w]x[winfo height $w]"
     }
