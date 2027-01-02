@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="344" viewBox="0 0 860 344" role="img" aria-label="A drawing of the warning of Windows. First press More info, then press Run anyway.">
+<g font-family="Inter, 'Segoe UI', sans-serif" font-size="16" fill="#ffffff">
+<rect x="1" y="1" width="410" height="342" rx="8" fill="#0a559c"/>
+<text x="28" y="48" font-size="23">Windows protected your PC</text>
+<text x="28" y="90">Microsoft Defender SmartScreen prevented</text>
+<text x="28" y="113">an unrecognized app from starting. Running</text>
+<text x="28" y="136">this app might put your PC at risk.</text>
+<rect x="20" y="153" width="92" height="32" rx="4" fill="none" stroke="#ffd34d" stroke-width="3"/>
+<text x="30" y="174">More info</text>
+<path d="M 30 178.500 L 101 178.500" stroke="#ffffff" stroke-width="1"/>
+<circle cx="136" cy="169" r="15" fill="#ffd34d"/>
+<text x="136" y="175" text-anchor="middle" font-weight="700" fill="#10212e">1</text>
+<rect x="268" y="284" width="120" height="36" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+<text x="328" y="308" text-anchor="middle">Don't run</text>
+<rect x="449" y="1" width="410" height="342" rx="8" fill="#0a559c"/>
+<text x="476" y="48" font-size="23">Windows protected your PC</text>
+<text x="476" y="90">Microsoft Defender SmartScreen prevented</text>
+<text x="476" y="113">an unrecognized app from starting. Running</text>
+<text x="476" y="136">this app might put your PC at risk.</text>
+<text x="476" y="180">App:</text>
+<text x="562" y="180">LookoutMarine.exe</text>
+<text x="476" y="206">Publisher:</text>
+<text x="562" y="206">Unknown publisher</text>
+<rect x="570" y="278" width="132" height="48" rx="4" fill="none" stroke="#ffd34d" stroke-width="3"/>
+<rect x="576" y="284" width="120" height="36" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+<text x="636" y="308" text-anchor="middle">Run anyway</text>
+<circle cx="636" cy="254" r="15" fill="#ffd34d"/>
+<text x="636" y="260" text-anchor="middle" font-weight="700" fill="#10212e">2</text>
+<rect x="716" y="284" width="120" height="36" fill="none" stroke="#ffffff" stroke-width="1.500"/>
+<text x="776" y="308" text-anchor="middle">Don't run</text>
+</g>
+</svg>

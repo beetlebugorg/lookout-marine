@@ -53,7 +53,14 @@ is always on.
 Unzip the archive where you want to keep it, then run `LookoutMarine.exe`.
 
 The build has no signature. Windows can stop the first start with **Windows
-protected your PC**. Choose **More info**, then **Run anyway**.
+protected your PC**. Choose **More info**, then **Run anyway**. Do this only for a file
+that you downloaded from the [releases](https://github.com/beetlebugorg/lookout-marine/releases)
+of Lookout.
+
+![A drawing of the warning of Windows. 1 marks More info, and 2 marks Run anyway](../img/windows-warning.svg)
+
+This is a drawing. The window on your PC can look a little different. **Run anyway**
+shows only after you press **More info**.
 
 ### Updating to a new release
 
