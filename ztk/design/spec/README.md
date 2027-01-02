@@ -7,6 +7,7 @@ A `.spec` file says how a part of Lookout looks. One command makes a PDF of it, 
 | `look.spec` | The colors by day, at dusk, and at night, the text sizes, the spaces, each control in each state, and the rules |
 | `scale.spec` | One screen: the window of the scale |
 | `charts.spec` | One screen: the page Charts, with each of its states |
+| `boat-bar.spec` | The two bars: the chart bar at the top, and the boat bar at the foot, also when the position is lost |
 
 ## Make the PDF
 
@@ -22,9 +23,14 @@ ZTK=ztk CHROMIUM=chromium FONT=../ztk/assets/fonts/InterVariable.ttf ./make.sh F
 - A screen takes its sizes and colors from `look.spec` by name. Change a number there, and each screen changes.
 - A button is `button NAME: sign SIGN, words "WORDS", more "WORDS", side left | center | right, not SIZE, only SIZE`.
 - A page has cards, and the lines after a `card NAME` are its rows: `row NAME: words "WORDS", below "MORE WORDS"`. At its right end a row can have `end SIGN`, `value "WORDS"`, `press NAME "WORDS"`, `then NAME "WORDS"`, `switch on`, `steps "VALUE"`, `choice WORD WORD, at WORD`, or `field "WORDS"`. `done 34` draws the bar of progress.
+- A bar has buttons and numbers: `number NAME: label "WORDS", value "5.2", room "00.0", unit "kn"`. `room` is the longest text that can come, so nothing moves. `age "40 s"` says that the number is old, and it leaves first when there is no room. `width 184` gives a button a fixed width.
+- `two SIZE` after a bar gives it two lines of text on that size, and `lines "ONE" "TWO"` are the two lines of a button.
+- `hang NAME: under BAR, wide SIZE` has rows that hang from a bar: `strip NAME: sign SIGN, words "WORDS"`. `float NAME: at foot right` or `at X Y` has buttons and numbers that float over the chart, and `calm` gives them the colors of the rest.
+- `picture NAME` puts a small picture before the words of a row.
+- `table "TITLE" "HEAD" "HEAD"` writes what no picture shows, one line for each row.
 - `pair` is two buttons as wide as the card, and `answers` the two below a question. `label` stands above a card, and `note` below it.
 - `when MOMENT ...` shows a row only in these moments, and `unless MOMENT ...` in all others.
-- `moment` names a state of the screen, `show` draws the whole window, `draw` draws one part with all its measures, and `compare` puts moments side by side. `compare CARD: MOMENT ...` shows one card in each of them.
+- `moment` names a state of the screen, `show` draws the whole window, `draw` draws one part with all its measures, and `compare` puts moments side by side. `compare CARD: MOMENT ...` shows one card in each of them, and `compare top: ...` or `compare foot: ...` one edge of the window. `draw PART on SIZE at MOMENT` takes another moment than `open`.
 
 ## What the program checks
 
@@ -32,7 +38,7 @@ It ends with 1 and the word FAIL when one of these is not true:
 
 - Each pair of colors has its contrast, by day, at dusk, and at night
 - Each real control has the place and the size that the file gives
-- All text of one row stands on one line, and no word is cut
+- All text of one row stands on one line, or on one of the two lines of a bar with two, and no word is cut
 - Nothing leaves the window, no text runs into a button, and a finger has at least 44. A page may be longer than the window, and then the program says that it scrolls
 - No page of the PDF is cut
 

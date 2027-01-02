@@ -43,26 +43,39 @@ proc draw::run {start zoom lengths} {
 }
 # What is inside a button, from its left edge to its right one.
 proc draw::inner {box} {
-    set at 0; set out {}
-    foreach p [dict get $box inside] { lassign $p what x wide; lappend out [expr {$x - $at}] gap $wide size; set at [expr {$x + $wide}] }
+    set at 0; set out {}; set spans {}
+    # Two texts above each other count once, as wide as both.
+    foreach p [lsort -integer -index 1 [lsearch -all -inline -not -index 0 [dict get $box inside] fill]] {
+        lassign $p what x wide; lassign [lindex $spans end] - from long
+        if {[llength $spans] && $x < $from + $long} { lset spans end [list $what $from [expr {max($long, $x + $wide - $from)}]] } else { lappend spans [list $what $x $wide] }
+    }
+    foreach p $spans { lassign $p what x wide; lappend out [expr {$x - $at}] gap $wide size; set at [expr {$x + $wide}] }
     lappend out [expr {[dict get $box w] - $at}] gap
     return $out
 }
 
 # The size and the weight of each text in a button, above or below its chain
 proc draw::tags {box start zoom at} {
-    variable line; set s ""
+    variable line; set s ""; set above {}
     foreach p [dict get $box inside] {
-        lassign $p what x wide - style
+        lassign $p what x wide - style - top
         if {$what ne "text"} continue
         set t [dict get $::spec::look text $style]
-        append s "<text x='[expr {$start + ($x + $wide / 2.0) * $zoom}]' y='[expr {$at + 4}]' fill='$line' text-anchor='middle'>[dict get $t size]/[dict get $t weight]</text>"
+        # The second line of a button with two lines: its tag stands one line lower.
+        lappend above $top; set down [expr {$top ne "" && $top > [lindex $above 0] ? 14 : 0}]
+        append s "<text x='[expr {$start + ($x + $wide / 2.0) * $zoom}]' y='[expr {$at + 4 + $down}]' fill='$line' text-anchor='middle'>[dict get $t size]/[dict get $t weight]</text>"
     }
     return $s
 }
 # The whole window of one size: where each large part stands, and how far it is from each edge.
 proc draw::whole {png boxes W H zoom} {
     set s ""; set edge [expr {$W * $zoom}]; set foot [expr {$H * $zoom}]
+    set kinds [lmap n [dict keys $boxes] { dict get $boxes $n kind }]
+    if {"window" ni $kinds && "page" ni $kinds} {
+        set v {}; dict for {n b} $boxes { if {[dict get $b kind] in {bar float hang}} { lappend v $b } }
+        set v [lsort -command {apply {{a b} { expr {[dict get $a y] - [dict get $b y]} }}} $v]
+        append s [chain y [expr {$edge + 14}] 1 [run 0 $zoom [stack $v 0 $H]]][chain x [expr {$foot + 14}] 1 [list [list 0 $edge [n $W] size]]]
+    }
     dict for {name b} $boxes {
         if {[dict get $b kind] ni {window page}} continue
         dict with b { append s [chain x [expr {$foot + 14}] 1 [run 0 $zoom [list $x gap $w size [expr {$W - $x - $w}] gap]]]
@@ -73,16 +86,21 @@ proc draw::whole {png boxes W H zoom} {
 }
 
 # One bar or window near, with each length on it.
-proc draw::near {png boxes texts name W H zoom} {
+# With ONLY it shows these parts of a bar, as a wide bar is drawn in pieces.
+proc draw::near {png boxes texts name W H zoom {only {}}} {
     variable line
     set me [dict get $boxes $name]; set s ""
     set X [dict get $me x]; set Y [dict get $me y]; set w [dict get $me w]; set h [dict get $me h]
-    set kids {}; dict for {n b} $boxes { if {[dict get $b in] eq $name} { lappend kids $b } }
+    set kids {}; set names {}; dict for {n b} $boxes { if {[dict get $b in] eq $name && (![llength $only] || $n in $only)} { lappend kids $b; lappend names $n } }
+    if {[dict get $me kind] ni {window hang}} { set kids [lsort -command {apply {{a b} { expr {[dict get $a x] - [dict get $b x]} }}} $kids] }
+    if {[llength $only]} {
+        set X [expr {[dict get [lindex $kids 0] x] - [spec::size hair mouse]}]; set w [expr {[dict get [lindex $kids end] x] + [dict get [lindex $kids end] w] + [spec::size hair mouse] - $X}]
+    }
     set first [lindex $kids 0]; set R [expr {$w * $zoom}]; set F [expr {$h * $zoom}]
-    if {[dict get $me kind] eq "window"} {
+    if {[dict get $me kind] in {window hang}} {
         set pad [expr {[dict get $first x] - $X}]
         append s [chain x -14 -1 [run [expr {$pad * $zoom}] $zoom [inner $first]]][tags $first [expr {$pad * $zoom}] $zoom -42]
-        append s [chain x [expr {$F + 14}] 1 [run 0 $zoom [list $pad gap [dict get $first w] size [expr {$w - $pad - [dict get $first w]}] gap]]]
+        if {$pad} { append s [chain x [expr {$F + 14}] 1 [run 0 $zoom [list $pad gap [dict get $first w] size [expr {$w - $pad - [dict get $first w]}] gap]]] }
         set v {}; set at $Y
         foreach k $kids { lappend v [expr {[dict get $k y] - $at}] gap [dict get $k h] size; set at [expr {[dict get $k y] + [dict get $k h]}] }
         lappend v [expr {$Y + $h - $at}] gap
@@ -100,15 +118,16 @@ proc draw::near {png boxes texts name W H zoom} {
     set done {}
     foreach t $texts {
         lassign $t box x y wide words style
-        if {![dict exists $boxes $box] || [dict get $boxes $box in] ne $name} continue
+        if {$box ni $names} continue
         set b [dict get $boxes $box]; set ly [expr {($y - $Y) * $zoom}]
         append s "<path stroke='$line' d='M[expr {($x-$X)*$zoom}] ${ly}h[expr {$wide*$zoom}]'/>"
-        if {[dict get $b y] in $done} continue
-        lappend done [dict get $b y]
+        if {[list [dict get $b y] $y] in $done} continue
+        set out [expr {-14 - 20 * [llength [lsearch -all -index 0 $done [dict get $b y]]]}]
+        lappend done [list [dict get $b y] $y]
         append s "<path stroke='$line' stroke-width='.6' stroke-dasharray='3 3' d='M-10 ${ly}H$R'/>"
-        append s [string map "#b3131b $line" [chain y -14 -1 [list [list [expr {([dict get $b y] - $Y) * $zoom}] $ly [n [expr {$y - [dict get $b y]}]] size]]]]
+        append s [string map "#b3131b $line" [chain y $out -1 [list [list [expr {([dict get $b y] - $Y) * $zoom}] $ly [n [expr {$y - [dict get $b y]}]] size]]]]
     }
-    return [figure $png $W $H $X $Y $w $h $zoom {44 54 84 84} $s]
+    return [figure $png $W $H $X $Y $w $h $zoom {54 54 84 84} $s]
 }
 # The heights of boxes that stand below each other, with the free space between them
 proc draw::stack {boxes from to} {
@@ -174,7 +193,7 @@ proc draw::html {title pages font foot} {
         table{border-collapse:collapse;width:100%;font-size:13px;line-height:18px}th{text-align:left;color:#52616c;font-weight:600;font-size:12px}
         td,th{padding:5px 8px 5px 0;border-bottom:1px solid #d9e0e5;vertical-align:middle}td.r,th.r{text-align:right;padding-right:16px}
         .key{display:flex;gap:18px;font-size:11.5px;margin:0 0 14px}.key b{font-weight:600}.grid{display:grid;gap:20px 18px}
-        .sw{width:104px;height:30px;border-radius:6px;display:flex;align-items:center;padding:0 8px;font-size:12px;font-weight:600;box-shadow:inset 0 0 0 1px #0002}
+        .sw{width:104px;height:30px;border-radius:6px;display:flex;align-items:center;padding:0 8px;font-size:12px;font-weight:600;box-shadow:inset 0 0 0 1px #0002}table.say td:first-child{width:170px;font-weight:600}
     }
     return "<!DOCTYPE html><meta charset=utf-8><title>[esc $title]</title><style>@font-face{font-family:I;src:url($font);font-weight:100 900}$css</style>[string map [list <section> "<section data-foot='[esc $foot]'>"] [join $pages ""]]<script>for(const i of document.querySelectorAll('image')){const p=new Image;p.onload=()=>{const c=document.createElement('canvas');const k=Math.min(1,i.getBoundingClientRect().width*2/p.width);c.width=p.width*k;c.height=p.height*k;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(p,0,0,c.width,c.height);i.setAttribute('href',c.toDataURL('image/jpeg',.8))};p.src=i.getAttribute('href')}document.fonts.ready.then(()=>{const t=\[...document.querySelectorAll('section')].filter(s=>\[...s.children].some(c=>c.getBoundingClientRect().bottom-s.getBoundingClientRect().top>1020||c.scrollWidth>722)).map(s=>s.querySelector('h1').textContent);if(t.length)document.title='TOO LARGE: '+t.join(', ')})</script>"
 }

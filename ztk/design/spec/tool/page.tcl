@@ -208,3 +208,44 @@ proc real::message {out name p kids size hand W H has} {
     dict set out $n [box button [expr {$x + $w - $t - $bw}] [expr {$y + $t}] $bw $touch $name [state $has $n {}] $in]
     return $out
 }
+# Rows that hang from a bar, each as wide as its words, or as wide as the window on the sizes
+# after `wide`. `above NAME` puts them over a card that floats.
+proc real::hang {out name p kids size hand W H has} {
+    if {![dict size $kids]} { return $out }
+    set high [spec::size tool $hand]; set gap [spec::size small $hand]; set pad [spec::size normal $hand]; set full [expr {[dict exists $p wide] && $size in [dict get $p wide]}]
+    set rows {}; set most 0; set sum 0
+    dict for {n c} $kids {
+        lassign [inside $c $hand 0] w in; set h $high
+        set in [lmap i $in { if {[lindex $i 0] eq "text"} { set i [concat [lrange $i 0 5] [line $h body]] }; set i }]
+        if {[dict exists $c below]} {
+            set h [expr {[high body] + [high sub] + 2 * $gap}]; set at [lindex $in end 1]; set tw [text sub [dict get $c below]]
+            set in [lmap i $in { if {[lindex $i 0] eq "text"} { lset i 6 [expr {$gap + [line [high body] body]}] }; set i }]
+            lappend in [list text $at $tw [dict get $c below] sub soft [expr {$gap + [high body] + [line [high sub] sub]}]]; set w [expr {max($w, $at + $tw + $pad)}]
+        }
+        if {[dict exists $c end]} { incr w [expr {$gap + [spec::size sign $hand]}] }
+        if {$full} { set w $W }
+        if {[dict exists $c end]} { set s [spec::size sign $hand]; lappend in [list sign [expr {$w - $pad - $s}] $s [dict get $c end] "" [expr {[dict exists $c ink] ? [dict get $c ink] : "soft"}]] }
+        lappend rows $n $w $h $in [dict exists $c below]; set most [expr {max($most, $w)}]; incr sum $h
+    }
+    if {[dict exists $p above]} { set b [dict get $out [dict get $p above]]; set x [expr {min([dict get $b x], $W - $most - $gap)}]; set y [expr {[dict get $b y] - $gap - $sum}] } else { set b [dict get $out [dict get $p under]]; set x 0; set y [expr {[dict get $b y] + [dict get $b h]}] }
+    dict set out $name [box hang $x $y $most $sum "" "" {}]
+    foreach {n w h in two} $rows {
+        dict set out $n [box strip $x $y $w $h $name rest $in]; if {$two} { dict set out $n lines 2 }
+        if {[dict exists $p calm]} { dict set out $n calm 1 }
+        incr y $h
+    }
+    return $out
+}
+# A few parts that float over the chart: `at foot right`, or `at X Y`.
+proc real::float {out name p kids size hand W H has} {
+    set high [spec::size tool $hand]; set pad [spec::size hair $hand]; set off [spec::size small $hand]; set two [expr {[dict exists $p two] && $size in [dict get $p two]}]
+    set group [group $kids left $hand $high $two]; set w [expr {[total $group] + 2 * $pad}]; set h [expr {$high + 2 * $pad}]
+    lassign [dict get $p at] x y
+    if {$x eq "foot"} { set x $W; set y $H }
+    set x [expr {min($x, $W - $w - $off)}]; set y [expr {min($y, $H - $h - $off)}]
+    dict set out $name [box float $x $y $w $h "" "" {}]
+    if {$two} { dict set out $name lines 2 }
+    set out [dict merge $out [seat $group [expr {$x + $pad}] [expr {$y + $pad}] $high $name $has]]
+    if {[dict exists $p calm]} { dict for {n b} $out { if {$n eq $name || [dict get $b in] eq $name} { dict set out $n calm 1 } } }
+    return $out
+}

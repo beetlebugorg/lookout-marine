@@ -1,8 +1,8 @@
 # Reads the .spec files. A file is plain text: a line with no space before it begins a
 # part, and the lines with two spaces below it belong to it. Nothing in a file is run.
 namespace eval spec {
-    variable known {sign words more ink text side not only state when unless below belowink value end endink press then switch steps least choice at field done first second}
-    variable look {}; variable kinds {button row label card pair answers note}
+    variable known {sign words more ink text side not only state when unless below belowink value end endink press then switch steps least choice at field done first second label unit age room width lines picture}
+    variable look {}; variable kinds {button row label card pair answers note number strip}
 }
 
 proc spec::fail {file n why} { error "$file, line $n: $why" }
@@ -81,12 +81,13 @@ proc spec::readLook {file} {
 
 proc spec::readScreen {file} {
     variable kinds; variable known
-    set s [dict create file [file tail $file] name "" look look.spec for "" sizes {} parts {} moments {} show {} draw {} compare {}]
+    set s [dict create file [file tail $file] name "" look look.spec for "" sizes {} parts {} moments {} show {} draw {} compare {} tables {}]
     set top ""
     foreach line [lines $file] {
         lassign $line n deep text
         set w [words $text]; set first [lindex $w 0]
         if {$deep && $top eq "screen"} { dict set s $first [lindex $w 1]; continue }
+        if {$deep && $top eq "table"} { dict set s tables $title [lappend cells $w]; continue }
         if {$deep} {
             if {![regexp {^([a-z]+) ([a-z0-9-]+)(?::\s*(.*))?$} $text -> kind name rest] || $kind ni $kinds} { fail $file $n "write KIND NAME: what it has. KIND is one of $kinds" }
             foreach k [dict keys [props $rest]] { if {$k ni $known} { fail $file $n "\"$k\" is nothing that a $kind can have" } }
@@ -96,7 +97,8 @@ proc spec::readScreen {file} {
         switch $first {
             screen { dict set s name [lrange $w 1 end]; set top screen }
             size { dict set s sizes [lindex $w 1] [dict create w [lindex $w 2] h [lindex $w 3] hand [lindex $w 4]] }
-            bar - window - plain - page - popup - message {
+            table { set top table; set title [lindex $w 1]; set cells [list [lrange $w 2 end]]; dict set s tables $title $cells }
+            bar - window - plain - page - popup - message - hang - float {
                 if {![regexp {^[a-z]+ ([a-z0-9-]+):\s*(.*)$} $text -> top rest]} { fail $file $n "write $first NAME: where it stands" }
                 dict set s parts $top [dict create kind $first {*}[props $rest] children {}]
             }
@@ -107,7 +109,7 @@ proc spec::readScreen {file} {
     }
     # A name that is spelled wrong would show nothing, and nobody would see why.
     set all [dict keys [dict get $s moments]]
-    dict for {- p} [dict get $s parts] { dict for {n c} [dict get $p children] { foreach k {when unless} { if {[dict exists $c $k]} { foreach m [dict get $c $k] { if {$m ni $all} { error "$file: $n names the moment \"$m\", and there is none" } } } } } }
+    dict for {part p} [dict get $s parts] { dict for {n c} [dict merge [dict create $part [dict remove $p children]] [dict get $p children]] { foreach k {when unless} { if {[dict exists $c $k]} { foreach m [dict get $c $k] { if {$m ni $all} { error "$file: $n names the moment \"$m\", and there is none" } } } } } }
     return $s
 }
 

@@ -16,6 +16,8 @@ colors      day      dusk     night    for
   warn      #8a4b00  #b98235  #b98235  "Something is old or missing"
   bad       #b3131b  #7a1216  #7a1216  "An alarm"
   badink    #ffffff  #f0c4bc  #f0c4bc  "Words on bad"
+  calm      #bee6ff  #112234  #112234  "The card of the boat while Lookout rests"
+  calmink   #22343f  #a9a08f  #a9a08f  "Words on calm"
 
 text        size  weight  line  for
   number    24    700     28    "The numbers of the boat"
@@ -25,8 +27,9 @@ text        size  weight  line  for
   label     12    600     16    "The name of a group"
 
 sizes       mouse  finger  for
-  bar       44     52      "The height of a bar"
-  touch     40     48      "The height of a button and a row"
+  bar       38     48      "The height of a bar"
+  tool      34     44      "The height of a button in a bar"
+  touch     40     48      "The height of a button in a list, on a card, and of a row"
   sign      20     20      "A sign"
   hair      2      2       "From a bar to its buttons"
   tiny      4      4       "From a name to its list"
@@ -53,6 +56,7 @@ control button    "One button for the whole app, with a sign, with words, or wit
   state pressed  "Pressed"        fill line,  ink ink
   state focus    "Has the keys"   fill none,  ink ink, ring keys
   state chosen   "Chosen"         fill go,    ink goink
+  state alarm    "An alarm"       fill bad,   ink badink
   state off      "Off"            fill none,  ink soft, fade 60
 
 control row       "One line of a list. It is a button as wide as its window"
@@ -109,7 +113,7 @@ differ      Ember Lookout Why
   "Color"            "Warm gray, with an orange accent"    "White and blue by day, dark with amber at night"  "The chart has the colors. At night a white or a blue light blinds"
   "A button"         "Always an edge and an inner shade"   "An edge only on a card, no shade"  "In a bar all parts are buttons, and edges would be noise over the chart"
   "The main button"  "Green"                               "The color of what is chosen"  "Green and red are the colors of the buoys"
-  "Height"           "27, for a mouse"                     "40 with a mouse, 48 with a finger"  "A boat moves, and a hand can be wet"
+  "Height"           "27, for a mouse"                     "40 with a mouse, 48 with a finger. In a bar 34 and 44"  "A boat moves, and a hand can be wet"
   "Text"             "13"                                  "16, and 14 for the line below"  "It is read from a step away"
   "A switch"         "The same kind"                       "40 by 24"                   "It fits the higher row"
   "A menu"           "A ring of 4 around it"               "Touches the bar that it came from"  "So it is clear which button opened it"
@@ -124,6 +128,8 @@ rules
   contrast ink press 4.5      "Words under the pointer stay readable"
   contrast warn card 4.5      "A warning can be read"
   contrast badink bad 4.5     "So can an alarm"
+  contrast calmink calm 4.5   "So can the numbers while Lookout rests"
+  contrast warn calm 4.5      "And a warning above them"
   contrast soft card 3        "The edge of a field and a switch that is off can be seen"
   contrast keys card 3        "The ring of the keys can be seen"
   touch 44                    "A finger finds each button"
