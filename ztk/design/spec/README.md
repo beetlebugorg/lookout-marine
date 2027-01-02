@@ -48,4 +48,4 @@ It ends with 1 and the word FAIL when one of these is not true:
 
 ## How it works
 
-`tool/read.tcl` reads the files, `tool/real.tcl` places real controls of ztk and measures them, `tool/page.tcl` has the parts of a page, and `tool/draw.tcl` draws the measures. `tool/make.tcl` puts them together.
+`tool/read.tcl` reads the files, `tool/real.tcl` places real controls of ztk and measures them, `tool/page.tcl` has the parts of a page, and `tool/draw.tcl` draws the measures. `tool/check.tcl` takes each picture and checks the rules, and `tool/parts.tcl` has the made-up screens for the look. `tool/make.tcl` puts them together.
