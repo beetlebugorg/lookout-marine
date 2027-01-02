@@ -56,6 +56,24 @@ test rest.numbers-2 {the bar is as it was after the rest, on each window} -body 
     lsort -unique $out
 } -cleanup done -result rest
 
+test rest.numbers-3 {the bar at rest ends with its last number, with no empty place and no line where buttons were} -body {
+    set out {}
+    foreach {device size} {tablet 820x1180 computer 1280x800 computer 1920x900} {
+        still $device
+        wm geometry . $size
+        drive::Settle
+        later 185
+        set n .bar.numbers
+        set last [lindex [hud::Counted $::hud::cells] end]
+        set right [expr {[winfo rootx $n.$last] + [winfo width $n.$last]}]
+        set lines [lmap w [grid slaves $n] { if {![string match $n.rule* $w] || [winfo rootx $w] < $right} continue; set w }]
+        lappend out [rest::state] [expr {"zoom" in $::hud::cells}] [expr {[winfo rootx .bar] + [winfo width .bar] - $right <= 20}] $lines
+        rest::Touch
+        drive::Settle
+    }
+    set out
+} -cleanup done -result {rest 1 1 {} rest 1 1 {} rest 1 1 {}}
+
 test rest.colors-1 {the card has the color of the water at rest, and its own again after a touch} -body {
     # The color of the card at its upper edge, on black
     proc inside {} {

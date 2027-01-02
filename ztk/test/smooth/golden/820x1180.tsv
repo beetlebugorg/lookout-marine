@@ -209,19 +209,11 @@ ships-open	way	.scale	x	486	291	0.52	0.69	0.92	0.98	496
 ships-open	way	.page	y	-1092	299	0.53	0.76	0.92	0.98	6
 ships-open	way	.page	h	1092	299	0.53	0.76	0.92	0.98	1093
 ships-step	seen
-ships-step	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	468
-ships-step	way	.page.view.rows.row5	y	64	0	0.00	0.00	0.00	0.00	342
-ships-step	way	.page.view.rows.row6	y	64	0	0.00	0.00	0.00	0.00	376
-ships-step	known	jump	.page.view.rows	h
-ships-step	known	jump	.page.view.rows.row5	y
-ships-step	known	jump	.page.view.rows.row6	y
 alarms-open	seen
 alarms-open	way	.scale	x	486	286	0.59	0.81	0.93	0.99	496
 alarms-open	way	.page	y	-1092	304	0.59	0.81	0.95	0.99	6
 alarms-open	way	.page	h	1092	304	0.59	0.81	0.95	0.99	1093
 alarms-switch	seen
-alarms-switch	way	.page.view.rows	h	64	0	0.00	0.00	0.00	0.00	271
-alarms-switch	known	jump	.page.view.rows	h
 plugins-open	seen
 plugins-open	way	.scale	x	486	303	0.45	0.74	0.87	0.96	496
 plugins-open	way	.page	y	-1092	312	0.45	0.74	0.87	0.96	6

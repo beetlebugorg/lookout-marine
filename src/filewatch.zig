@@ -17,7 +17,7 @@ const most = 16;
 const wary = 12;
 
 /// A file as it was. `beside` stands for the updates of a chart in the same folder.
-const State = struct {
+pub const State = struct {
     size: u64,
     changed: i96,
     inode: std.Io.File.INode,
@@ -116,6 +116,16 @@ pub fn Watch(comptime Opened: type, comptime placeOf: fn ([]const u8) Place, com
             return w.changes.items;
         }
 
+        /// Somebody else opened the chart at `path` again, from the file as it was in `s`.
+        /// Not while the thread runs.
+        pub fn opened(w: *Self, path: []const u8, s: State) void {
+            std.debug.assert(w.thread == null);
+            const o = w.seen.getPtr(path) orelse return;
+            o.open = s;
+            o.last = s;
+            o.calm = 0;
+        }
+
         pub fn took(w: *Self) void {
             w.changes.clearRetainingCapacity();
         }
@@ -164,7 +174,7 @@ pub fn Watch(comptime Opened: type, comptime placeOf: fn ([]const u8) Place, com
     };
 }
 
-fn stateOf(at: Place, last: ?State) ?State {
+pub fn stateOf(at: Place, last: ?State) ?State {
     const io = std.Io.Threaded.global_single_threaded.io();
     const st = std.Io.Dir.cwd().statFile(io, at.file, .{}) catch return null;
     var s: State = .{ .size = st.size, .changed = st.mtime.nanoseconds, .inode = st.inode };

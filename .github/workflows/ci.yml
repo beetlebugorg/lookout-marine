@@ -173,6 +173,11 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sh ztk/test/offline.sh
 
+      # Git has no wasm file. The tests read the plugins from app/guests.
+      - name: Build the plugins of the app
+        working-directory: ztk
+        run: zig build guests
+
       - name: Test the screens
         working-directory: ztk
         run: |

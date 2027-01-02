@@ -202,7 +202,7 @@ proc depths::Picture {plan} {
     lassign [page::own ground] w new
     if {$new} {
         canvas $w.c -height 156 -width 200 -highlightthickness 0 -borderwidth 0
-        grid $w.c -sticky ew -padx 20 -pady {8 4}
+        grid $w.c -sticky ew -padx $::screen::inside -pady {8 4}
         grid columnconfigure $w 0 -weight 1
         bind $w.c <Configure> {depths::Draw %W}
         ztk::accessible $w.c -role image

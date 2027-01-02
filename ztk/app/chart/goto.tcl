@@ -34,10 +34,10 @@ proc goto::place {{from .bar.goto}} {
     grid columnconfigure .goto {0 1 2 3 4 5} -weight 0 -uniform "" -minsize 0
     grid columnconfigure .goto 0 -weight 1
     grid columnconfigure .goto 5 -minsize 80
-    grid configure .goto.text -columnspan 5 -padx {20 8}
-    grid .goto.go -row 1 -column 5 -sticky nsew -padx {0 20}
-    grid configure .goto.sub -pady {8 10}
-    grid configure .goto.title -padx {20 0}
+    grid configure .goto.text -columnspan 5 -padx {19 8}
+    grid .goto.go -row 1 -column 5 -sticky nsew -padx {0 19}
+    grid configure .goto.sub -pady {1 15}
+    grid configure .goto.title -padx {19 0}
     set rows {}
     ztk::class .goto add docked
     if {$at ne ""} {
@@ -51,7 +51,7 @@ proc goto::place {{from .bar.goto}} {
         set b [button .goto.$id -text $name -anchor w -command "goto::close; $command"]
         foreach class {way place} { ztk::class $b add $class }
         ztk::accessible $b -name $name -description $sub
-        grid $b -row [incr row] -column 0 -columnspan 6 -sticky ew -padx 4 -pady {0 4}
+        grid $b -row [incr row] -column 0 -columnspan 6 -sticky ew -padx 2 -pady {0 8}
     }
     Show
 }
@@ -63,15 +63,18 @@ proc goto::Pressed {} {
 }
 proc goto::shown {} { variable kind; expr {$kind eq "position" && [motion::here .goto]} }
 
-proc goto::scale {} {
+proc goto::scale {{from ""}} {
     variable scales
     Make scale "Scale of the chart" Scale "Close the scale"
+    # From the bar it stands above the scale there, and else at the top.
+    variable bar $from
+    if {$from ne ""} { ztk::class .goto add docked }
     # Three in the first line, and two in the second one. Larger words have two in
     # each line.
     set three [expr {[font measure [letters 15 bold] Approach] < 84}]
     frame .goto.scales
     ztk::class .goto.scales add clear
-    grid .goto.scales -row 3 -column 0 -columnspan 6 -sticky ew -padx 16
+    grid .goto.scales -row 3 -column 0 -columnspan 6 -sticky ew -padx 15 -pady {11 4}
     grid columnconfigure .goto.scales {0 1 2 3 4 5} -weight 1 -uniform sixth
     set i 0
     foreach {name n} $scales {
@@ -83,7 +86,7 @@ proc goto::scale {} {
         grid $b -row [expr {$i / $line}] -column [expr {$i % $line * $wide}] -columnspan $wide -sticky ew -padx 4 -pady 4
         incr i
     }
-    grid [button .goto.go -text Show -command goto::Go] -row 5 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {8 18}
+    grid [button .goto.go -text Show -command goto::Go] -row 5 -column 0 -columnspan 6 -sticky ew -padx 19 -pady {0 19}
     ztk::class .goto.go add main
     Show
 }
@@ -93,7 +96,7 @@ proc goto::name {id name} {
     variable marker $id
     Make name "Name of the marker" Name "Close the name"
     set text $name
-    grid [button .goto.go -text Save -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 20 -pady {12 18}
+    grid [button .goto.go -text Save -command goto::Go] -row 3 -column 0 -columnspan 6 -sticky ew -padx 19 -pady {15 19}
     ztk::class .goto.go add main
     Show
     # The first letter that a person writes replaces the old name.
@@ -102,7 +105,7 @@ proc goto::name {id name} {
 }
 
 proc goto::close {} {
-    if {[motion::here .goto]} { motion::out .goto; focus .chart; variable bar ""; hud::Lit 0; choose::Lit 0 }
+    if {[motion::here .goto]} { motion::out .goto; focus .chart; variable bar ""; hud::Lit 0; choose::Lit 0; scales::Lit 0 }
 }
 
 proc goto::Make {what title field shut} {
@@ -117,7 +120,7 @@ proc goto::Make {what title field shut} {
     set w .goto
     frame $w
     ztk::class $w add card
-    label $w.title -text $title -wraplength [expr {min(262, [winfo width .] - 110)}] -justify left
+    label $w.title -text $title -wraplength [expr {min(262, [winfo width .] - 118)}] -justify left
     button $w.close -image icon-close -width 44 -height 44 -command goto::close
     ztk::accessible $w.close -name $shut
     entry $w.text -textvariable ::goto::text
@@ -127,10 +130,11 @@ proc goto::Make {what title field shut} {
     ztk::keyboard field $w.text -inputtype [dict get {scale number position position name text} $what]
     label $w.sub -justify left -anchor w
     foreach {part class} {title title text field sub sub} { ztk::class $w.$part add $class }
-    grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx 20 -pady {16 10}
-    grid $w.close -row 0 -column 5 -sticky ne -padx {0 1} -pady {8 0}
-    grid $w.text -row 1 -column 0 -columnspan 6 -sticky ew -padx 20
-    grid $w.sub -row 2 -column 0 -columnspan 6 -sticky w -padx 20 -pady {8 4}
+    # The cross ends where the field and the buttons end, and it has free room below it.
+    grid $w.title -row 0 -column 0 -columnspan 5 -sticky w -padx {19 8} -pady {15 8}
+    grid $w.close -row 0 -column 5 -sticky ne -padx {0 19} -pady {15 8}
+    grid $w.text -row 1 -column 0 -columnspan 6 -sticky ew -padx 19
+    grid $w.sub -row 2 -column 0 -columnspan 6 -sticky w -padx 19 -pady {1 0}
     grid columnconfigure $w {0 1 2 3 4 5} -weight 1 -uniform sixth
     bind $w.text <Return> goto::Go
     bind $w.text <KP_Enter> goto::Go

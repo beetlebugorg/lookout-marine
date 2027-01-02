@@ -1,0 +1,82 @@
+# A press moves nothing that has no part in it. shift.tcl measures each widget before
+# and after, and these are the faults that it found (1 January 2027).
+
+source [file join [file dirname [file normalize [info script]]] shift.tcl]
+source [file join [file dirname [file normalize [info script]]] textsize.tcl]
+
+# What moves in the state NAME at SIZE when a person presses CONTROL, of the widgets
+# that match PATTERNS
+proc moves {name size control patterns} {
+    foreach {n sees script core} $::states { if {$n eq $name} { shift::Start [list $n $sees $script $core] $size } }
+    set a [shift::map]
+    drive::click $control
+    lmap x [shift::moved $a [shift::map]] {
+        set w [lindex $x 0]
+        if {![llength [lmap p $patterns { if {![string match $p $w]} continue; set p }]]} continue
+        lrange $x 0 1
+    }
+}
+set all {390x844 820x1180 800x480 1280x800}
+
+test app.still-1 {a press on a button of the bar moves no other part of the bar} -body {
+    concat {*}[lmap size $all { concat {*}[lmap control {Settings "Go to a place"} { moves "the chart" $size $control {.bar.* .follow .compass} }] }]
+} -result {}
+test app.still-2 {a choice of waters moves neither the map nor the rows beside it} -body {
+    moves "the charts from NOAA" 800x480 "Mid-Atlantic on the map" {.page.beside.* .page.view.rows .page.view.rows.*}
+} -result {}
+test app.still-3 {a report with the data of the chart has its height at once} -body {
+    concat {*}[lmap size $all { moves "a report with its data" $size "North is up" {.report .report.*} }]
+} -result {}
+test app.still-4 {"Copied" takes no room of the button beside it} -body {
+    concat {*}[lmap {size name control} {1280x800 "a report with more objects" Copy 390x844 "the same, after the copy" "Copy the report"} { moves $name $size $control .report.next }]
+} -result {}
+# A field gets a wider line with the focus. It is as high as its words only when they are large.
+test app.still-5 {the focus in a field moves nothing, also with the largest text} -body {
+    concat {*}[lmap scale {1.0 2.35} {
+        textsize $scale
+        concat {*}[lmap name {"a new connection" "go to a place"} {
+            foreach {n sees script core} $::states { if {$n eq $name} { shift::Start [list $n $sees $script $core] 1280x800 } }
+            set fields [lmap w [shown] { if {[winfo class $w] ne "Entry"} continue; set w }]
+            if {$fields eq ""} { error "no field in $name" }
+            focus .
+            drive::Settle
+            set a [shift::map]
+            focus [lindex $fields 0]
+            drive::Settle
+            lmap x [shift::moved $a [shift::map]] { lrange $x 0 1 }
+        }]
+    }]
+} -cleanup { textsize 1.0 } -result {}
+
+# What a person reads and writes begins at one line in each panel: 20 points from its
+# edge. A part with a border inside of the panel has air of its own, and so has a list.
+proc beside {size} {
+    set bad {}
+    set done 0
+    foreach {name sees script core} $::states {
+        if {[catch {shift::Start [list $name $sees $script $core] $size}]} continue
+        incr done
+        set m [shift::map]
+        foreach p {.page .report .goto .tray .alert .hold .tip .note .start .edit} {
+            if {![dict exists $m $p]} continue
+            set from [lindex [dict get $m $p] 0]
+            set seen 0
+            dict for {w at} $m {
+                if {![string match $p.* $w] || [string match .page.side.* $w]} continue
+                set class [winfo class $w]
+                if {$class ni {Label Entry} && !($class eq "Button" && "press" in [ztk::class $w])} continue
+                # These have air of their own, and the words of the first start stand in the middle.
+                if {$w in {.alert.more .alert.mute} || $p eq ".start" && $class eq "Label"} continue
+                set x [expr {[lindex $at 0] - $from}]
+                if {$x == 20} { set seen 1 }
+                if {$x >= 0 && $x < 36 && $x != 20} { lappend bad "$name: $w at $x" }
+            }
+            if {!$seen && $p ne ".page"} { lappend bad "$name: nothing of $p at 20" }
+        }
+    }
+    if {$done < 60} { lappend bad "only $done states came" }
+    lsort -unique $bad
+}
+test shift.edge-1 {the words, the fields, and the buttons of each panel begin 20 points from its edge} -body {
+    join [concat {*}[lmap size {390x844 1280x800} { lmap x [beside $size] { string cat "$size " $x } }]] \n
+} -result {}

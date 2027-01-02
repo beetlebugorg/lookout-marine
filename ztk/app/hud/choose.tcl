@@ -354,11 +354,10 @@ proc choose::show {} {
     button $w.close -image icon-close -width 44 -height 44 -command goto::close
     ztk::accessible $w.close -name "Close the choice of the chart"
     frame $w.row
-    foreach {part class} {title title all to row across} { ztk::class $w.$part add $class }
-    ztk::class $w.all add chosen
-    grid $w.title -row 0 -column 0 -sticky w -padx {20 8} -pady {8 4}
-    grid $w.all -row 0 -column 1 -sticky e -padx {0 12} -pady {8 4}
-    grid $w.close -row 0 -column 2 -sticky e -padx {0 1} -pady {8 4}
+    foreach {part class} {title title all word row across row near} { ztk::class $w.$part add $class }
+    grid $w.title -row 0 -column 0 -sticky w -padx {19 8} -pady {15 8}
+    grid $w.all -row 0 -column 1 -sticky e -padx {0 12} -pady {15 8}
+    grid $w.close -row 0 -column 2 -sticky e -padx {0 19} -pady {15 8}
     grid $w.row -row 3 -column 0 -columnspan 3 -sticky ew
     grid columnconfigure $w 0 -weight 1
     bind $w <Destroy> {if {"%W" eq ".goto"} online::Rest}
@@ -416,7 +415,7 @@ proc choose::Row {} {
     if {$new} {
         frame $w.row
         ztk::class $w.row add across
-        grid $w.row -sticky ew
+        grid $w.row -sticky ew -pady {2 0}
         grid columnconfigure $w 0 -weight 1
     }
     Tiles $w.row .page
@@ -444,8 +443,8 @@ proc choose::Fill {} {
         ztk::class $w.says add row
         ztk::class $w.top add switch
         ztk::accessible $w.top -name "Your charts on top"
-        grid $w.says -row 2 -column 0 -sticky w -padx {20 8} -pady {0 8}
-        grid $w.top -row 2 -column 1 -columnspan 2 -sticky e -padx {0 14} -pady {0 8}
+        grid $w.says -row 2 -column 0 -sticky w -padx {19 8} -pady {0 8}
+        grid $w.top -row 2 -column 1 -columnspan 2 -sticky e -padx {0 19} -pady {0 8}
         lower $w.says $w.row
         lower $w.top $w.row
     }
@@ -481,10 +480,10 @@ proc choose::Set {} {
         frame $w.rule -height 1
         ztk::class $w.rule add rule
         place $w.rule -relwidth 1 -height 1
-        grid $w.name -row 0 -column 0 -sticky sw -padx {20 8}
-        grid $w.sub -row 1 -column 0 -sticky nw -padx {20 8}
+        grid $w.name -row 0 -column 0 -sticky sw -padx {19 8}
+        grid $w.sub -row 1 -column 0 -sticky nw -padx {19 8}
         # A large switch needs some room below the line above it.
-        grid $w.c -row 0 -column 1 -rowspan 2 -sticky e -padx [list 0 [expr {$one eq "" ? 8 : 20}]] -pady [list [expr {[letters::huge] ? 6 : 0}] 0]
+        grid $w.c -row 0 -column 1 -rowspan 2 -sticky e -padx [list 0 [expr {$one eq "" ? 7 : 19}]] -pady [list [expr {[letters::huge] ? 6 : 0}] 0]
         grid rowconfigure $w {0 1} -weight 1
         grid columnconfigure $w 0 -weight 1
         grid $w -row 4 -column 0 -columnspan 3 -sticky ew -pady {0 8}

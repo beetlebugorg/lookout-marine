@@ -80,10 +80,13 @@ proc write {file out} {
             default {
                 # The host writes into the room that the plugin gives, and the plugin
                 # gets the part with the result.
-                set type [expr {$kind eq "f64s" ? "\[\]f64" : "\[\]u8"}]
-                lappend core "out_ptr: \[*\][string range $type 2 end]" "out_cap: usize"
-                lappend zig "out: $type"; lappend give out.ptr out.len
-                set wrap "return out\[0..@min(out.len, @as(usize, @intCast(%s)))\]"
+                set room [expr {$kind eq "f64s" ? "\[\]f64" : "\[\]u8"}]
+                lappend core "out_ptr: \[*\][string range $room 2 end]" "out_cap: usize"
+                lappend zig "out: $room"; lappend give out.ptr out.len
+                set got "out\[0..@min(out.len, @as(usize, @intCast(%s)))\]"
+                set type $room
+                set wrap "return $got"
+                if {$kind eq "words"} { set type Words; set wrap "return .{ .rest = $got }" }
             }
         }
         append imports "    extern \"$module\" fn ${import}([join $core {, }]) $ret;\n"
@@ -94,6 +97,19 @@ proc write {file out} {
     append head "\nconst imp = struct {\n$imports};\n"
     if {[string first "packWords(" $body] >= 0} {
         append body {
+/// The words of a list that a function gave: `while (words.next()) |word|`
+pub const Words = struct {
+    rest: []const u8,
+
+    pub fn next(w: *Words) ?[]const u8 {
+        if (w.rest.len < 4) return null;
+        const n = std.mem.readInt(u32, w.rest[0..4], .little);
+        if (n > w.rest.len - 4) return null;
+        defer w.rest = w.rest[4 + n ..];
+        return w.rest[4..][0..n];
+    }
+};
+
 /// The words of a list: for each one, its length and its bytes.
 fn packWords(words: []const []const u8) []u8 {
     var n: usize = 0;

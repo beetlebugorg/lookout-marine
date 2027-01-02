@@ -11,7 +11,7 @@
 #   nodata    "No AIS data"      nobody was heard since the start
 #   none      "No AIS targets"   reports come, and none of them is a ship
 #   lost      "AIS lost" and for how long
-#   off       "Ships are off"    the plugin that knows them does not run
+#   off       "AIS off"         the plugin that knows them does not run
 #
 # A ship counts with the distance at which it passes, and one with no pass ahead with
 # its distance now. The least of them stands here, but an alarm goes before all others.
@@ -154,8 +154,8 @@ proc ships::now {} {
     variable known
     set reports [Reports]
     set state [dict get $reports state]
-    if {$state eq "none"} { return {nodata Ships "No AIS data" "" ""} }
-    if {$known eq "off"} { return {off Ships "Ships are off" "" ""} }
+    if {$state eq "none"} { return {nodata AIS "No AIS data" "" ""} }
+    if {$known eq "off"} { return {off AIS "AIS off" "" ""} }
     set all [Ships]
     # One that must be met comes first, then somebody in need, then the last place of a ship
     # that went silent in an alarm. Silence ends none of them.
@@ -166,9 +166,9 @@ proc ships::now {} {
     if {$close eq "" && $urgent ne ""} { return [Last [Nearest $urgent]] }
     set fresh [lsearch -all -inline -not -exact -index 3 $all old]
     # A ship at anchor sends each 3 minutes, so its silence is shorter than its limit.
-    if {$state eq "lost" && $fresh eq ""} { return [list lost Ships "AIS lost" [hud::Age [expr {int([dict get $reports age])}]] ""] }
-    if {$known eq "wait"} { return {wait Ships "– –" "" ""} }
-    if {$all eq ""} { return {none Ships "No AIS targets" "" ""} }
+    if {$state eq "lost" && $fresh eq ""} { return [list lost AIS "AIS lost" [hud::Age [expr {int([dict get $reports age])}]] ""] }
+    if {$known eq "wait"} { return {wait AIS "– –" "" ""} }
+    if {$all eq ""} { return {none AIS "No AIS targets" "" ""} }
     # A beacon in a test is no ship, and nobody waits there.
     set ships [lmap one $all { if {[table::Distress [lindex $one 4]]} continue; set one }]
     if {$ships eq ""} { return {ships "Only a test" "Test beacon" "" ""} }
@@ -177,9 +177,9 @@ proc ships::now {} {
     set best [Nearest [expr {$close ne "" ? $close : [lmap one $ships { if {[lindex $one 3] eq "old"} continue; set one }]}]]
     set state [expr {$close ne "" ? "alarm" : "ships"}]
     # With no position of the boat nobody knows how far they are.
-    if {[lindex $best 0] eq ""} { return [list $state Ships "$count ship[expr {$count == 1 ? "" : "s"}]" "distance unknown" ""] }
+    if {[lindex $best 0] eq ""} { return [list $state AIS "$count ship[expr {$count == 1 ? "" : "s"}]" "distance unknown" ""] }
     lassign $best far ahead seconds
-    if {$ahead} { return [list $state Ships "Pass [hud::Miles $far]" [table::text duration $seconds] $count] }
+    if {$ahead} { return [list $state AIS "Pass [hud::Miles $far]" [table::text duration $seconds] $count] }
     list $state "Closest ship" [hud::Miles $far] "" $count
 }
 
@@ -193,7 +193,8 @@ proc ships::Write {} {
     set now $new
     lassign $now state who text sub count
     hud::Set $part.who -text $who
-    hud::Set $part.text -text $text
+    # Below the name "AIS" the word does not stand again. A narrow bar has no name.
+    hud::Set $part.text -text [expr {$narrow ? $text : [string map {"AIS lost" Lost "No AIS data" "No data" "No AIS targets" "No targets" "AIS off" Off} $text]}]
     # In the bar of a wide window the last line has both.
     if {$narrow} { hud::Set $part.count -text $count } else {
         if {$sub ne "" && $count ne ""} { set sub "in $sub · $count" } elseif {$count ne ""} { set sub "$count [expr {$count == 1 ? {ship} : {ships}}]" }

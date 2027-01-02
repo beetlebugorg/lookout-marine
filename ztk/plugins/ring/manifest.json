@@ -1,6 +1,6 @@
 {
-  "id": "org.example.ring",
-  "name": "Ring",
+  "id": "org.example.ring-zig",
+  "name": "Ring in Zig",
   "version": "1.0.0",
   "api": "1.0.0",
   "rights": ["read-boat", "draw", "panel"],

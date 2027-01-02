@@ -233,7 +233,7 @@ proc page::Make {} {
     grid columnconfigure .page 2 -weight 1
     grid rowconfigure .page 1 -weight 1
     pack .page.top.close -side right
-    pack .page.top.title -side left -padx {19 4} -fill y
+    pack .page.top.title -side left -padx {18 4} -fill y
     bind .page.view <Configure> {+page::Wrap; screen::Field}
     motion::pull {.page.top .page.top.title} .page page::close
     bind .page.top.title <Button-1> {+set ::page::press %Y}
@@ -322,11 +322,13 @@ proc page::Fill {} {
         .page.top.close configure -text $word -image [expr {$size ? "icon-close" : ""}] -width $size -height [expr {$size ? 56 : 0}]
         ztk::class .page.top.close [expr {$word eq "" ? "remove" : "add"}] word
         ztk::accessible .page.top.close -name [expr {$word eq "" ? "Close" : $word}]
+        # A button with an edge ends where the rows end.
+        pack configure .page.top.close -padx [expr {$word eq "" ? 0 : {0 18}}]
     }
     if {[.page.top.title cget -text] ne $name} { .page.top.title configure -text $name }
     pack forget .page.top.back
     if {$deep} { pack .page.top.back -side left -before .page.top.title }
-    pack configure .page.top.title -padx [list [expr {$deep ? 4 : [Beside] ? 20 : 19}] 4]
+    pack configure .page.top.title -padx [list [expr {$deep ? 4 : [Beside] ? 19 : 18}] 4]
     Wrap
 }
 
@@ -389,9 +391,9 @@ proc page::Sign {sign} {
     if {[winfo exists $w.sign]} return
     label $w.sign -image icon-$sign
     ztk::class $w.sign add sign
-    place $w.sign -x 20 -rely 0.5 -y -1 -anchor w
+    place $w.sign -x $::screen::inside -rely 0.5 -y -1 -anchor w
     bind $w.sign <ButtonRelease-1> [list page::Press $w.c %W %x %y]
-    set value($w,left) 60
+    set value($w,left) [expr {$::screen::inside + 40}]
     Form $w
 }
 page::define Settings page::List
@@ -505,7 +507,7 @@ proc page::head {text} {
     if {!$new} return
     label $w.text -text $text -anchor w -justify left
     ztk::class $w.text add group
-    grid $w.text -sticky w -padx 20 -pady [expr {$::app::mouse ? {20 4} : {14 2}}]
+    grid $w.text -sticky w -padx $::screen::inside -pady {13 2}
 }
 
 proc page::say {text} {
@@ -513,7 +515,7 @@ proc page::say {text} {
     if {$new} {
         label $w.text -justify left -anchor w
         ztk::class $w.text add sub
-        grid $w.text -sticky w -padx 20 -pady {6 10}
+        grid $w.text -sticky w -padx $::screen::inside -pady {6 7}
     }
     Set $w.text $text
 }
@@ -533,7 +535,7 @@ proc page::Named {kind name sub} {
         Least $w
         grid columnconfigure $w 0 -weight 1
         set value($w,below) 0
-        grid $w.rule -row 4 -column 0 -columnspan 2 -sticky ew -padx 20
+        grid $w.rule -row 4 -column 0 -columnspan 2 -sticky ew -padx $::screen::inside
     }
     if {$new || [$w.sub cget -text] ne $sub} {
         $w.sub configure -text $sub
@@ -553,7 +555,7 @@ proc page::Least {w} {
 proc page::Form {w} {
     variable value
     set below $value($w,below)
-    set left [expr {[info exists value($w,left)] ? $value($w,left) : 20}]
+    set left [expr {[info exists value($w,left)] ? $value($w,left) : $::screen::inside}]
     # The thin line below the row lies in this column too.
     set control [lindex [lsearch -all -inline -not -exact [grid slaves $w -column 1] $w.rule] 0]
     # In a line of its own below the words, a control keeps its place.
@@ -562,14 +564,16 @@ proc page::Form {w} {
     # With larger text (2) it is higher than its room there, and stays above the line.
     set arrow [expr {$below < 2 && $control ne "" && "to" in [ztk::class $control]}]
     if {[$w.sub cget -text] eq ""} {
-        grid $w.name -row 0 -column 0 -rowspan [expr {[info exists value($w,under)] ? 3 : 4}] -sticky w -padx [list $left 8]
+        # Above a box of its own, the name stands close to it and away from the row before.
+        set close [expr {[info exists value($w,under)] && [winfo exists $w.c] && "box" in [ztk::class $w.c]}]
+        grid $w.name -row 0 -column 0 -rowspan [expr {[info exists value($w,under)] ? 3 : 4}] -sticky [expr {$close ? "sw" : "w"}] -padx [list $left 8]
         grid remove $w.sub
     } elseif {$below} {
-        grid $w.name -row 0 -column 0 -rowspan 2 -sticky [expr {$arrow ? "sw" : "w"}] -padx {20 8}
-        grid $w.sub -row 2 -column 0 -columnspan 2 -sticky nw -padx 20
+        grid $w.name -row 0 -column 0 -rowspan 2 -sticky [expr {$arrow ? "sw" : "w"}] -padx [list $::screen::inside 8]
+        grid $w.sub -row 2 -column 0 -columnspan 2 -sticky nw -padx $::screen::inside
     } else {
-        grid $w.name -row 1 -column 0 -rowspan 1 -sticky sw -padx {20 8}
-        grid $w.sub -row 2 -column 0 -columnspan 1 -sticky nw -padx {20 8}
+        grid $w.name -row 1 -column 0 -rowspan 1 -sticky sw -padx [list $::screen::inside 8]
+        grid $w.sub -row 2 -column 0 -columnspan 1 -sticky nw -padx [list $::screen::inside 8]
     }
     if {$control ne ""} { ztk::class $control [expr {$below && $arrow ? "add" : "remove"}] low }
     # Its picture is higher than the name, and its foot lies over the end of the line.
@@ -584,7 +588,7 @@ proc page::Pad {control below} {
     expr {"low" in $class ? {5 0} : {4 0}}
 }
 
-proc page::Control {w control} { grid $control -row 0 -column 1 -columnspan 1 -rowspan 4 -sticky e -padx {0 20} -pady [Pad $control 0] }
+proc page::Control {w control} { grid $control -row 0 -column 1 -columnspan 1 -rowspan 4 -sticky e -padx [list 0 $::screen::inside] -pady [Pad $control 0] }
 
 # A press on the words does what the control of the row does.
 proc page::Words {w control} {
@@ -604,6 +608,14 @@ proc page::Dark {row} { if {[winfo exists $row]} { ztk::class $row remove lit } 
 proc page::Inside {w x y} { expr {$x >= 0 && $y >= 0 && $x < [winfo width $w] && $y < [winfo height $w]} }
 proc page::Press {control w x y} {
     if {[Inside $w $x $y]} { $control invoke }
+}
+
+# In a wide window the list of the settings stands beside a page. When a row has the same
+# name as one of its pages, a screen reader says SAYS for the control of the row.
+proc page::apart {kind name says} {
+    variable sections
+    variable rows
+    if {[dict exists $sections $name]} { ztk::accessible [dict get $rows [list $kind $name]].c -name $says }
 }
 
 proc page::on {name sub is command {more ""}} {
@@ -682,8 +694,8 @@ proc page::choice {name sub is command image {more ""} {star ""}} {
 # those beside a star on the smallest phones.
 proc page::Thumb {w all} {
     set thumb [expr {![letters::huge] && !([winfo exists $w.both.star] && $all < 340)}]
-    if {$thumb} { place $w.picture -x 20 -rely 0.5 -y -1 -width 72 -height 54 -anchor w } else { place forget $w.picture }
-    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx [list [expr {$thumb ? 104 : 20}] 8] } }
+    if {$thumb} { place $w.picture -x $::screen::inside -rely 0.5 -y -1 -width 72 -height 54 -anchor w } else { place forget $w.picture }
+    foreach l [list $w.name $w.sub] { if {[winfo manager $l] ne ""} { grid configure $l -padx [list [expr {$thumb ? 104 : $::screen::inside}] 8] } }
 }
 
 proc page::Switched {w command} { variable value; {*}$command $value($w) }
@@ -722,7 +734,7 @@ proc page::pick {name sub choices chosen command} {
             grid columnconfigure $w.c $n -weight 1 -uniform one
             incr n
         }
-        if {$name eq ""} { grid $w.c -sticky ew -padx 20 -pady 8; grid columnconfigure $w 0 -weight 1 } else { Control $w $w.c }
+        if {$name eq ""} { grid $w.c -sticky ew -padx $::screen::inside -pady 8; grid columnconfigure $w 0 -weight 1 } else { Control $w $w.c }
     }
     set n 0
     foreach {key text} $choices {
@@ -748,9 +760,9 @@ proc page::field {name sub text command enter {wrong 0} {kind text}} {
         ztk::keyboard field $w.c -inputtype $kind
         label $w.text -anchor w -justify left
         ztk::class $w.text add sub
-        grid $w.name -sticky w -padx 20 -pady {12 4}
-        grid $w.c -sticky ew -padx 20
-        grid $w.text -sticky w -padx 20 -pady {4 4}
+        grid $w.name -sticky w -padx $::screen::inside -pady {12 4}
+        grid $w.c -sticky ew -padx $::screen::inside
+        grid $w.text -sticky w -padx $::screen::inside -pady {4 4}
         grid columnconfigure $w 0 -weight 1
         set value($w) $text
         set value($w,typed) $command
@@ -781,7 +793,7 @@ proc page::to {name sub text command {bad 0} {icon icon-next}} {
     $w.c configure -image $icon
     ztk::class $w.c [expr {$icon eq "" ? "add" : "remove"}] do
     # An arrow has free room of its own at its right.
-    grid configure $w.c -padx [list 0 [expr {$icon eq "" ? 20 : 12}]]
+    grid configure $w.c -padx [list 0 [expr {$icon eq "" ? $::screen::inside : 12}]]
     ztk::accessible $w.c -description $text
     ztk::class $w.c [expr {$bad ni {0 early} ? "add" : "remove"}] badtext
     ztk::class $w.name [expr {$bad eq "early" ? "add" : "remove"}] early
@@ -810,7 +822,7 @@ proc page::parts {counts} {
     if {![winfo exists $w]} {
         frame $w -height 10
         ztk::class $w add parts
-        grid $w -row 3 -column 0 -sticky ew -padx {20 8} -pady {5 10}
+        grid $w -row 3 -column 0 -sticky ew -padx [list $::screen::inside 8] -pady {5 10}
         for {set n 0} {$n < [llength $counts] / 2} {incr n} { frame $w.p$n; ztk::class $w.p$n add part$n }
     }
     set all 0
@@ -844,8 +856,8 @@ proc page::bar {done total text} {
         ztk::class $w.track.done add done
         ztk::class $w.text add sub
         ztk::accessible $w.track -role progressbar -name "Progress"
-        grid $w.track -sticky ew -padx 20 -pady {10 0}
-        grid $w.text -sticky w -padx 20 -pady {6 4}
+        grid $w.track -sticky ew -padx $::screen::inside -pady {10 0}
+        grid $w.text -sticky w -padx $::screen::inside -pady {6 4}
         grid columnconfigure $w 0 -weight 1
     }
     place $w.track.done -x 0 -y 0 -relheight 1 -relwidth [expr {$total > 0 ? min(1.0, double($done) / $total) : 0}]
@@ -856,13 +868,14 @@ proc page::buttons {list} {
     lassign [Row buttons [lmap b $list { lindex $b 0 }]] w new
     set n 0
     foreach b $list {
-        lassign $b text command main
+        lassign $b text command main name
         if {$new} {
             button $w.b$n -text $text
             ztk::class $w.b$n add [expr {$main eq "main" ? "main" : "press"}]
-            grid $w.b$n -row 0 -column $n -sticky ew -padx [list [expr {$n ? 6 : 20}] [expr {$n == [llength $list] - 1 ? 20 : 6}]] -pady 8
+            grid $w.b$n -row 0 -column $n -sticky ew -padx [list [expr {$n ? 4 : $::screen::inside}] [expr {$n == [llength $list] - 1 ? $::screen::inside : 4}]] -pady 8
             grid columnconfigure $w $n -weight 1 -uniform one
         }
+        if {$name ne ""} { ztk::accessible $w.b$n -name $name }
         $w.b$n configure -command $command -state [expr {$command eq "" ? "disabled" : "normal"}]
         incr n
     }
@@ -911,7 +924,7 @@ proc page::Under {w under} {
         set value($w,under) [dict get [grid info $c] -padx]
         # A box has the whole width, and a switch or an arrow stays at the right.
         set box [expr {"box" in [ztk::class $c]}]
-        grid $c -row 3 -column 0 -columnspan 2 -rowspan 1 -sticky [expr {$box ? "ew" : "e"}] -padx [expr {$box ? 20 : $value($w,under)}] -pady {6 10}
+        grid $c -row 3 -column 0 -columnspan 2 -rowspan 1 -sticky [expr {$box ? "ew" : "e"}] -padx [expr {$box ? $::screen::inside : $value($w,under)}] -pady [expr {$box ? {8 12} : {6 10}}]
         Form $w
     } else {
         set pad $value($w,under)
@@ -936,14 +949,14 @@ proc page::Buttons {w all} {
     foreach b $list { if {[$b cget -wraplength] != $all - 60} { $b configure -wraplength [expr {$all - 60}] } }
     set n [llength $list]
     set one [tcl::mathfunc::max {*}[lmap b $list { winfo reqwidth $b }]]
-    set line [expr {$n * ($one + 12) + 28 <= $all ? $n : 1}]
+    set line [expr {$n * ($one + 8) + 32 <= $all ? $n : 1}]
     if {[dict getdef [array get value $w,form] $w,form $n] == $line} return
     set value($w,form) $line
     grid columnconfigure $w [lsearch -all $list *] -weight 0 -uniform ""
     set i 0
     foreach b $list {
         set c [expr {$i % $line}]
-        grid $b -row [expr {$i / $line}] -column $c -sticky ew -padx [list [expr {$c ? 6 : 20}] [expr {$c == $line - 1 ? 20 : 6}]] -pady 8
+        grid $b -row [expr {$i / $line}] -column $c -sticky ew -padx [list [expr {$c ? 4 : $::screen::inside}] [expr {$c == $line - 1 ? $::screen::inside : 4}]] -pady 8
         grid columnconfigure $w $c -weight 1 -uniform one
         incr i
     }
@@ -964,7 +977,7 @@ proc page::Wrap {} {
     # The width at the end of its way: a page grows out of a small button.
     variable across
     set low [expr {[Split] && [winfo exists .page.beside] ? $across * 49 / 100 : $all}]
-    set room [expr {max(40, $across - ([Beside] ? [winfo reqwidth .page.side] + 3 : 0) - [winfo reqwidth .page.top.close] - ([winfo manager .page.top.back] eq "" ? 25 : 66))}]
+    set room [expr {max(40, $across - ([Beside] ? [winfo reqwidth .page.side] + 3 : 0) - [winfo reqwidth .page.top.close] - ($::page::guide eq "" ? 0 : 19) - ([winfo manager .page.top.back] eq "" ? 25 : 66))}]
     if {[.page.top.title cget -wraplength] != $room} { .page.top.title configure -wraplength $room -justify left }
     letters::whole .page.top.title $room 20
     foreach w [dict values $rows] {
@@ -993,7 +1006,7 @@ proc page::Wrap {} {
             letters::whole $w.bnight [expr {($all - 64) / 3 - 10}] 17
             foreach b [list $w.bday $w.bdusk] { $b configure -font [$w.bnight cget -font] }
         }
-        set room [expr {$all - 20 - ([info exists value($w,left)] ? $value($w,left) : 20)}]
+        set room [expr {$all - $::screen::inside - ([info exists value($w,left)] ? $value($w,left) : 20)}]
         foreach c [list $w.both $w.c $w.word] { if {[winfo exists $w.rule] && [winfo exists $c] && ![info exists value($w,under)]} {
             # A long value has two lines, and leaves the name its room.
             set most [expr {$all * 3 / 5}]

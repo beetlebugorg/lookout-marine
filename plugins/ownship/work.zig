@@ -42,11 +42,11 @@ const still_mps = 0.05;
 const track_min_ms = 500;
 const track_min_m = 2.0;
 
-var hull: lookout.Sign = .{ .sign = .boat, .color = .boat, .follow = true };
-var last: lookout.Sign = .{ .sign = .boat, .color = .boat, .old = true };
+var hull: lookout.Symbol = .{ .symbol = .boat, .color = .boat, .follow = true };
+var last: lookout.Symbol = .{ .symbol = .boat, .color = .boat, .old = true };
 var bow_line: lookout.Line = .{ .color = .boat, .width = 2, .follow = true };
 var course_line: lookout.Line = .{ .color = .boat, .follow = true };
-var ring: lookout.Sign = .{ .sign = .ring, .color = .boat };
+var ring: lookout.Symbol = .{ .symbol = .ring, .color = .boat };
 var track_line: lookout.Line = .{ .color = .track };
 
 var bow: Bow = .{};

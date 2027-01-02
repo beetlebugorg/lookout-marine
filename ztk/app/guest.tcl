@@ -22,6 +22,10 @@ namespace eval guest {
     # ID -> {name wit ...}: the plugins, and what the person allows each one
     variable all {}
     variable allowed {}
+    # ID -> the hash of the files of an installed plugin that the person said yes to
+    variable agreed {}
+    # ID -> the name of an installed plugin, for when its file does not say it any more
+    variable named {}
     # ID -> the interpreter of its panel, and ID -> the thread of its work
     variable running {}
     variable works {}
@@ -63,7 +67,7 @@ namespace eval guest {
     foreach {right names} {
         read-boat {value age health-of watch position reading}
         draw {
-            layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind
+            layer-line layer-area layer-symbol layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind
             item-card item-delete view view-watch
         }
         panel bar
@@ -78,7 +82,7 @@ namespace eval guest {
         store {store-get store-set}
         none {
             color-of look-watch in-words setting setting-items settings-watch tell told event-data event-net event-status
-            send timer end now clock status log
+            send timer end now clock status log script
         }
     } { foreach name $names { dict set rights $name $right } }
     # The numbers of the boat itself: a plugin cannot give one of its own such a name.
@@ -126,6 +130,10 @@ namespace eval guest {
     # The most that the panel holds, in bytes, and its most widgets: the app lays them out
     # and draws them in time of its own.
     variable room 16000000
+    # One in Tcl: to read tcl.wasm takes 48 MB at this time.
+    variable room_script 64000000
+    # ID -> the last thing that a plugin in Tcl wrote: after an error, this is the error
+    variable wrote {}
     variable parts 2000
     # ID -> how many times a plugin stopped with a fault, and when the last time was
     variable tries {}
@@ -232,7 +240,7 @@ proc guest::Switch {id right on} {
     Work $id
 }
 
-proc guest::Keep {} { variable allowed; variable chosen; ::lookout::setup guests [dict create rights $allowed settings $chosen] }
+proc guest::Keep {} { variable allowed; variable chosen; variable agreed; variable named; ::lookout::setup guests [dict create rights $allowed settings $chosen files $agreed names $named] }
 
 # ---- The page
 
@@ -256,6 +264,9 @@ proc guest::Stopped {id} {
     variable stopped
     if {![dict exists $stopped $id]} { return 0 }
     page::state "[Name $id] had a fault" "It stopped, and the rest of the app goes on." Off bad
+    # Its author reads the error. For others it is only an error in its script.
+    variable all
+    if {[dict exists $all $id] && [dict get $all $id origin] eq "developer"} { page::say [dict get $stopped $id] }
     page::buttons [list [list "Start it again" [list guest::Again $id] main]]
     return 1
 }
@@ -286,7 +297,7 @@ proc guest::Start {id w} {
         interp alias $p guest::Enter {} guest::Enter $id $p
         interp alias $p guest::Left {} guest::Left $id $p
         # Nothing runs in the panel after a limit, so its error comes from here.
-        interp limit $p memory -value $::guest::room -command [list guest::Over $id $p "memory limit exceeded"]
+        interp limit $p memory -value [expr {[dict exists $all $id script] ? $::guest::room_script : $::guest::room}] -command [list guest::Over $id $p "memory limit exceeded"]
         interp alias $p guest::Tick {} guest::Tick $id $p
         # ztk brings its commands with the first module, and this one is none. After it,
         # `Narrow` takes away what a plugin must not have.
@@ -413,6 +424,14 @@ proc guest::Forget {id part} {
     dict for {handle w} [dict get $watches $id] { if {[dict get $w part] eq $part} { do::end $id $handle } }
 }
 
+# WHY for the record, which stays: words of the app or of ztcl. Each other text can have a
+# value in it.
+proc guest::Cause {why} {
+    if {$why in {"an error in its script" "it took too much time" "it took too much memory" "it does not keep up with its connection"}} { return $why }
+    if {[regexp {^wasm trap: [a-z -]{1,60}$} $why]} { return $why }
+    return "it had a fault"
+}
+
 # An error that the plugin did not catch, such as an endless loop. The app goes on.
 proc guest::Fault {id why {options ""}} {
     variable stopped
@@ -423,12 +442,23 @@ proc guest::Fault {id why {options ""}} {
     # A module that has no room for its first pages
     if {$why eq "not enough memory"} { set why "it took too much memory" }
     if {[string match "*compute limit reached" $why]} { set why "it took too much time" }
-    puts stderr "plugin $id: $why"
-    dict set stopped $id $why
-    record::sums $id
-    record::did $id stops "" $why
-    Rest $id [expr {[Mend $id] ? 1 : 2}]
+    variable wrote
     variable all
+    if {[dict exists $all $id script] && $why eq "wasm trap: unreachable"} {
+        # The error of a script can have a position in it, and what the plugin likes. Only its
+        # author reads it on the page.
+        set text [dict getdef $wrote $id $why]
+        dict unset wrote $id
+        set why [expr {$text eq "OutOfMemory" ? "it took too much memory" : "an error in its script"}]
+        puts stderr "plugin $id: $text"
+        dict set stopped $id [expr {[dict get $all $id origin] eq "developer" ? $text : $why}]
+    } else {
+        puts stderr "plugin $id: $why"
+        dict set stopped $id $why
+    }
+    record::sums $id
+    record::did $id stops "" [Cause $why]
+    Rest $id [expr {[Mend $id] ? 1 : 2}]
     if {[dict getdef [dict get $all $id] work 0] && "alarm" in [dict get $all $id rights] && [Allowed $id alarm]} { Silent $id 1 }
     after idle [list guest::Refresh $id]
 }
@@ -442,9 +472,28 @@ proc guest::Silent {id on} {
     after cancel plugin::Hear
     after idle plugin::Hear
 }
+# The words for the plugins that should raise alarms and can not, or "": first the one
+# that stopped last, then one that did not start, then one whose file changed.
 proc guest::Silence {} {
     variable silent
-    foreach id [dict keys $silent] { return "[string range [Name $id] 0 29] stopped: no alarm from it now" }
+    variable allowed
+    set mute {}
+    # `silent` has the newest one at its end.
+    foreach id [lreverse [dict keys $silent]] { dict set mute $id [list [Name $id] stopped " now"] }
+    dict for {id about} $::package::lost { if {[dict getdef $allowed $id alarm 0] && ![dict exists $mute $id]} { dict set mute $id [list [lindex $about 0] "does not run" ""] } }
+    # The app gave each file the ID for a name.
+    dict for {path name} $::package::changed {
+        set id [file rootname [file tail $path]]
+        if {[dict getdef $allowed $id alarm 0] && ![dict exists $mute $id]} { dict set mute $id [list $name "does not run" ""] }
+    }
+    if {$mute eq ""} return
+    lassign [lindex [dict values $mute] 0] name how now
+    set more [expr {[dict size $mute] - 1}]
+    set text [expr {$more ? "$how, and $more more: no alarm from them" : "$how: no alarm from it$now"}]
+    # A phone has room for some 54 letters, and the end must not be what goes.
+    set room [expr {max(8, 53 - [string length $text])}]
+    if {[string length $name] > $room} { set name "[string trimright [string range $name 0 $room-2]]…" }
+    return "$name $text"
 }
 
 # The boat needs its position and its alarms, so a plugin that works with no panel starts
@@ -460,9 +509,13 @@ proc guest::Mend {id} {
     lassign [dict getdef $tries $id {0 0}] n at
     if {$now - $at > 300000} { set n 0 }
     dict set tries $id [list [expr {$n + 1}] $now]
+    # Its open panel says so already, and a message would cover that.
+    set seen [expr {[page::at] eq "Panel" && [dict exists $::guest::running $id]}]
+    # Who writes the plugin hears of each fault, in place of "started again".
+    set own [expr {[dict get $all $id origin] eq "developer"}]
+    if {$own} { screen::note [expr {$seen ? "" : "[Name $id] had a fault. Its page says why."}] }
     if {$n < [llength $pauses]} { after [lindex $pauses $n] [list guest::Return $id]; return 1 }
-    # Its open panel says so already, and the message would cover that.
-    if {[page::at] eq "Panel" && [dict exists $::guest::running $id]} { return 0 }
+    if {$own || $seen} { return 0 }
     screen::note "[Name $id] stopped and does not start again. You can start it on the page \"Plugins\"." 1
     return 0
 }
@@ -497,7 +550,7 @@ proc guest::Work {id} {
     set script "[ztk::wasm::worker]\n[list set id $id]\n[list set window [thread::id]]\n$worker"
     foreach name $near { append script [Copy do::$name] }
     foreach name $::guest::drawing { append script [Copy $name] }
-    foreach name {tokens signs most_items most_points} { append script [list set guest::$name [set ::guest::$name]] \n }
+    foreach name {tokens symbols most_items most_points} { append script [list set guest::$name [set ::guest::$name]] \n }
     append script [list proc guest::Name id [list return [Name $id]]] \n [list set guest::card [Shade card]] \n [list set guest::refused [Refused $id]]
     if {[catch { thread::create -memory 64000000 "$script\nthread::wait" } thread]} { Fault $id $thread; return }
     dict set works $id $thread
@@ -635,7 +688,7 @@ proc guest::Begun {id} {
 
 set guest::near {
     value age health-of position event-data event-net event-status now clock
-    layer-line layer-area layer-sign layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind item-card item-delete
+    layer-line layer-area layer-symbol layer-text item-coords-set item-old item-turn item-color item-follow item-ship item-bind item-card item-delete
 }
 
 # Ends it. A thread in a loop stops at its next step.
@@ -939,7 +992,12 @@ proc guest::do::status {id source state text} {
     if {[dict exists $shows $id]} return
     dict set shows $id [after 200 [list apply {{id} { dict unset ::guest::shows $id; guest::Refresh $id }} $id]]
 }
-proc guest::do::log {id text} { puts stderr "plugin $id: [string range $text 0 1000]" }
+# A plugin in Tcl reads its own text with it, and for each other one it is empty.
+proc guest::do::script {id} { dict getdef [dict get $::guest::all $id] script "" }
+proc guest::do::log {id text} {
+    if {[dict exists $::guest::all $id script]} { dict set ::guest::wrote $id [lindex [split $text \n] 0] }
+    puts stderr "plugin $id: [string range $text 0 1000]"
+}
 
 proc guest::do::bar {id name value unit health} {
     variable ::guest::bars
@@ -1021,11 +1079,15 @@ proc guest::Begin {} {
     variable home
     variable allowed
     variable chosen
+    variable agreed
+    variable named
     # A text of another version: the person answers again.
     set text [::lookout::setup guests]
     if {![string is dict $text]} { set text "" }
     set allowed [dict getdef $text rights ""]
     set chosen [dict getdef $text settings ""]
+    set agreed [dict getdef $text files ""]
+    set named [dict getdef $text names ""]
     foreach file [lsort [glob -nocomplain -directory [file join $home guests] *.json]] {
         if {[catch {
             set plugin [ztcl::json parse [Read $file]]

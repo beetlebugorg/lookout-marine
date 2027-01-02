@@ -43,6 +43,8 @@ namespace eval chart {
     variable soon {}
     # The place of the boat whose charts were looked for last, as LON LAT REACH
     variable aboard {}
+    # 1 in a Flatpak, which sees only the files that a person gives it
+    variable sandbox [file exists /.flatpak-info]
 }
 
 proc chart::choose {} {
@@ -55,7 +57,38 @@ proc chart::folder {} { Add [list [tk_chooseDirectory -title "Add a folder with 
 # What a person chose goes on the list, so it is there again at the next start.
 proc chart::Add {files} {
     screen::note ""
-    foreach f $files { if {$f ne ""} { ready::add $f } }
+    foreach f [Whole $files] { if {$f ne ""} { ready::add $f } }
+}
+
+# 1 for a chart file that came into a Flatpak with none of the files beside it. Its
+# updates (.001 and so on) are such files, and Lookout cannot see that they are
+# missing. The desktop gives a single file a folder of its own, doc/ID/NAME, and a
+# file in a folder that a person gave lies deeper.
+proc chart::Alone {path} {
+    variable sandbox
+    if {!$sandbox || [string tolower [file extension $path]] ne ".000"} { return 0 }
+    if {[regexp {^/run/(?:user/[0-9]+|flatpak)/doc/(?:by-app/[^/]+/)?[^/]+/(.+)$} $path -> name]} {
+        return [expr {"/" ni [split $name {}] && ![file isdirectory $path]}]
+    }
+    # A file dropped from the desktop can have a path that is not in the sandbox.
+    expr {![file exists $path]}
+}
+
+# FILES with no chart that came alone. For those, Lookout asks for the folder.
+proc chart::Whole {files} {
+    set alone [lmap f $files { if {![Alone $f]} continue; set f }]
+    if {$alone ne ""} { after idle [list chart::AskFolder $alone] }
+    lmap f $files { if {$f in $alone} continue; set f }
+}
+
+proc chart::AskFolder {files} {
+    set one [expr {[llength $files] == 1}]
+    set name [expr {$one ? [file tail [lindex $files 0]] : "these charts"}]
+    if {[tk_messageBox -type okcancel -default ok -icon question -title "Choose the folder" \
+        -message "Choose the folder of $name" \
+        -detail "From a single file, Lookout cannot see the updates of the chart, and a new danger could be missing."] ne "ok"} return
+    set folder [tk_chooseDirectory -title "Add a folder with charts" -mustexist 1]
+    if {$folder ne ""} { Dropped [list $folder] }
 }
 
 # Files or folders that a person drops on the window go the same way.
@@ -82,7 +115,8 @@ proc chart::IsChart {path} {
 
 proc chart::Given {files} {
     set others [lmap f $files { if {[IsChart $f]} continue; set f }]
-    set charts [lmap f $files { if {![IsChart $f]} continue; set f }]
+    # The start page stays when a chart asks for its folder first.
+    set charts [Whole [lmap f $files { if {![IsChart $f]} continue; set f }]]
     if {$charts ne ""} {
         if {[winfo exists .start]} { start::close }
         open $charts
@@ -94,7 +128,7 @@ proc chart::open {files} {
     variable loose
     set new {}
     set old {}
-    foreach f $files {
+    foreach f [Whole $files] {
         if {[string tolower [file extension $f]] eq ".pmtiles"} { lappend new $f } else { ready::add $f }
     }
     if {$new eq ""} return

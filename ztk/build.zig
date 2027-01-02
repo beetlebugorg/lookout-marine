@@ -3,6 +3,8 @@
 //!
 //!     zig build           the program `lookout`
 //!     zig build test      the commands, with a stand-in for the core
+//!     zig build guests    the plugins of the app, into app/guests. Each build does
+//!                         it too. The tests of the screens need only this step
 //!     zig build package   LookoutMarine.app for an iPhone or its simulator:
 //!                         scripts/package-iphone.sh runs it. For Windows:
 //!                         the folder of the zip, which
@@ -23,16 +25,20 @@ pub fn build(b: *std.Build) void {
     // The interpreter of ztk itself: a second copy would have other types.
     const ztcl = ztk.import_table.get("ztcl").?;
 
-    // The first screen and the page About say which release and build this is. Git
-    // answers in each build: Zig keeps what this file finds out. A source with no
-    // git says only the version.
+    const made = guests(b);
+    b.step("guests", "The plugins of the app, into app/guests").dependOn(made.step);
+    b.getInstallStep().dependOn(made.step);
+
+    // `lookout --version`, the first screen, and the page About say which build this
+    // is. Git answers in each build: Zig keeps what this file finds out.
     const version = b.option([]const u8, "version", "The version of a release, such as 1.0.0");
     var code: u8 = 0;
-    const text = if (b.runAllowFail(&.{ "git", "log", "-1", "--format=%h" }, &code, .ignore)) |_| text: {
-        const git = b.addSystemCommand(&.{ "git", "log", "-1", if (version) |v| b.fmt("--format={s} (%cs, %h)", .{v}) else "--format=Build of %cs, %h" });
-        git.has_side_effects = true;
-        break :text git.captureStdOut(.{});
-    } else |_| b.addWriteFiles().add("build.txt", version orelse "");
+    _ = b.runAllowFail(&.{ "git", "log", "-1", "--format=%h" }, &code, .ignore) catch {};
+    const namer = b.addRunArtifact(b.addExecutable(.{ .name = "build-text", .root_module = b.createModule(.{ .root_source_file = b.path("tools/build-text.zig"), .target = b.graph.host, .optimize = .debug }) }));
+    namer.setCwd(b.path("."));
+    if (version) |v| namer.addArg(v);
+    namer.has_side_effects = true;
+    const text = namer.captureStdOut(.{});
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/chart.zig"),
         .target = target,
@@ -60,7 +66,7 @@ pub fn build(b: *std.Build) void {
     const lib = given orelse coreFolder(b, target.result.os.tag);
     // A script that names the folder has just built the core itself.
     const fits: ?*std.Build.Step = if (given == null and code == 0) coreFits(b) else null;
-    if (target.result.abi.isAndroid()) return android(b, ztk_dep, text, lib);
+    if (target.result.abi.isAndroid()) return android(b, ztk_dep, made, text, lib, version);
     const os = target.result.os.tag;
     // The notes on each system are in chart/build.zig, which has the same lines.
     mod.addObjectFile(lib.path(b, coreName(os)));
@@ -83,9 +89,9 @@ pub fn build(b: *std.Build) void {
         },
         else => for ([_][]const u8{ "vulkan", "png16", "webp", "z" }) |name| mod.linkSystemLibrary(name, .{}),
     }
-    if (os == .ios) return iphone(b, mod, target, version);
+    if (os == .ios) return iphone(b, mod, made, target, version);
     // The program runs app/main.tcl beside it.
-    b.installDirectory(.{ .source_dir = b.path("app"), .install_dir = .bin, .install_subdir = "app" });
+    b.installDirectory(.{ .source_dir = made.app, .install_dir = .bin, .install_subdir = "app" });
     // The page "Licenses" reads it.
     const licenses = b.path("../vendor/licenses/licenses.json");
     b.getInstallStep().dependOn(&b.addInstallBinFile(licenses, "app/licenses.json").step);
@@ -98,7 +104,56 @@ pub fn build(b: *std.Build) void {
     // can ask for a newer libc than the target has.
     if (os == .linux and !target.query.isNative()) exe.linker_allow_shlib_undefined = true;
     b.installArtifact(exe);
-    if (os == .windows) windows(b, exe, version);
+    if (os == .windows) windows(b, exe, made, version);
+}
+
+const Guests = struct {
+    /// The folder `app` with the plugins in `guests`, for each way to pack the app.
+    app: std.Build.LazyPath,
+    /// Writes the same plugins into the source tree, where `ztk test` runs the app.
+    step: *std.Build.Step,
+};
+
+/// Builds the plugins of the app from their source, and the bad one of the tests. Git
+/// has none of them, so no plugin can be older than its source. `app` leaves out each
+/// .wasm of the source tree: only what this build made gets into a package.
+fn guests(b: *std.Build) Guests {
+    const target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
+    const app = b.addWriteFiles();
+    _ = app.addCopyDirectory(b.path("app"), "", .{ .exclude_extensions = &.{".wasm"} });
+    const source = b.addUpdateSourceFiles();
+    for ([_][2][]const u8{
+        .{ "laylines", "plugins/laylines/main.zig" },
+        .{ "wind", "plugins/wind/main.zig" },
+        .{ "nmea0183", "../plugins/nmea0183/work.zig" },
+        .{ "signalk", "../plugins/signalk/work.zig" },
+        .{ "ownship", "../plugins/ownship/work.zig" },
+        .{ "ais", "../plugins/ais/work.zig" },
+        .{ "bad", "test/app/guest/bad.zig" },
+    }) |guest| {
+        const mod = b.createModule(.{ .root_source_file = b.path(guest[1]), .target = target, .optimize = .small });
+        mod.addAnonymousImport("lookout", .{ .root_source_file = b.path("plugins/lookout/lookout.zig") });
+        mod.addAnonymousImport("nav", .{ .root_source_file = b.path("../plugins/common/nav.zig") });
+        const exe = b.addExecutable(.{ .name = guest[0], .root_module = mod });
+        exe.entry = .disabled;
+        exe.rdynamic = true;
+        const wasm = exe.getEmittedBin();
+        if (std.mem.eql(u8, guest[0], "bad")) {
+            source.addCopyFileToSource(wasm, "test/app/guest/bad.wasm");
+            continue;
+        }
+        const name = b.fmt("guests/{s}.wasm", .{guest[0]});
+        _ = app.addCopyFile(wasm, name);
+        source.addCopyFileToSource(wasm, b.fmt("app/{s}", .{name}));
+    }
+    // The module that runs a plugin written in Tcl has a build of its own, with its ztcl.
+    const tcl = b.dependency("lookout_tcl", .{}).artifact("tcl").getEmittedBin();
+    _ = app.addCopyFile(tcl, "guests/tcl.wasm");
+    source.addCopyFileToSource(tcl, "app/guests/tcl.wasm");
+    // First the copy of `app`, and then the files into its source. At the same time, the copy
+    // found a half-written file there: the build failed by chance, or had it in the package.
+    source.step.dependOn(&app.step);
+    return .{ .app = app.getDirectory(), .step = &source.step };
 }
 
 /// `zig build package -Dtarget=x86_64-windows-gnu`: the folder
@@ -106,7 +161,7 @@ pub fn build(b: *std.Build) void {
 /// scripts/package-windows.sh zips. `ztk bundle` of the ztk of build.zig.zon
 /// gives the program its icon, its name, its version, and the GUI subsystem.
 /// The program runs app/main.tcl beside it.
-fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) void {
+fn windows(b: *std.Build, exe: *std.Build.Step.Compile, made: Guests, version: ?[]const u8) void {
     const host = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
     const bundle = b.addRunArtifact(host.artifact("ztk"));
     bundle.addArgs(&.{ "bundle", "--target", "x86_64-windows", "--runner" });
@@ -116,18 +171,18 @@ fn windows(b: *std.Build, exe: *std.Build.Step.Compile, version: ?[]const u8) vo
     bundle.addArgs(&.{ "--name", "Lookout Marine", "--version", version orelse "0.0.0", "-o" });
     const program = bundle.addOutputFileArg("LookoutMarine.exe");
     // The app slot needs a main script. The program reads the one in app/.
-    bundle.addFileArg(b.path("app/main.tcl"));
+    bundle.addFileArg(made.app.path(b, "main.tcl"));
     const dir: std.Build.InstallDir = .{ .custom = "package/LookoutMarine" };
     const step = b.step("package", "The folder zig-out/package/LookoutMarine of a Windows release");
     step.dependOn(&b.addInstallFileWithDir(program, dir, "LookoutMarine.exe").step);
-    step.dependOn(&b.addInstallDirectory(.{ .source_dir = b.path("app"), .install_dir = dir, .install_subdir = "app" }).step);
+    step.dependOn(&b.addInstallDirectory(.{ .source_dir = made.app, .install_dir = dir, .install_subdir = "app" }).step);
     step.dependOn(&b.addInstallFileWithDir(b.path("../vendor/licenses/licenses.json"), dir, "app/licenses.json").step);
 }
 
 /// The runtime of ztk for an Android app, with the commands of Lookout from
 /// `register` of src/android.zig. The runtime makes the window, copies the files
 /// of the app, and runs `main.tcl`. Its renderer is Vulkan, as that of the core.
-fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, core: std.Build.LazyPath) void {
+fn android(b: *std.Build, dep: *std.Build.Dependency, made: Guests, text: std.Build.LazyPath, core: std.Build.LazyPath, version: ?[]const u8) void {
     const base = ztk_build.androidBase(dep);
     const shared = b.createModule(.{ .root_source_file = b.path("chart/shared.zig"), .target = base.target, .optimize = base.optimize, .link_libc = true, .imports = &.{.{ .name = "ztk", .module = base.ztk }} });
     const ext = b.createModule(.{
@@ -158,11 +213,12 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, 
     const lib = ztk_build.androidRuntime(b, base, .{ .extensions = ext });
     b.getInstallStep().dependOn(ztk_build.installAndroid(b, base, lib));
 
-    // `zig build package`: zig-out/LookoutMarine.apk, signed with the debug key
-    // of this computer. The files of the app are in one folder, so they keep
+    // `zig build package`: zig-out/LookoutMarine.apk. With no key of ours it gets the
+    // debug key of this computer, and such an app is open for a debugger: give it
+    // to no tester. The files of the app are in one folder, so they keep
     // their paths, with `main.tcl` at the top.
     const all = b.addWriteFiles();
-    _ = all.addCopyDirectory(b.path("app"), "", .{});
+    _ = all.addCopyDirectory(made.app, "", .{});
     _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
     if (b.option(std.Build.LazyPath, "cells", "A folder of cells (.000) that the app has in it and opens at each start")) |cells| _ = all.addCopyDirectory(cells, "cells", .{});
     const host_dep = b.dependency("ztk", .{ .target = b.graph.host, .optimize = .ReleaseFast });
@@ -171,20 +227,41 @@ fn android(b: *std.Build, dep: *std.Build.Dependency, text: std.Build.LazyPath, 
     bundle.addArtifactArg(lib);
     // Not the id of the old app, so a phone can have both.
     bundle.addArgs(&.{ "--id", "org.beetlebug.lookout_marine.preview", "--name", "Lookout Marine", "--allow", "file,channels,clock,event,socket,audio,device" });
+    bundle.addArgs(&.{ "--version", version orelse "0.0.0" });
+    // Android takes an update only with the same key, and a code that is not lower than that of the app on the device.
+    const code = b.option(u32, "version-code", "The version code of the Android app, a number that grows with each release");
+    if (code) |n| bundle.addArgs(&.{ "--version-code", b.fmt("{d}", .{n}) });
+    const cert = b.option(std.Build.LazyPath, "sign-cert", "The certificate that signs the Android app (PEM)");
+    const key = b.option(std.Build.LazyPath, "sign-key", "The private key of that certificate (PEM)");
+    const step = b.step("package", "LookoutMarine.apk for Android, signed with -Dsign-cert and -Dsign-key, or with the debug key of this computer");
+    // Android takes no older version over a newer one. So with the defaults a tester could not
+    // install a signed app, and nobody would see why.
+    const wrong: ?[]const u8 = if ((cert == null) != (key == null)) "-Dsign-cert and -Dsign-key go together" else if (key != null and (version == null or code == null)) "a signed Android app needs -Dversion and -Dversion-code" else null;
+    if (wrong) |why| {
+        const fail = b.addFail(why);
+        b.getInstallStep().dependOn(&fail.step);
+        return step.dependOn(&fail.step);
+    }
+    if (cert) |f| {
+        bundle.addArg("--sign-cert");
+        bundle.addFileArg(f);
+        bundle.addArg("--sign-key");
+        bundle.addFileArg(key.?);
+    }
     bundle.addArg("--icon");
     bundle.addFileArg(b.path("../assets/icons/phone-1024.png"));
     bundle.addArg("-o");
     const apk = bundle.addOutputFileArg("LookoutMarine.apk");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
-    const step = b.step("package", "LookoutMarine.apk for Android, with the debug key of this computer");
     step.dependOn(&b.addInstallFile(apk, "LookoutMarine.apk").step);
 }
 
 /// `zig build package -Dtarget=aarch64-ios-simulator`: the app of an iPhone and an
 /// iPad in zig-out. `ztk bundle` writes it round the program, as it does round its
-/// own. Only a Mac with Xcode can build it.
-fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarget, version: ?[]const u8) void {
+/// own. Only a Mac with Xcode can build it. With `-Dios-ipa`, an identity, and a profile it is
+/// LookoutMarine.ipa, the file that App Store Connect takes.
+fn iphone(b: *std.Build, mod: *std.Build.Module, made: Guests, target: std.Build.ResolvedTarget, version: ?[]const u8) void {
     const device = target.result.abi != .simulator;
     const exe = b.addExecutable(.{ .name = "lookout", .root_module = mod });
     // The folder that ztk makes for a device: the libraries of the SDK of iOS 27
@@ -192,7 +269,7 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     if (device) exe.setLibCFile(.{ .cwd_relative = b.pathJoin(&.{ hereOf(b), ".zig-cache/ios-arm64-sdk/libc.txt" }) });
 
     const all = b.addWriteFiles();
-    _ = all.addCopyDirectory(b.path("app"), "", .{});
+    _ = all.addCopyDirectory(made.app, "", .{});
     _ = all.addCopyFile(b.path("../vendor/licenses/licenses.json"), "licenses.json");
     if (b.option(std.Build.LazyPath, "first", "A chart (.pmtiles) that the app has in it and opens at each start")) |chart| _ = all.addCopyFile(chart, "first.pmtiles");
 
@@ -200,22 +277,31 @@ fn iphone(b: *std.Build, mod: *std.Build.Module, target: std.Build.ResolvedTarge
     const bundle = b.addRunArtifact(host.artifact("ztk"));
     bundle.addArgs(&.{ "bundle", "--target", if (device) "aarch64-ios" else "aarch64-ios-simulator", "--runner" });
     bundle.addArtifactArg(exe);
-    // Not the name of the old app, so a phone can have both.
-    bundle.addArgs(&.{ "--id", b.option([]const u8, "id", "The bundle identifier") orelse "org.beetlebug.lookout-marine.preview", "--name", "Lookout Marine" });
-    bundle.addArgs(&.{ "--version", version orelse "0.0.0" });
+    // The name at Apple. It can not change after the first upload.
+    bundle.addArgs(&.{ "--id", b.option([]const u8, "id", "The bundle identifier") orelse "org.beetlebug.lookout-marine", "--name", "Lookout Marine" });
+    // Apple takes only numbers, so 1.0.0-prebeta1 is 1.0.0 there. The page About has it all.
+    const full = version orelse "0.0.0";
+    bundle.addArgs(&.{ "--version", full[0 .. std.mem.findScalar(u8, full, '-') orelse full.len] });
+    if (b.option(u32, "version-code", "The number of the build: larger with each upload")) |n| bundle.addArgs(&.{ "--version-code", b.fmt("{d}", .{n}) });
     bundle.addArg("--icon");
     bundle.addFileArg(b.path("../assets/icons/phone-1024.png"));
     bundle.addArg("--ios-plist");
     bundle.addFileArg(b.path("iphone.plist"));
+    bundle.addArg("--ios-privacy");
+    bundle.addFileArg(b.path("iphone-privacy.plist"));
     if (b.option([]const u8, "ios-identity", "The identity that signs the app for a device")) |x| bundle.addArgs(&.{ "--ios-identity", x });
     if (b.option([]const u8, "ios-profile", "The provisioning profile of that app")) |x| bundle.addArgs(&.{ "--ios-profile", x });
     bundle.addArg("-o");
-    const app = bundle.addOutputDirectoryArg("LookoutMarine.app");
+    const ipa = b.option(bool, "ios-ipa", "LookoutMarine.ipa for App Store Connect, in place of the folder LookoutMarine.app") orelse false;
+    const app = if (ipa) bundle.addOutputFileArg("LookoutMarine.ipa") else bundle.addOutputDirectoryArg("LookoutMarine.app");
     bundle.addFileArg(all.getDirectory().path(b, "main.tcl"));
     bundle.addDirectoryArg(all.getDirectory());
     b.installArtifact(exe);
     const step = b.step("package", "LookoutMarine.app for an iPhone or its simulator");
-    step.dependOn(&b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
+    step.dependOn(if (ipa)
+        &b.addInstallFile(app, "LookoutMarine.ipa").step
+    else
+        &b.addInstallDirectory(.{ .source_dir = app, .install_dir = .prefix, .install_subdir = "LookoutMarine.app" }).step);
 }
 
 fn coreName(os: std.Target.Os.Tag) []const u8 {

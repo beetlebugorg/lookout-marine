@@ -26,8 +26,8 @@ act place-format  {A finger on the place of the boat}                     { gone
 act cross-close   {The cross of a page closes it}                         { gone; page::open Settings; wait 800 } { press .page.top.close }
 act settings-row  {The first row of Settings opens its page}              { gone; page::open Settings; wait 800 } { press [inpage 1] }
 act waters-open   {Charts from NOAA opens from the page Charts}           { gone; page::open Charts; wait 800 } { page::open Waters }
-act ships-open    {The page Ships opens with nothing open}                { gone } { page::open Ships }
-act ships-step    {More on a number of Ships: the number changes}         { gone; page::open Ships; wait 800 } { press [inpage 3] }
+act ships-open    {The page AIS opens with nothing open}                { gone } { page::open AIS }
+act ships-step    {More on a number of AIS: the number changes}         { gone; page::open AIS; wait 800 } { press [inpage 3] }
 act alarms-open   {The page Alarms opens with nothing open}               { gone } { page::open Alarms }
 act alarms-switch {A switch on the page Alarms}                           { gone; page::open Alarms; wait 800 } { press [inpage 5] }
 act plugins-open  {The page Plugins opens with nothing open}              { gone } { page::open Plugins } 900 .page.view.rows.row*

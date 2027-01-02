@@ -104,7 +104,7 @@ pub fn Links(comptime P: type) type {
         fn settings() void {
             for (&links) |*l| l.seen = false;
             var list: [most * 64]u8 = undefined;
-            var items: @import("lookout.zig").Words = .{ .rest = boat.settingItems(P.list, &list) };
+            var items = boat.settingItems(P.list, &list);
             while (items.next()) |id| {
                 const l = find(id) orelse continue;
                 l.seen = true;

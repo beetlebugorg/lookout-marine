@@ -527,6 +527,8 @@ proc noaa::Progress {} {
     if {$s eq ""} { return {state idle} }
     set p [dict create state [dict get {none idle running working done done empty done stopped stopped failed failed refused failed} [dict get $s work]] \
         path "Charts from NOAA" reason [dict get $s reason] stop looks::Stop]
+    # Charts that an earlier start left, or that a new version makes again, belong to no download.
+    if {[dict get $s preparing] && [dict get $s work] in {none empty done}} { dict set p state working }
     lassign [Far $s] done total text
     if {[dict get $s own]} {
         # Nobody ordered it, so an end without charts is no news. The page says it.
@@ -564,7 +566,12 @@ proc noaa::Map {w} {
         ztk::class $b.mark add watermark
         foreach x [list $b $b.mark] { bind $x <ButtonRelease-1> [list noaa::Touch $id %W %x %y]; $x configure -cursor hand2 }
     }
-    place $w.states -x 20 -y 6
+    place $w.states -x $::screen::inside -y 6
+    # These are never shown. They tell `Lay` how high the foot is with its button.
+    label $w.line -text "1 chart"
+    ztk::class $w.line add sub
+    button $w.get -text "Download" -takefocus 0
+    ztk::class $w.get add main
     grid columnconfigure $w 0 -weight 1
     bind $w <Configure> { noaa::Lay %W }
 }
@@ -578,7 +585,10 @@ proc noaa::Lay {w} {
     # The page can be on its way: the map has the size of the end from the first picture on.
     set at [expr {$beside ? [motion::at .page] : ""}]
     if {$beside && ($at eq "" || [dict get $at -height] eq "")} return
-    set wide [expr {$beside ? min([dict get $at -width] * 49 / 100, ([dict get $at -height] - [winfo reqheight .page.top] - [winfo reqheight .page.foot] - 40) * 1000 / [dict get $coast states high]) : [winfo width .page.view] - 40}]
+    # The foot has a button or none, as a person chooses. The map keeps the room of one.
+    # The line and the button have 16 points around them each.
+    set foot [expr {max([winfo reqheight .page.foot], [winfo reqheight $w.line] + [winfo reqheight $w.get] + 32)}]
+    set wide [expr {$beside ? min([dict get $at -width] * 49 / 100, ([dict get $at -height] - [winfo reqheight .page.top] - $foot - 40) * 1000 / [dict get $coast states high]) : [winfo width .page.view] - 40}]
     if {$wide < 100 || ([info exists laid($w)] && $laid($w) == $wide)} return
     set laid($w) $wide
     set high [expr {round([dict get $coast states high] * $wide / 1000.0)}]
@@ -596,7 +606,7 @@ proc noaa::Lay {w} {
         $c configure -width $size -height $h
         set n 0
         foreach points [list {*}[dict get $coast $part land] {*}[dict get $coast $part lake]] { $c coords [incr n] [lmap v $points { expr {$v * $size / 1000.0} }] }
-        if {$part ne "states"} { place $c -x [expr {20 + $x}] -y [expr {6 + $high - $small}]; raise $c; incr x [expr {$size + 3}] }
+        if {$part ne "states"} { place $c -x [expr {$::screen::inside + $x}] -y [expr {6 + $high - $small}]; raise $c; incr x [expr {$size + 3}] }
         foreach r [::lookout::noaa regions] {
             if {[dict get $r panel] ne $part} continue
             lassign [dict get $boxes [dict get $r id]] west south east north

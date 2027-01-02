@@ -5,6 +5,7 @@ namespace eval bar {
     variable about {
         fix "A tap goes to a place"
         chart "A tap shows other charts"
+        scale "A tap sets another scale"
         ships "A tap shows all ships"
         light "A tap goes to the next colors"
         north "Comes back when the chart is turned"
@@ -20,9 +21,10 @@ proc bar::Page {} {
     foreach id [change::All] {
         set waits [change::Waits $id]
         page::on [hud::title $id] [expr {$waits ? "No room in this window" : [dict getdef $about $id ""]}] [expr {$waits || [change::In $id]}] [list bar::Set $id]
+        page::apart on [hud::title $id] "[hud::title $id] in the bar"
     }
     page::head "How it looks"
-    page::on "Words under the signs" "In a wide window. The numbers keep their names" [hud::words] bar::Words
+    page::on "Words under the symbols" "In a wide window. The numbers keep their names" [hud::words] bar::Words
     page::buttons {{"Let Lookout choose" bar::Auto}}
 }
 

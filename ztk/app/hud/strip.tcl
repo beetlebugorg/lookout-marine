@@ -144,4 +144,5 @@ proc hud::Narrow {} {
     }
     # The edges, the two buttons, and the gaps between all of them
     if {$narrow && [winfo manager $fix] ne ""} { Whole [expr {[winfo width .chart] - 12 - [Ends] - 18}] 9 }
+    scales::Foot
 }

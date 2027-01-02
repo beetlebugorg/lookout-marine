@@ -15,6 +15,7 @@ The laylines and the module `lookout` are in `ztk/plugins/`. `ztk/plugins/README
 
 ## The trap that keeps returning
 
-`zig build` does not build the plugins. `sh ztk/plugins/build.sh` does, and the
-wasm in `ztk/app/guests/` goes into the same commit. Stale wasm has sent this
-project chasing a phantom bug more than once.
+`zig build` in the top folder does not build the plugins. `zig build` in `ztk/`
+does, and `zig build guests` there builds only them. `ztk test` builds nothing: it
+runs the wasm that lies in `ztk/app/guests/`. So build first, or a test runs the old
+plugin. Stale wasm has sent this project chasing a phantom bug more than once.

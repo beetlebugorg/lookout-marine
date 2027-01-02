@@ -2,7 +2,7 @@
 #
 # A plugin says for each of its settings which page it belongs to, how it is
 # called, and which values it can have. So these pages know no plugin by name:
-# "Boat data", "Ships", and "Alarms" show what the plugins have for them.
+# "Boat data", "AIS", and "Alarms" show what the plugins have for them.
 #
 #   plugin::Section NAME     writes the rows for vessels, alarms, connections, ...
 #   plugin::Set ID KEY VALUE
@@ -29,18 +29,19 @@ namespace eval plugin {
         org.beetlebug.signalk servers "Signal K on this device" {name "" host localhost port 3000 websocket 1 enabled 1}
     }
     # The pages that show the state of a plugin, and ask for it while they are open
-    variable live {Settings "Boat data" Ships Alarms Plugins Plugin Display}
+    variable live {Settings "Boat data" AIS Alarms Plugins Plugin Display}
 }
 
 page::define "Boat data" plugin::Boat {expr {[setup::on] ? "Connect" : "Boat data"}}
-page::define Ships plugin::Ships
+page::define AIS plugin::Ships
 page::define Alarms {plugin::Section alarms}
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
+page::define Lost plugin::Lost plugin::LostName
 page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked signal
-page::section Ships "" ships
+page::section AIS "" ships
 # Its page is in app/settings/bar.tcl.
 page::section "Boat bar" bar::Now list
 page::section Alarms plugin::Alarm alarm
@@ -66,7 +67,10 @@ proc plugin::Hear {} {
     # covers no words of the app.
     set text [guest::Silence]
     hud::status silent [expr {$text ne "" ? $text : [Notice $own]}] {page::open Plugins}
-    hud::status notice [Notice $others] {page::open Plugins}
+    set text [Notice $others]
+    if {$text eq "" && $::package::changed ne ""} { set text "Plugin [string range [lindex $::package::changed 1] 0 23] changed, and is off" }
+    if {$text eq "" && $::package::lost ne ""} { set text "Plugin [string range [lindex $::package::lost 1 0] 0 23] does not run" }
+    hud::status notice $text {page::open Plugins}
 }
 
 # The words of the first plugin that has some, or ""
@@ -133,21 +137,24 @@ proc plugin::Section {section} {
         set id [dict get $p id]
         set group ""
         set changed {}
+        set numbers 0
         foreach s [dict get $p settings] {
             if {[dict get $s section] ne $section} continue
             set any 1
             if {[dict get $s group] ne $group} {
-                Reset $id $changed
+                if {$numbers} { Reset $p $group $changed }
                 set changed {}
+                set numbers 0
                 set group [dict get $s group]
                 # A switch with the name of its group needs no heading above it. A list
                 # shows no name of its own.
                 if {[dict get $s kind] eq "list" || $group ne [dict get $s label]} { page::head $group }
             }
             Row $p $s
+            if {[dict get $s kind] eq "number"} { set numbers 1 }
             if {[dict get $s kind] in {number toggle} && [dict get $s value] != [dict get $s default]} { lappend changed [dict get $s key] }
         }
-        Reset $id $changed
+        if {$numbers} { Reset $p $group $changed }
     }
     if {!$any && $section ne "display"} { page::say "Nothing to set here." }
 }
@@ -163,8 +170,13 @@ proc plugin::Row {p s} {
     }
 }
 
-proc plugin::Reset {id keys} {
-    if {$keys ne ""} { page::buttons [list [list "Reset to defaults" [list plugin::Defaults $id $keys]]] }
+# Below each group with a number. It is there from the start, and gray while nothing is
+# changed: when it came with the first change, all that is below it jumped. A switch alone
+# needs none, as one press takes it back. A screen reader says the group too, as a page
+# can have two.
+proc plugin::Reset {p group keys} {
+    if {$group eq ""} { set group [dict get $p name] }
+    page::buttons [list [list "Reset to defaults" [expr {$keys eq "" ? "" : [list plugin::Defaults [dict get $p id] $keys]}] "" "$group: reset to defaults"]]
 }
 proc plugin::Defaults {id keys} { foreach key $keys { Set $id $key [dict get [Setting $id $key] default] } }
 
@@ -371,10 +383,13 @@ proc plugin::List {} {
     variable all
     Watch
     page::say "Plugins add things to the chart or read your instruments."
-    if {$all eq ""} { page::say "This app has no plugins." }
+    if {$all eq "" && $::package::changed eq "" && $::package::lost eq ""} { page::say "This app has no plugins." }
+    dict for {path name} $::package::changed { page::to $name "Its file changed after you installed it. It does not run before you say yes again." Changed [list plugin::Offer $path] }
+    dict for {id about} $::package::lost { page::to [lindex $about 0] "It does not run. [Line [lindex $about 1]]" Stopped [list plugin::See $id] }
     foreach p $all {
         lassign [Works $p] word sign why
         page::to [dict get $p name] [string trim "[From $p] $why"] $word [list plugin::Opens [dict get $p id]]
+        page::apart to [dict get $p name] "[dict get $p name] plugin"
     }
     page::buttons [list [list "Install a plugin…" plugin::Choose]]
 }
@@ -424,6 +439,29 @@ proc plugin::Grant {id right on} {
     page::refresh
 }
 
+# ---- An installed plugin that did not start
+
+proc plugin::See {id} { variable sure 0; page::go Lost $id }
+proc plugin::LostName {id} { lindex [dict getdef $::package::lost $id Plugin] 0 }
+proc plugin::Lost {id} {
+    variable sure
+    if {![dict exists $::package::lost $id]} { page::say "This plugin is not there any more."; return }
+    page::state State "It does not run. [Line [lindex [dict get $::package::lost $id] 1]]" Stopped bad
+    page::say "Install it again from its file, and it has its settings as before."
+    page::buttons [list [list "Install a plugin…" plugin::Choose main]]
+    page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Leave $id]]]
+    page::say "Its settings go too."
+}
+proc plugin::Leave {id} {
+    variable sure
+    if {!$sure} { set sure 1; page::refresh; return }
+    set sure 0
+    set name [LostName $id]
+    if {[catch { package::leave $id } why]} { screen::note "$name is still there: $why" 1; return }
+    Hear
+    page::back
+}
+
 # The first press asks, and the second one uninstalls.
 proc plugin::Uninstall {id} {
     variable sure
@@ -461,6 +499,8 @@ proc plugin::Question {path} {
     set text [expr {$version eq "" ? "" : $update && [dict get $old version] ne "" ? "Version $version, in place of version [dict get $old version]." : "Version $version."}]
     # A plugin chooses its own name, so its id stands there too.
     page::state $name [string trim "Plugin [dict getdef $offer id ""]"][expr {$text eq "" ? "" : ". $text"}] "" none
+    set changed [dict exists $::package::changed $path]
+    if {$changed} { page::say "Its file changed after you installed it." }
     if {$update && [dict get $old older]} { page::say "You have a newer version." }
     if {$update} {
         set adds [dict get $old adds]
@@ -476,7 +516,9 @@ proc plugin::Question {path} {
     foreach line $rights { page::state [Line $line] "" "" none }
     page::say "Install only what you trust. You can turn these off later."
     page::buttons [list {Cancel page::back} [list [expr {$update ? "Update" : "Install"}] [list plugin::Install $path $name] main]]
+    if {$changed} { page::buttons [list [list "Uninstall" [list plugin::Drop $path]]] }
 }
+proc plugin::Drop {path} { if {[catch { package::drop $path } why]} { screen::note $why 1; return }; page::back }
 proc plugin::Asks {path} { variable offer; expr {[dict exists $offer installed] ? "Update" : "Install"} }
 
 proc plugin::Install {path name} {

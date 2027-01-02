@@ -153,7 +153,7 @@ state "the settings" "" { at Settings }
 foreach {page sees} {Display Dusk Depths "Safety line: more" Text Lights Advanced "Seasonal objects" Date "Year: more" About Licenses Licenses "Find a part" Plugins "Install a plugin…" Waters Northeast Terms "I agree"} {
     state "the page $page" $sees [list at Settings $page]
 }
-state "the page Ships" "Ships around you" { at Settings Ships }
+state "the page AIS" "Ships around you" { at Settings AIS }
 state "the page Alarms" "" { at Settings Alarms }
 state "the page Text with a language" Japanese { at Settings Text } languages jpn
 state "the languages" Chinese { at Settings Text Language } languages {jpn zho}
@@ -162,6 +162,7 @@ state "the boat with a draft" "Use these depths" { at Settings Depths Boat } hul
 state "a license" "Copy the address" { at Settings About Licenses {License tile57} }
 state "a plugin" "" { at Plugins {Plugin org.beetlebug.ais} }
 state "a plugin that a person installed" Uninstall { dict set ::guest::all org.beetlebug.ais origin installed; at Plugins {Plugin org.beetlebug.ais} }
+state "an installed plugin with no file" Uninstall { set ::package::lost {org.example.tides {Tides "Its file is gone."}}; at Plugins {Lost org.example.tides} }
 state "the panel of a plugin" "" { set ::guest::stopped {}; set ::guest::allowed {}; guest::offer {id a name Wind panel {height 300}} [module wind]; guest::open a; drive::Settle }
 state "the question of a plugin with a panel" Allow { guest::offer {id b name Tides rights read-boat panel {height 300} origin installed} x; set ::guest::allowed {}; guest::open b; drive::Settle }
 state "what a plugin with a panel may do" "Read your instruments: position, heading, depth, wind." { guest::offer {id b name Tides rights read-boat panel {height 300} origin installed} x; guest::allow b read-boat; page::open Plugin b; drive::Settle }
@@ -221,7 +222,7 @@ state "the first start, the work" "Show the chart" { start noaa Preparing } noaa
 proc walk {states {check faults} {sizes {390x844 800x480 1280x800}}} {
     set out {}
     foreach {name sees script core} $states {
-        foreach {variable value} {::charts::failed {} ::chart::loose {} ::table::patience 1500 ::depths::typed "" ::depths::half {} ::page::guide {} ::noaa::agreed 0} { set $variable $value }
+        foreach {variable value} {::charts::failed {} ::chart::loose {} ::table::patience 1500 ::depths::typed "" ::depths::half {} ::page::guide {} ::noaa::agreed 0 ::package::lost {}} { set $variable $value }
         screen_on phone {*}$core
         set way $script
         foreach size $sizes {

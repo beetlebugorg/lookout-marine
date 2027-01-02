@@ -285,14 +285,16 @@ proc alarm::place {x y width rows foot} {
         # With the largest text OK stands below the words, and they have the whole width.
         set below [expr {[letters::huge] && $width < 484}]
         if {$below} {
-            grid $row.ok -row 2 -column 0 -columnspan 5 -rowspan 1 -sticky ew -padx 10 -pady {8 4}
+            grid $row.ok -row 2 -column 0 -columnspan 5 -rowspan 1 -sticky ew -padx 18 -pady {8 4}
         } elseif {[dict get [grid info $row.ok] -row] == 2} {
             # The person made the text smaller again.
-            grid $row.ok -row 0 -column 4 -columnspan 1 -rowspan 2 -sticky {} -padx {8 10} -pady 0
+            grid $row.ok -row 0 -column 4 -columnspan 1 -rowspan 2 -sticky {} -padx {8 18} -pady 0
         }
-        Row $row [expr {$below ? $width - 72 - 24 * [winfo exists $row.show] : $width - 184 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
+        # The largest words need the width more than the symbol needs its distance.
+        grid configure $row.icon -padx [list 18 [expr {$below ? 6 : 12}]]
+        Row $row [expr {$below ? $width - 72 - 24 * [winfo exists $row.show] : $width - 195 - 24 * [winfo exists $row.show]}] [lindex $a 3] [expr {$width < 484}]
     }
-    foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 72}] } }
+    foreach part {.alert.more .alert.mute} { if {[winfo exists $part]} { $part configure -wraplength [expr {$width - 78}] } }
     Put $side $x $y $width $foot
     raise .alert
     update idletasks
@@ -379,7 +381,7 @@ proc alarm::Fit {row room phone} {
         grid $row.body -row 0 -column 2 -rowspan 1 -columnspan 1 -sticky w -padx {12 0}
     } else {
         $row.title configure -wraplength $room
-        $row.body configure -wraplength [expr {$phone ? $room + ([letters::huge] ? 0 : 106) + 24 * [winfo exists $row.show] : $room}]
+        $row.body configure -wraplength [expr {$phone ? $room + ([letters::huge] ? 0 : 114) + 24 * [winfo exists $row.show] : $room}]
         grid $row.body -row 1 -column 1 -columnspan [expr {$phone ? 4 : 2}] -sticky nw -padx 0
         foreach w [list {*}[expr {$phone && [letters::huge] ? "" : "$row.ok"}] $row.show] { if {[winfo exists $w]} { grid $w -rowspan [expr {$phone ? 1 : 2}] } }
     }
@@ -506,10 +508,10 @@ proc alarm::Make {rows} {
         # Two of these buttons can show, so each has the title of its alarm.
         ztk::accessible $row.ok -name "OK, $title"
         ztk::accessible $row.icon -name [string totitle $severity]
-        grid $row.icon -row 0 -column 0 -rowspan 2 -padx {15 12}
+        grid $row.icon -row 0 -column 0 -rowspan 2 -padx {18 12}
         grid $row.title -row 0 -column 1 -sticky w
         if {$body eq ""} { destroy $row.body }
-        grid $row.ok -row 0 -column 4 -rowspan 2 -padx {8 10}
+        grid $row.ok -row 0 -column 4 -rowspan 2 -padx {8 18}
         if {$place} {
             button $row.show -image icon-next -width 24 -height 44 -command [list alarm::Show $id]
             ztk::class $row.show add show

@@ -17,7 +17,7 @@ always there. Everything else on the chart is small and stays at the edges.
 2. **Status line.** One thing that Lookout tells you, such as **Old charts may be missing a danger**.
 3. **Position.** Where your boat is. Press it to go to another place, to copy the position, or
    to send it. With no boat it shows **Connect a GPS**.
-4. **Ships.** The ship that comes closest, and how many there are. It comes with the
+4. **AIS.** The ship that comes closest, and how many there are. It comes with the
    [first ship that your boat hears](#seeing-the-ships-in-the-bar).
 5. **Speed.** Over the ground, in knots.
 6. **Depth.** As your depth sounder sends it. Most send the water under the sensor, and
@@ -78,9 +78,12 @@ The bar shows the closest ship as soon as your boat hears one. Press it for the
 | Red letters | A ship is in the [collision alarm](ais-traffic.md#setting-the-collision-alarm). |
 | **Person in the water**, 0.40 nm | Somebody in need, and how far away. A rescue transmitter and an emergency beacon have their own words. |
 | 0.40 nm, **heard 4 min ago** | The last place of somebody in need, or of a ship in the alarm, that went silent. |
-| **No AIS targets** | Your receiver sends, and it hears no ship. |
-| **AIS lost** | No report came for 3 minutes or more. Ships can be there. |
-| **No AIS data** | Nothing was heard since the start. Press it to connect a receiver. |
+| **No targets** | Your receiver sends, and it hears no ship. |
+| **Lost** | No report came for 3 minutes or more. Ships can be there. |
+| **No data** | Nothing was heard since the start. Press it to connect a receiver. |
+
+A narrow bar has no name above these words, so it shows **No AIS targets**, **AIS lost**, and
+**No AIS data**.
 
 Many boats have no AIS, so keep a lookout with your eyes too.
 
@@ -96,7 +99,7 @@ Many boats have no AIS, so keep a lookout with your eyes too.
 **Settings** always stays at the right end. While the chart is turned, **North** is in the bar,
 also when you took it out.
 
-Switch **Words under the signs** off, and the buttons show only their signs. The bar is a little
+Switch **Words under the symbols** off, and the buttons show only their symbols. The bar is a little
 lower then. The numbers and the position keep their names.
 
 **Day and night** is a button for the colors. It is not in the bar until you put it there.
@@ -145,9 +148,9 @@ as a whole. Do not take gray ground for free water.
 ## Using a small window or a phone
 
 A narrow window has the settings, the position, and the buttons for your boat and for north
-in one line at the foot of the bar. There they are signs with no word. The ships and the chart
+in one line at the foot of the bar. There they are symbols with no word. The ships and the chart
 have a line at the top of it. The position of the cross has the
-sign of the cross. In each window a warning has a line of its own at the top of the bar.
+symbol of the cross. In each window a warning has a line of its own at the top of the bar.
 
 ![The window of a phone, with a number at each part](../img/phone-parts.svg)
 
@@ -155,10 +158,10 @@ sign of the cross. In each window a warning has a line of its own at the top of 
 2. **Cross.** Move the chart until a thing is under it, or tap the thing.
 3. **Scale.** The line is as long as the distance beside it.
 4. **Status line.** One thing that Lookout tells you.
-5. **Ships.** The ship that comes closest, and how many there are.
-6. **Numbers.** What your boat sends, or the numbers that you choose.
+5. **AIS.** The ship that comes closest, and how many there are.
+6. **Sensors.** What your boat sends, or the numbers that you choose.
 7. **Go to.** The magnifying glass with a pin in it. Type a position, and the chart shows that place.
-8. **Position.** Of the cross or of your boat. The sign before it shows which.
+8. **Position.** Of the cross or of your boat. The symbol before it shows which.
 9. **Boat.** Shows your boat, and keeps it on the screen.
 10. **North.** The needle points north. Press it to choose what is at the top of the chart.
 11. **Settings.** Charts, Boat data, the colors, and more.

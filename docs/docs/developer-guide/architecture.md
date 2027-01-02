@@ -6,9 +6,9 @@ sidebar_position: 1
 
 # Architecture
 
-Lookout is one app for all systems. It has two parts. The **core** draws the chart
-and knows every rule about charts, depths, and alarms. The **app** has the window,
-the buttons, and the words.
+Lookout is one app for all systems. It has two parts. The **app** has the window, the
+buttons, and the words, and it is written in Tcl. The **core** draws the chart and knows
+every rule about charts, depths, and alarms, and it is written in Zig.
 
 ```
  ztk/app/*.tcl       the screens: layout, words, gestures        Tcl
@@ -42,6 +42,21 @@ the exact commit of each one, and Zig gets them for you.
 | [ztk](https://github.com/beetlebugorg/ztk) | The window and the widgets, on every system |
 | [ztcl](https://github.com/beetlebugorg/ztcl) | The Tcl language, and the WebAssembly engine that runs the plugins |
 
+## Why the screens are in Tcl
+
+**You can change most of Lookout with a text editor.** A screen is a text file in
+`ztk/app/`, and no compiler touches it. Change it, start the app again, and see it. Refer
+to [Changing the app](changing-the-app.md).
+
+Two projects of ours make this work:
+
+- **ztcl** runs the language Tcl, with our own interpreter.
+- **ztk** is the window and the widgets, with the commands of Tk. It is the same on a
+  Mac, Windows, Linux, and a phone.
+
+A [plugin](../developer-guide/plugins/index.md) is written in the same language, in two files of its own. It
+needs no change in Lookout.
+
 ## Why the core has no user interface
 
 **The core decides, and the app shows.** A rule about safety is in the core, with a
@@ -49,11 +64,6 @@ test, one time. A screen can not change it by mistake.
 
 The app reaches the core only through the headers in `include/`. So you can build
 another program on the core: `src/main.zig` is one, and it has no window.
-
-## Why the screens are in Tcl
-
-A screen is text, not a compiled program. You change a file in `ztk/app/`, start the
-app again, and see it, with no build. Refer to [Changing the app](changing-the-app.md).
 
 ## How a drag reaches the chart
 

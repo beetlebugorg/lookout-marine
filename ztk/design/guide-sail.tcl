@@ -4,7 +4,7 @@ go 37.8165 -122.4800 60000
 go 37.8165 -122.4800 21500
 foreach {name page} {
     settings-display Display settings-text Text settings-boat-data "Boat data"
-    settings-ships Ships settings-alarms Alarms settings-advanced Advanced
+    settings-ships AIS settings-alarms Alarms settings-advanced Advanced
 } { page $name $page }
 table::open
 wait 0 2500
