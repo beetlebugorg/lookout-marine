@@ -11,6 +11,7 @@ foreach {name data} {
     clock "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3.5 2"
     ships "M3 14h18l-2.5 6h-13zM7 14v-5h7l3 5M10 9v-4.5" cross "M12 3v6M12 15v6M3 12h6M15 12h6"
     chart "M3 6l6-2.5l6 2.5l6-2.5v14.5l-6 2.5l-6-2.5l-6 2.5zM9 3.5v14.5M15 6v14.5"
+    bolt "M13.500 2.500l-8 11h6l-1 8l8-11h-6z"
     turned "M17.2 4.6l-5.1 16l-2.1-5.7l-6.1-.1z"
 } { set real::signs($name) $data }
 
@@ -247,8 +248,8 @@ proc real::group {kids side hand high two} {
     set line [expr {$numbers ? round(([line $high body] + [line $high number]) / 2.0) : [line $high body]}]
     dict for {n c} $kids {
         if {[expr {[dict exists $c side] ? [dict get $c side] : "left"}] ne $side} continue
-        set number [expr {[dict get $c kind] eq "number"}]
-        lassign [expr {$number ? [number $c $hand $high $two] : $two ? [double $c $hand $high] : [inside $c $hand 0 button $high]}] w in
+        set number [expr {[dict get $c kind] eq "number"}]; set shown [expr {[dict get $c kind] in {time battery}}]
+        lassign [expr {[dict get $c kind] eq "battery" ? [battery $c $hand $high] : $number ? [number $c $hand $high $two] : $two ? [double $c $hand $high] : [inside $c $hand 0 button $high]}] w in
         if {[dict exists $c width]} {
             set more [expr {([dict get $c width] - $w) / 2}]; set w [dict get $c width]; set in [lmap i $in { lset i 1 [expr {[lindex $i 1] + $more}] }]
         } elseif {[dict exists $c room] && !$number} {
@@ -263,9 +264,20 @@ proc real::group {kids side hand high two} {
             set edge [spec::size small $hand]; set all [expr {$w - 2 * $edge}]
             lappend in [list fill $edge $all line "" "" [expr {$high - 3}] 2] [list fill $edge [expr {round($all * [dict get $c done] / 100.0)}] go "" "" [expr {$high - 3}] 2]
         }
-        lappend out [expr {$number ? "number" : "button"}] $n $c $w $in
+        lappend out [expr {$number || $shown ? "number" : "button"}] $n $c $w $in
     }
     return $out
+}
+# The battery: its number stands in it, and the part that is full is darker. With `sign bolt` it
+# charges. It is as wide as 100 with the sign needs, so nothing moves.
+proc real::battery {c hand high} {
+    set pad [spec::size small $hand]; set v [dict get $c value]; set ink [expr {[dict exists $c ink] ? [dict get $c ink] : "ink"}]
+    set top [expr {($high - 22) / 2}]; set w [text body $v]; set sign [expr {[dict exists $c sign] ? 12 : 0}]
+    set in [list [list fill $pad 46 $ink "" r-6 $top 22] [list fill [expr {$pad + 46}] 2 $ink "" "" [expr {$top + 7}] 8] [list fill [expr {$pad + 2}] 42 card "" r-3 [expr {$top + 2}] 18]]
+    lappend in [list fill [expr {$pad + 2}] [expr {max(2, round(42 * $v / 100.0))}] [expr {$ink eq "ink" ? "line" : $ink}] "" r-3 [expr {$top + 2}] 18]
+    set x [expr {$pad + 23 - ($w + $sign) / 2}]
+    if {$sign} { lappend in [list sign [expr {$x - 1}] $sign [dict get $c sign] "" $ink] }
+    return [list [expr {2 * $pad + 48}] [lappend in [list text [expr {$x + $sign}] $w $v body $ink]]]
 }
 # The same group without one number: the last that is old, or else the last.
 proc real::fewer {kids hand high two names} {
@@ -333,7 +345,7 @@ proc real::build {boxes W H map} {
         foreach part [dict get $b inside] {
             lassign $part what x wide value style ink top high
             set l $w.p[incr n]
-            if {$what eq "fill"} { place [new frame $l [list c-$value {*}$style f-[dict get $b state]]] -x $x -y $top -width $wide -height $high; continue }
+            if {$what eq "fill"} { place [new frame $l [list c-$value {*}$style {*}$ink f-[dict get $b state]]] -x $x -y $top -width $wide -height $high; continue }
             if {$kind in {button row action}} {
                 set st [dict get $::spec::look control $ctl states [dict get $b state]]
                 if {$ink eq "" || [dict get $b state] in {chosen main off alarm}} { set ink [dict get $st ink] }

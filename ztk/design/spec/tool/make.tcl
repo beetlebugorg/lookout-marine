@@ -314,12 +314,15 @@ proc screenPages {screen} {
         }
         lappend pages [draw::page "$name: [string tolower $kind] on a $size" "Drawn [num [format %.1f $zoom]] times as large, for a [dict get $screen sizes $size hand].$note" "[draw::key][draw::near $png $boxes $texts $part $W $H $zoom]$t</table>"]
     }
-    set t ""; set n 0
+    # As many tables on a page as have room, counted from the lines of their words
+    set t ""; set used 0
     dict for {title rows} [dict get $screen tables] {
+        set high 70; foreach r $rows { incr high [expr {28 + 16 * (([string length [lindex $r 1]] - 1) / 80)}] }
+        if {$used && $used + $high > 850} { lappend pages [draw::page "$name, in words" "What no picture shows." $t]; set t ""; set used 0 }
+        incr used $high
         append t "<h2>[draw::esc $title]</h2><table class='say'><tr>[join [lmap h [lindex $rows 0] { string cat <th> [draw::esc $h] }] ""]</tr>"
         foreach r [lrange $rows 1 end] { append t "<tr>[join [lmap c $r { string cat <td> [draw::esc $c] }] ""]</tr>" }
         append t "</table>"
-        if {[incr n] % 2 == 0} { lappend pages [draw::page "$name, in words" "What no picture shows." $t]; set t "" }
     }
     if {$t ne ""} { lappend pages [draw::page "$name, in words" "What no picture shows." $t] }
     return $pages
