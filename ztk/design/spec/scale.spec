@@ -9,7 +9,7 @@ size tablet   820 1180   finger
 size phone    390 720    finger
 
 bar top: at top
-  button search: sign search, words "Search or go to a place", ink soft, text sub, not phone
+  button search: sign search, words "Go to a place", ink soft, text sub, not phone
   button search-sign: sign search, only phone
   button less: sign minus, side center
   button scale: words "Harbor", more "1:25,000", side center
