@@ -544,5 +544,5 @@ proc choose::page {} {
             [expr {$image eq "" ? "icon-charts" : $image}] [expr {$group eq "online" ? [list page::go Online $url] : ""}] \
             [list [star $id] [list choose::star $id]]
     }
-    page::say "The star puts a chart into the row of \"Charts\"."
+    page::say "Charts with a star are in the row at the top."
 }

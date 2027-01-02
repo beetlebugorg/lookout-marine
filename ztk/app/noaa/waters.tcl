@@ -242,7 +242,7 @@ proc noaa::Lack {s kind} {
 # The charts that NOAA took back. A store names them, and they draw no more.
 proc noaa::Gone {s} {
     if {[Lack $s cancelled] || ![set n [dict get $s withdrawn]]} return
-    page::state "NOAA has withdrawn [charts::Count $n chart]" "New charts of the same water can have other names." "" bad
+    page::state "NOAA has withdrawn [charts::Count $n chart]" "New charts of the same area may have other names." "" bad
 }
 proc noaa::NamesTitle {kind} { dict get {behind "Out of date" absent "Missing charts" unloaded "Did not load" cancelled "Withdrawn"} $kind }
 proc noaa::ShowNames {kind} {
@@ -288,11 +288,11 @@ proc noaa::Section {} {
 }
 
 proc noaa::Looked {s} {
-    if {[dict get $s checking]} { return "Looking now…" }
+    if {[dict get $s checking]} { return "Checking now…" }
     set at [dict get $s checked]
     if {!$at} { return "Not checked yet." }
     set day [clock format $at -format %Y-%m-%d]
-    return "The app looked [expr {$day eq [clock format [clock seconds] -format %Y-%m-%d] ? "today at" : "on $day at"}] [clock format $at -format %H:%M]."
+    return "Checked [expr {$day eq [clock format [clock seconds] -format %Y-%m-%d] ? "today at" : "on $day at"}] [clock format $at -format %H:%M]."
 }
 
 # What the choice costs, or how far the work is, and the button for it
@@ -319,7 +319,7 @@ proc noaa::Foot {s} {
         return
     }
     if {[dict get $s own]} {} elseif {[dict get $s work] in {failed refused}} { page::state "Download failed" [Sentence [dict get $s reason]] "" bad } \
-    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] did not come" "Press Download for the rest." "" bad }
+    elseif {[dict get $s failed]} { page::state "[charts::Count [dict get $s failed] chart] could not be downloaded" "Press Download for the rest." "" bad }
     if {[Copies]} { Lack $s absent }
     Count
     # The count of the choice before stays for a moment. Most counts are done then,
@@ -504,7 +504,7 @@ proc noaa::Agree {} {
 }
 proc noaa::Read {} {
     variable agreement
-    if {[catch { ztcl::open $agreement }]} { screen::note "This device opened no browser. The agreement is at $agreement" 1 }
+    if {[catch { ztcl::open $agreement }]} { screen::note "Can't open a browser. The agreement is at $agreement" 1 }
 }
 
 # ---- How far the work is

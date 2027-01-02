@@ -3028,10 +3028,10 @@ proc says {id state detail} {
 
 test plugin.notice-1 {what a plugin has for the mariner stands in the line of the bar, and ends with its next state} -body {
     screen_on phone
-    set out [list [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]]
+    set out [list [says org.beetlebug.ais running "3 ships, 0 with an alarm"]]
     lappend out [says org.beetlebug.ais notice "No ships heard for 3 min"] [strip]
-    lappend out [says org.beetlebug.ais waiting "3 targets, no own position: no CPA"]
-    lappend out [says org.beetlebug.ais running "3 targets, 0 in CPA alarm"]
+    lappend out [says org.beetlebug.ais waiting "3 ships. No collision alarm: your boat has no position"]
+    lappend out [says org.beetlebug.ais running "3 ships, 0 with an alarm"]
 } -result {{} {No ships heard for 3 min} {No ships heard for 3 min} {} {}}
 
 test plugin.known-1 {a page has the settings of the plugins from its first moment, and does not grow while it opens} -body {
@@ -3319,7 +3319,7 @@ test ais.target-list-4 {with no plugin that looks, the page has the ships, and s
         table::open
         after 50 {set ::go 1}; vwait ::go
         drive::Settle
-        lappend out [drive::sees ANNE] [drive::sees "Nobody looks for a collision"]
+        lappend out [drive::sees ANNE] [drive::sees "No collision alarm"]
     }
     set out
 } -cleanup { set ::table::patience 1500 } -result {1 0 1 1}
@@ -3337,7 +3337,7 @@ test plugin.list-2 {an app with no plugins says so} -body {
     screen_on phone
     set ::guest::all {}
     page::open Plugins
-    drive::sees "This app has no plugins."
+    drive::sees "Lookout has no plugins."
 } -result 1
 
 test app.access-1 {each control has a name, and is large enough for a finger} -body {

@@ -149,7 +149,7 @@ test alarm-8 {a ship in danger stays red when it falls silent and the boat is pa
 test alarm-9 {with no own course no distance is made up, and an alarm that rings stays} -setup { starts; sails 0 {speedOverGround 5} } -body {
     # Counted with a course of north, the ship ahead rings, and nobody knows whether the boat goes there.
     later 0 [ship 2 1000 0 speed 0 course 0]
-    set all [list [soon "No own course: no collision alarm" says_ships] [alarms]]
+    set all [list [soon "No collision alarm: your boat has no course" says_ships] [alarms]]
     # The course comes. A ship that moves and sends no course has words that say why.
     sails 0
     later 1 [ship 2 1000 0 speed 0 course 0] [ship 1 1000 50 course NaN]
@@ -157,11 +157,11 @@ test alarm-9 {with no own course no distance is made up, and an alarm that rings
     # The compass fails for longer than 10 s. The ship stays red, and it rings no second time.
     sails 0 {speedOverGround 5}
     foreach seconds {1 6 6} { later $seconds [ship 2 1000 0 speed 0 course 0] }
-    lappend all [soon {{102 danger}} states]
+    lappend all [soon {{102 danger}} states] [soon "No new collision alarm: your boat has no course" says_ships]
     sails 0
     later 1 [ship 2 1000 0 speed 0 course 0]
     lappend all [soon {{102 danger}} states] [alarms] [ended]
-} -cleanup unplug -result {{No own course: no collision alarm} {} 102 {{101 fine} {102 danger}} {unknown, as it sends no course} {{102 danger}} {{102 danger}} 102 {}}
+} -cleanup unplug -result {{No collision alarm: your boat has no course} {} 102 {{101 fine} {102 danger}} {unknown, as it sends no course} {{102 danger}} {No new collision alarm: your boat has no course} {{102 danger}} 102 {}}
 
 test alarm-10 {a ship that sailed away and then comes near with no course rings} -setup starts -body {
     later 0 [ship 1 0 3000 course 90]
@@ -204,7 +204,7 @@ test alarm-13 {a ship at anchor that the speed limit hides rings and shows until
     set still [list [ship 1 0 50 speed 0 course NaN] [ship 2 0 5000 speed 0 course NaN] [ship 3 0 5000 speed NaN course NaN] [ship 0 0 5000 mmsi 970899001 speed 0 course NaN distress 1]]
     sails -10000
     later 0 {*}$still
-    set all [list [soon {{001 danger} {103 fine}} states] [alarms] [soon "2 targets, 0 in CPA alarm, 2 slow hidden" says_ships]]
+    set all [list [soon {{001 danger} {103 fine}} states] [alarms] [soon "1 ship, 0 with an alarm, 2 slow hidden" says_ships]]
     # 200 s to go: the one ahead rings and is red. The one 5 km abeam stays hidden.
     foreach {m seconds} {-1000 1 200 1 200 2 3000 1} {
         sails $m
@@ -212,7 +212,7 @@ test alarm-13 {a ship at anchor that the speed limit hides rings and shows until
         lappend all [soon [dict get {-1000 {{001 danger} {101 danger} {103 fine}} 200 {{001 danger} {101 fine} {103 fine}} 3000 {{001 danger} {103 fine}}} $m] states]
     }
     lappend all [alarms]
-} -cleanup unplug -result {{{001 danger} {103 fine}} 001 {2 targets, 0 in CPA alarm, 2 slow hidden} {{001 danger} {101 danger} {103 fine}} {{001 danger} {101 fine} {103 fine}} {{001 danger} {101 fine} {103 fine}} {{001 danger} {103 fine}} {001 101}}
+} -cleanup unplug -result {{{001 danger} {103 fine}} 001 {1 ship, 0 with an alarm, 2 slow hidden} {{001 danger} {101 danger} {103 fine}} {{001 danger} {101 fine} {103 fine}} {{001 danger} {101 fine} {103 fine}} {{001 danger} {103 fine}} {001 101}}
 
 test alarm-14 {a person in the water rings with the first signal, whatever the boat does, and one time} -setup { starts; guest::Choose $source cpa_alarm 0 } -body {
     # The boat is 1 km past the person and sails on. Then it comes back.
@@ -256,8 +256,8 @@ test alarm-16 {a person has the alarm at once when the core has just refused a s
 
 test alarm-17 {the speed limit hides a slow ship and never an aid to navigation} -setup { starts; guest::Choose $source min_sog 2 } -body {
     later 0 [ship 1 5000 0 speed .4 course NaN] [ship 2 5000 200 speed 1.5 course NaN] [ship 0 5000 400 mmsi 993899001 speed 0 course NaN aid 1 kind 14]
-    list [soon {{001 fine} {102 fine}} states] [soon "2 targets, 0 in CPA alarm, 1 slow hidden" says_ships]
-} -cleanup unplug -result {{{001 fine} {102 fine}} {2 targets, 0 in CPA alarm, 1 slow hidden}}
+    list [soon {{001 fine} {102 fine}} states] [soon "1 ship, 0 with an alarm, 1 slow hidden" says_ships]
+} -cleanup unplug -result {{{001 fine} {102 fine}} {1 ship, 0 with an alarm, 1 slow hidden}}
 
 test alarm-18 {two ships with one number ring for the one that comes, one time} -setup starts -body {
     # One goes away far behind, and the other one comes.

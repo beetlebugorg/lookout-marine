@@ -311,12 +311,12 @@ proc record::Page {id} {
     switch $state {
         whole {
             set since [expr {$count ? " since [string trim [clock format [expr {[tcl::mathfunc::min {*}[lmap r $lines { dict get $r at }]] / 1000}] -format {%e %B}]]" : ""}]
-            page::state "The record is whole" "This device signed each of the [Times $count line]$since, and each one is tied to the one before." OK good
+            page::state "The record is whole" "[Times $count line]$since, each signed by this device. The check found no change." OK good
         }
-        wrong { page::state "Somebody changed the record" "Line $where of $count is wrong: $why. What stands below comes before it." Wrong bad }
-        default { page::state "The app checks the record" "" "" none }
+        wrong { page::state "Somebody changed the record" "Line $where of $count is wrong: $why. Only the lines before it are shown." Wrong bad }
+        default { page::state "Checking the record…" "" "" none }
     }
-    if {$fault ne ""} { page::state "The app cannot write the record" $fault Stopped bad }
+    if {$fault ne ""} { page::state "Lookout can't save the record" $fault Stopped bad }
     # {WHAT RIGHT ABOUT} -> {TIMES BYTES LAST}
     set all {}
     foreach record $lines {
@@ -326,7 +326,7 @@ proc record::Page {id} {
         dict set all [list $what $right $about] [list [expr {$was + $times}] [expr {$size + $bytes}] [expr {max($last, $at)}]]
     }
     if {$state ne "" && $all eq ""} { page::say "It did nothing yet that needs your yes." }
-    foreach {title kinds} {"It wanted this, and the app said no" refused "What it did" {did tried} "Starts, stops, and your answers" {starts stops allowed forbidden}} {
+    foreach {title kinds} {"Refused by Lookout" refused "What it did" {did tried} "Starts, stops, and your answers" {starts stops allowed forbidden}} {
         set some [lsort -decreasing -integer -index {1 2} [lmap {thing sum} $all { if {[lindex $thing 0] ni $kinds} continue; list $thing $sum }]]
         if {$some eq ""} continue
         page::head $title
@@ -362,7 +362,7 @@ proc record::Words {what right about} {
         stops { return [expr {$about eq "" ? "Ended" : "Stopped: $about"}] }
         allowed { return "You allowed: [string tolower [guest::Words $right] 0 0]" }
         refused { return [Wanted $right] }
-        forbidden { return "You switched off: [string tolower [guest::Words $right] 0 0]" }
+        forbidden { return "You turned off: [string tolower [guest::Words $right] 0 0]" }
     }
     set words [dict getdef {
         read-boat "Read:" write-boat "Gave the boat:" read-ships "Read the ships around you" write-ships "Added ships"

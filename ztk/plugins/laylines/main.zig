@@ -37,7 +37,7 @@ fn draw() void {
     const known = boat.position(&p).len == 2 and boat.healthOf(place) == .good;
     if (!known or boat.healthOf(wind) != .good) {
         for (&lines) |*l| l.hide();
-        return boat.status("main", .waiting, if (known) "It waits for the wind" else "It waits for the position");
+        return boat.status("main", .waiting, if (known) "Waiting for the wind" else "Waiting for the position of your boat");
     }
     const from = boat.value(wind);
     // Where the bow points, or where the boat goes when it has no compass.

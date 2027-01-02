@@ -49,8 +49,8 @@ finger, and a card stays open. The card follows the ship.
 | Last report | How long since the ship last sent its position. |
 
 The two rows about the pass need the position and the course of your own boat. When
-your boat moves and its course is missing, the chart shows "No own course: no collision
-alarm". When the ship is past its nearest point, the card shows "moves away" in their
+your boat moves and its course is missing, the chart shows "No collision alarm: your boat
+has no course". When the ship is past its nearest point, the card shows "moves away" in their
 place. A ship that is under way and sends no course has an unknown pass, and never
 "moves away".
 

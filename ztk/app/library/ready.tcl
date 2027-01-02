@@ -266,7 +266,7 @@ proc ready::Read {} {
         hud::working ready ""
         # A stop keeps the charts that are ready.
         if {$from eq "noaa"} {
-            if {$state eq "failed" && [page::at] ne "Waters"} { screen::note "The charts from NOAA did not come. [noaa::Sentence [dict get $p reason]]" 1 }
+            if {$state eq "failed" && [page::at] ne "Waters"} { screen::note "The charts from NOAA could not be downloaded. [noaa::Sentence [dict get $p reason]]" 1 }
         } elseif {$state eq "failed"} {
             Refused [dict get $p path] [dict get $p reason]
         }

@@ -383,8 +383,8 @@ proc plugin::List {} {
     variable all
     Watch
     page::say "Plugins add things to the chart or read your instruments."
-    if {$all eq "" && $::package::changed eq "" && $::package::lost eq ""} { page::say "This app has no plugins." }
-    dict for {path name} $::package::changed { page::to $name "Its file changed after you installed it. It does not run before you say yes again." Changed [list plugin::Offer $path] }
+    if {$all eq "" && $::package::changed eq "" && $::package::lost eq ""} { page::say "Lookout has no plugins." }
+    dict for {path name} $::package::changed { page::to $name "Its file changed after you installed it. It stays off until you allow it again." Changed [list plugin::Offer $path] }
     dict for {id about} $::package::lost { page::to [lindex $about 0] "It does not run. [Line [lindex $about 1]]" Stopped [list plugin::See $id] }
     foreach p $all {
         lassign [Works $p] word sign why
@@ -447,7 +447,7 @@ proc plugin::Lost {id} {
     variable sure
     if {![dict exists $::package::lost $id]} { page::say "This plugin is not there any more."; return }
     page::state State "It does not run. [Line [lindex [dict get $::package::lost $id] 1]]" Stopped bad
-    page::say "Install it again from its file, and it has its settings as before."
+    page::say "Install it again from its file. Its settings are kept."
     page::buttons [list [list "Install a plugin…" plugin::Choose main]]
     page::buttons [list [list [expr {$sure ? "Yes, uninstall it" : "Uninstall"}] [list plugin::Leave $id]]]
     page::say "Its settings go too."

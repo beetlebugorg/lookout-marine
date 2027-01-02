@@ -111,10 +111,10 @@ test guide-8 {a plugin in Tcl keeps its connections with lookout::links, as one 
     dialed 3
     lappend all [lindex [asked tcp] end 1] [llength [asked tcp]]
     guest::Choose $::source connections [list [dict replace $item enabled 0]]
-    lappend all [soon {waiting {It is off}} { stated a }]
+    lappend all [soon {waiting Off} { stated a }]
     guest::Choose $::source connections {}
     lappend all [soon {waiting {It has no connection}} { stated main }] [dict exists $::guest::stopped $::source]
-} -cleanup { unplug; rename sounder ""; rename depths "" } -result {{10.0.0.5 10110} running {4.2 3.9} {running {2 msg/s}} {running {1 of 1 connected, 2 msg/s}} waiting 1.0 10.0.0.6 3 {waiting {It is off}} {waiting {It has no connection}} 0}
+} -cleanup { unplug; rename sounder ""; rename depths "" } -result {{10.0.0.5 10110} running {4.2 3.9} {running {2 msg/s}} {running {1 of 1 connected, 2 msg/s}} waiting 1.0 10.0.0.6 3 {waiting Off} {waiting {It has no connection}} 0}
 
 test guide-9 {the example of the tides keeps the answer, and says when none came} -setup {
     core::screen

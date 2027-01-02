@@ -129,7 +129,7 @@ pub fn Links(comptime P: type) type {
                 }
                 if (@hasDecl(P, "changed")) P.changed(l);
                 if (same) continue;
-                if (on) dial(l) else tell(l, .waiting, if (known) "It is off" else "It has no address");
+                if (on) dial(l) else tell(l, .waiting, if (known) "Off" else "No address yet");
             }
             for (&links) |*l| if (l.used and !l.seen) {
                 hang(l);

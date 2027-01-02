@@ -61,9 +61,9 @@ test guest-2 {it follows the wind, and an old wind looks old} -setup {
 } -body {
     set all {}
     wind 10 62; lappend all [soon {{19.4 kn} {from 062°}} says]
-    wind 10 62 lost; lappend all [soon {{19.4 kn} {An old wind}} says] [soon old { lindex [guest::bar org.example.wind] end }]
+    wind 10 62 lost; lappend all [soon {{19.4 kn} {Old wind data}} says] [soon old { lindex [guest::bar org.example.wind] end }]
     set all
-} -cleanup { page::close; drive::reset } -result {{{19.4 kn} {from 062°}} {{19.4 kn} {An old wind}} old}
+} -cleanup { page::close; drive::reset } -result {{{19.4 kn} {from 062°}} {{19.4 kn} {Old wind data}} old}
 
 test guest-3 {the plugin ends with its page} -setup { plugged phone wind {read-boat panel} } -body {
     set p [lindex $::guest::running 1]
@@ -197,7 +197,7 @@ test guest-7 {the plugins page asks for its rights one time, and then it opens} 
 test guest-8 {a switch takes a right away, and the next start knows it} -setup {
     plugged tablet wind {read-boat panel}
 } -body {
-    drive::click "Settings, and what it may do" -role button
+    drive::click "Settings and permissions" -role button
     drive::click "Read your instruments: position, heading, depth, wind." -role "check box"
     set all [list [dict get $::core::setup_guests rights org.example.wind read-boat]]
     drive::click Back
@@ -319,10 +319,10 @@ test guest-14 {the laylines come and go with the wind, and a setting moves them}
     plugin::Step org.example.laylines upwind_deg -1
     lappend all [soon "Upwind: 289° and 201°" { guest::Says org.example.laylines }] [soon 1 { drive::sees 44° }]
     wind 5 245 lost
-    lappend all [soon "It waits for the wind" { guest::Says org.example.laylines }]
+    lappend all [soon "Waiting for the wind" { guest::Says org.example.laylines }]
     # Both lines go.
     lappend all [soon 1 { regexp {^\{"set":\[\],"del":\["\d+","\d+"\]\}$} [drawn] }]
-} -cleanup { page::close; drive::reset } -result {{Upwind: 290° and 200°} {{polyline layline_port 2} {polyline layline_stbd 2}} 0.34 1 1 {Upwind: 289° and 201°} 1 {It waits for the wind} 1}
+} -cleanup { page::close; drive::reset } -result {{Upwind: 290° and 200°} {{polyline layline_port 2} {polyline layline_stbd 2}} 0.34 1 1 {Upwind: 289° and 201°} 1 {Waiting for the wind} 1}
 
 # 1 when a label or a button of the open page has this text
 proc shows {text {w .page}} {
@@ -573,10 +573,10 @@ test guest-29 {it dials again after the end, and a new name leaves the connectio
     dialed 3
     lappend all [lindex [asked tcp] end 1]
     guest::Choose org.beetlebug.nmea0183 connections {{id a name Mast host 10.0.0.6 port 10110 mmsi "" enabled 0}}
-    lappend all [soon {waiting {It is off}} { stated a }]
+    lappend all [soon {waiting Off} { stated a }]
     guest::Choose org.beetlebug.nmea0183 connections {}
-    lappend all [soon {waiting {It has no connection yet}} { stated main }] [stated a] [llength [asked tcp]]
-} -cleanup unplug -result {running {running {0 msg/s, your MMSI is not nine digits}} 1 waiting 10.0.0.6 {waiting {It is off}} {waiting {It has no connection yet}} {} 3}
+    lappend all [soon {waiting {No connection yet}} { stated main }] [stated a] [llength [asked tcp]]
+} -cleanup unplug -result {running {running {0 msg/s, your MMSI is not nine digits}} 1 waiting 10.0.0.6 {waiting Off} {waiting {No connection yet}} {} 3}
 
 test guest-45 {a GPS on another datum warns by its connection, and only good positions or its end put that away} -setup { gateway } -body {
     set tokyo {$GPDTM,TOY,,0.19,S,0.25,E,0.0,W84}
@@ -653,15 +653,15 @@ test guest-34 {a ship on a collision course is red and rings one time, and one t
     under_way
 } -body {
     hear_ships $::comes {899000002 "" 39.02 -76.01 5 0 NaN 1}
-    set all [list [soon "2 targets, 1 in CPA alarm" says_ships] [rang] [found]]
+    set all [list [soon "2 ships, 1 with an alarm" says_ships] [rang] [found]]
     soon 5 { llength [scene] }
     lappend all [lmap s [scene] { lindex $s 2 }]
     # The same news once more is no new alarm.
     hear_ships $::comes
-    lappend all [soon "1 targets, 1 in CPA alarm" says_ships] [llength [rang]] [soon 3 { llength [scene] }]
+    lappend all [soon "1 ship, 1 with an alarm" says_ships] [llength [rang]] [soon 3 { llength [scene] }]
     # The list and the alarm find its sign.
     lappend all [string match plugin:org.beetlebug.ais/* [guest::Ship 899000001]] [guest::Ship 899000002]
-} -cleanup unplug -result {{2 targets, 1 in CPA alarm} {{cpa:899000001:899000001 alarm {ANNE is closing inside your CPA limit}}} {{899000001 3} {899000002 0}} {{target 1.7 2} {target_danger 1.7 2} {target_danger 1.7 2} {target 0.0} {target 180.0}} {1 targets, 1 in CPA alarm} 1 3 1 {}}
+} -cleanup unplug -result {{2 ships, 1 with an alarm} {{cpa:899000001:899000001 alarm {ANNE is closing inside your CPA limit}}} {{899000001 3} {899000002 0}} {{target 1.7 2} {target_danger 1.7 2} {target_danger 1.7 2} {target 0.0} {target 180.0}} {1 ship, 1 with an alarm} 1 3 1 {}}
 
 test guest-35 {an old ship that was dangerous stays red with no lines, and its card has the words of the ruling} -setup {
     source_on ais none {} alarm
@@ -682,22 +682,22 @@ test guest-36 {what makes the alarm silent stands on the chart: no course of the
 } -body {
     boat {state none}
     hear_ships $::comes
-    set all [list [soon "1 targets, no own position: no CPA" says_ships]]
+    set all [list [soon "1 ship. No collision alarm: your boat has no position" says_ships]]
     # A GPS that sends each 9 seconds: its place counts for 10, and no longer. The core gives
     # no place with "lost", so it is the last good one, and never that of an older report.
-    foreach {age came want} {8 8 "1 targets, 0 in CPA alarm" 11 11 "1 targets, no own position: no CPA" 8 8 "1 targets, 0 in CPA alarm" 8 60 "1 targets, no own position: no CPA"} {
+    foreach {age came want} {8 8 "1 ship, 0 with an alarm" 11 11 "1 ship. No collision alarm: your boat has no position" 8 8 "1 ship, 0 with an alarm" 8 60 "1 ship. No collision alarm: your boat has no position"} {
         set ::guest::place [list [expr {[clock milliseconds] - 1000 * $came}] -76 39]
         boat [list state lost age $age] speedOverGround 5 courseOverGroundTrue 90
         lappend all [soon $want says_ships]
     }
     boat {state live age 0 lon -76 lat 39} speedOverGround 5
-    lappend all [soon "No own course: no collision alarm" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang]
+    lappend all [soon "No collision alarm: your boat has no course" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang]
     guest::Choose org.beetlebug.ais cpa_alarm 0
     under_way
-    lappend all [soon "1 targets, alarms off" says_ships] [rang]
+    lappend all [soon "1 ship, collision alarm off" says_ships] [rang]
     guest::Choose org.beetlebug.ais cpa_alarm 1
-    lappend all [soon "1 targets, 1 in CPA alarm" says_ships] [llength [rang]]
-} -cleanup unplug -result {{1 targets, no own position: no CPA} {1 targets, 0 in CPA alarm} {1 targets, no own position: no CPA} {1 targets, 0 in CPA alarm} {1 targets, no own position: no CPA} {No own course: no collision alarm} notice {} {1 targets, alarms off} {} {1 targets, 1 in CPA alarm} 1}
+    lappend all [soon "1 ship, 1 with an alarm" says_ships] [llength [rang]]
+} -cleanup unplug -result {{1 ship. No collision alarm: your boat has no position} {1 ship, 0 with an alarm} {1 ship. No collision alarm: your boat has no position} {1 ship, 0 with an alarm} {1 ship. No collision alarm: your boat has no position} {No collision alarm: your boat has no course} notice {} {1 ship, collision alarm off} {} {1 ship, 1 with an alarm} 1}
 
 test guest-56 {the page says how each ship passes, and a number that nobody sent makes no pass} -setup {
     source_on ais none {} alarm
@@ -816,16 +816,16 @@ test guest-44 {the first fault of the ships stands on the chart before all other
     proc guest::Works {id} {}
 } -body {
     hear_ships $::comes
-    set all [list [soon "1 targets, 1 in CPA alarm" says_ships] [lindex [hud::Status] 0]]
+    set all [list [soon "1 ship, 1 with an alarm" says_ships] [lindex [hud::Status] 0]]
     guest::Fault org.beetlebug.ais "wasm trap: unreachable"
     update
     lappend all [lindex [hud::Status] 0]
     lappend all [soon "Old charts can miss a danger" { lindex [hud::Status] 0 }] [says_ships]
     boat {state live age 0 lon -76 lat 39} speedOverGround 5
-    soon "No own course: no collision alarm" says_ships
+    soon "No new collision alarm: your boat has no course" says_ships
     plugin::Hear; update
     lappend all [lindex [hud::Status] 0]
-} -cleanup { proc guest::Works {id} $was; set ::guest::pauses {1000 5000 30000}; hud::status old ""; hud::status silent ""; unplug } -result {{1 targets, 1 in CPA alarm} {Old charts can miss a danger} {AIS stopped: no alarm from it now} {Old charts can miss a danger} {1 targets, 1 in CPA alarm} {No own course: no collision alarm}}
+} -cleanup { proc guest::Works {id} $was; set ::guest::pauses {1000 5000 30000}; hud::status old ""; hud::status silent ""; unplug } -result {{1 ship, 1 with an alarm} {Old charts can miss a danger} {AIS stopped: no alarm from it now} {Old charts can miss a danger} {1 ship, 1 with an alarm} {No new collision alarm: your boat has no course}}
 
 test guest-39 {an alarm that the core has no room for tries again, and the end of its reason ends that} -setup {
     bare {rights alarm}
@@ -855,8 +855,8 @@ test guest-40 {a plugin with no right to raise an alarm says so on the chart} -s
     under_way
 } -body {
     hear_ships $::comes
-    list [soon "Ships cannot raise an alarm" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang] [found]
-} -cleanup unplug -result {{Ships cannot raise an alarm} notice {} {}}
+    list [soon "No collision alarm: AIS may not raise alarms" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang] [found]
+} -cleanup unplug -result {{No collision alarm: AIS may not raise alarms} notice {} {}}
 
 test guest-41 {what a plugin did, and what it was not allowed, goes into the record} -setup {
     set ::record::counts {}

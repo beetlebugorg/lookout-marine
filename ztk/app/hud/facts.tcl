@@ -137,16 +137,16 @@ proc facts::Lines {} {
         set text "1:[Thousands $scale]"
         set now [::lookout::chart scale]
         if {$now > 0 && $scale / double($now) >= 1.5} { append text ", shown [string map {.0 ""} [format %.1f [expr {$scale / double($now)}]]] times larger now" }
-        lappend out "Made for" $text
+        lappend out Scale $text
     }
     set edition [dict get $known edition]
     if {$edition > 0} { lappend out Edition "$edition[expr {[dict get $known update] > 0 ? ", update [dict get $known update]" : ""}]" }
     if {![catch { clock scan [dict get $known issued] -format %Y%m%d } day] && [dict get $known issued] ne ""} { lappend out Issued "[Day $day], [Old $day]" }
     if {[dict get $known loaded] > 0} { lappend out "On this device" "since [Day [dict get $known loaded]]" }
     switch [dict get $known newer] {
-        none { lappend out "Newer one" None }
-        here { lappend out "Newer one" "Yes, load it under Charts" }
-        behind { lappend out "Newer one" "NOAA has one. You can load it here soon" }
+        none { lappend out "New edition" None }
+        here { lappend out "New edition" "Yes, download it in Charts" }
+        behind { lappend out "New edition" "NOAA has one. You can download it here soon" }
     }
     return $out
 }
@@ -157,7 +157,7 @@ proc facts::Checked {} {
     variable known
     switch [dict get $known from] {
         list { return [list "Checked on [Day [dict get $known at]]" "The same file as at NOAA" 1] }
-        app { return [list "Loaded from NOAA" "Not compared with our signed list" 0] }
+        app { return [list "Downloaded from NOAA" "Not compared with our signed list" 0] }
         default { return [list "Not from our list" "You added this chart, and Lookout did not check it" 0] }
     }
 }
@@ -233,7 +233,7 @@ proc facts::Say {w text class row pady} {
 }
 proc facts::Web {} {
     variable page
-    if {[catch { ztcl::open $page }]} { screen::note "This device opened no browser. The page is at $page" 1 }
+    if {[catch { ztcl::open $page }]} { screen::note "Can't open a browser. The page is at $page" 1 }
 }
 
 # The lines break at the width of the card (screen::layout).

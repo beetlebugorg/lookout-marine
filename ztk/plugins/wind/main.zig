@@ -100,7 +100,7 @@ fn wind() void {
     // An old number is pale, as in the numbers of the boat.
     tk.setColor(strong, .foreground, boat.colorOf(if (live) .ink else .soft));
     tk.setStr(strong, .text, if (health == .none) "\u{2013} \u{2013}" else boat.inWords(speed, .meters_per_second, &room));
-    if (!live) return tk.setStr(from, .text, if (health == .none) "No wind yet" else "An old wind");
+    if (!live) return tk.setStr(from, .text, if (health == .none) "No wind yet" else "Old wind data");
     const a = boat.value(from_path);
     tk.itemCoordsSet(dial, hand, &(at(a, ring) ++ at(a, 54)));
     tk.itemCoordsSet(dial, head, &(at(a - 11, 70) ++ at(a, 48) ++ at(a + 11, 70)));

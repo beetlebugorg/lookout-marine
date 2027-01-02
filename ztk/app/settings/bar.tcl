@@ -7,7 +7,7 @@ namespace eval bar {
         chart "A tap shows other charts"
         scale "A tap sets another scale"
         ships "A tap shows all ships"
-        light "A tap goes to the next colors"
+        light "A tap changes between day, dusk, and night"
         north "Comes back when the chart is turned"
     }
 }

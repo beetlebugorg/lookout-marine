@@ -304,7 +304,7 @@ proc online::One {url} {
     set none [expr {$image eq "" ? [lindex [dict get $::online::pictures [list $url large]] 1] : ""}]
     page::Set $w.picture [dict get {"" "" ask "" busy "" pending "Making a preview…" none "No preview here"} $none]
     if {$active} { page::state "Shown now" "" "" good } else { page::buttons [list [list "Show this chart" [list online::Select $url] main]] }
-    if {[dict exists $drawn $url]} { page::say "The picture is a made-up harbor.[expr {$active ? "" : " The true chart loads when you choose it."}]" }
+    if {[dict exists $drawn $url]} { page::say "The picture is an example, not a real harbor.[expr {$active ? "" : " The real chart loads when you choose it."}]" }
     Problem $s
     page::say "Not for navigation. Depths and marks can be missing, old, or wrong. Lookout does not correct them."
     page::state "Source" $url "" none

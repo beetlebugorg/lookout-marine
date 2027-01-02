@@ -9,9 +9,9 @@
   "settings": [
     {
       "key": "servers", "label": "Signal K servers", "group": "Signal K servers", "page": "connections", "kind": "list", "max": 8,
-      "add": "Add Server",
+      "add": "Add server",
       "empty": "No servers yet.",
-      "footer": "A Signal K server sends the whole boat as one stream of updates on port 8375. Give its address, and everything turned on here feeds the same chart.",
+      "footer": "Enter the address of your server. All servers that are on feed the same chart.",
       "switch": "enabled",
       "services": [{"type": "_signalk-ws._tcp", "values": {"websocket": 1}}],
       "fields": [

@@ -152,7 +152,7 @@ The last lines tell what Lookout knows of the file:
 | It shows | What it means |
 |---|---|
 | **Checked on** a day | Lookout compared the file with a signed list, and it is the same file as at NOAA. |
-| **Loaded from NOAA** | Lookout loaded it, and did not compare it with the list. |
+| **Downloaded from NOAA** | Lookout downloaded it, and did not compare it with the list. |
 | **Not from our list** | You added this chart yourself. |
 
 ## Getting new editions

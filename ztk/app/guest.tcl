@@ -211,7 +211,7 @@ proc guest::Words {right {id ""} {plugin ""}} {
         if {$right eq "udp"} { set hosts [lmap h $hosts { string cat "port $h" }] }
         return "[dict get $reach $right] [join [lmap h $hosts { expr {$h eq "local" ? "the network of your boat" : $h} }] {, }]"
     }
-    return "Something that this version of the app does not know: $right"
+    return "Something this version of Lookout does not know: $right"
 }
 
 proc guest::Question {id} {
@@ -219,7 +219,7 @@ proc guest::Question {id} {
     page::head "It wants to"
     if {[dict get $all $id rights] eq ""} { page::say "None needed." }
     foreach right [dict get $all $id rights] { page::state [Words $right $id] "" "" none }
-    page::say "It cannot read your files, and it reaches no other app. You can switch each of these off later."
+    page::say "It can't read your files or reach other apps. You can turn these off later."
     page::buttons [list {Cancel page::back} [list Allow [list guest::Answer $id] main]]
 }
 proc guest::Answer {id} {
@@ -249,7 +249,7 @@ proc guest::Page {id} {
     variable stopped
     if {[Stopped $id]} return
     lassign [page::own [list panel $id]] w new
-    if {[dict get $all $id rights] ne "" || [dict get $all $id settings] ne ""} { page::to "Settings, and what it may do" "" "" [list plugin::Look $id] }
+    if {[dict get $all $id rights] ne "" || [dict get $all $id settings] ne ""} { page::to "Settings and permissions" "" "" [list plugin::Look $id] }
     if {!$new} return
     frame $w.in -container 1 -height [dict get $all $id panel height]
     grid $w.in -sticky ew -padx 12
@@ -263,7 +263,7 @@ proc guest::Page {id} {
 proc guest::Stopped {id} {
     variable stopped
     if {![dict exists $stopped $id]} { return 0 }
-    page::state "[Name $id] had a fault" "It stopped, and the rest of the app goes on." Off bad
+    page::state "[Name $id] had a fault" "It stopped. The rest of Lookout still works." Off bad
     # Its author reads the error. For others it is only an error in its script.
     variable all
     if {[dict exists $all $id] && [dict get $all $id origin] eq "developer"} { page::say [dict get $stopped $id] }
@@ -516,7 +516,7 @@ proc guest::Mend {id} {
     if {$own} { screen::note [expr {$seen ? "" : "[Name $id] had a fault. Its page says why."}] }
     if {$n < [llength $pauses]} { after [lindex $pauses $n] [list guest::Return $id]; return 1 }
     if {$own || $seen} { return 0 }
-    screen::note "[Name $id] stopped and does not start again. You can start it on the page \"Plugins\"." 1
+    screen::note "[Name $id] stopped and stays off. Start it again in \"Plugins\"." 1
     return 0
 }
 proc guest::Return {id} {

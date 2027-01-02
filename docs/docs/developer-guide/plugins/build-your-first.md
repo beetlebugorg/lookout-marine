@@ -143,7 +143,7 @@ The boat is near Annapolis now, and the ring moves with it. To see both:
 1. Press **Boat** in the bar. The chart goes to the boat.
 2. Press **+** until the scale is about 1:50,000. From farther away, the ring is too small to see.
 3. Open **Settings**, **Plugins**, **Ring**. The panel says "The ring is 12 minutes away."
-4. Press **Settings, and what it may do**, and change **Distance**. The ring grows or shrinks at once.
+4. Press **Settings and permissions**, and change **Distance**. The ring grows or shrinks at once.
 
 **Use this only at your desk.** The position is not real. It goes when you close Lookout.
 

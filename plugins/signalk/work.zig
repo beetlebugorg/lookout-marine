@@ -30,7 +30,7 @@ const Links = lookout.Links(struct {
     pub const list = "servers";
     pub const address: []const []const u8 = &.{ "host", "port", "websocket" };
     pub const counts = "deltas";
-    pub const none = "It has no server yet";
+    pub const none = "No server yet";
     pub const State = Stream;
 
     pub fn changed(link: *Links.Link) void {

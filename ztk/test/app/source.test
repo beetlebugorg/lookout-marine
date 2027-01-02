@@ -249,10 +249,10 @@ test source-17 {two gateways are two sources, and the switch or the end of one l
     lappend all [llength [lsort -unique [lmap c [asked publish] { dict get [ztcl::json parse -null "" [lindex $c 1]] source }]]] [bows]
     # The person switches the second one off, and then it goes.
     set rows {a 1 b 0}; eval $choose
-    lappend all [soon {waiting {It is off}} { stated b }] [lindex [stated a] 0] [dict exists $guest::watches $source [lindex $handles 1]]
+    lappend all [soon {waiting Off} { stated b }] [lindex [stated a] 0] [dict exists $guest::watches $source [lindex $handles 1]]
     set rows {a 1}; eval $choose
     lappend all [soon "" { stated b }] [dict exists $guest::watches $source [lindex $handles 0]] [llength [asked tcp]]
-} -cleanup unplug -result {2 2 {100.0 200.0} {waiting {It is off}} running 0 {} 1 2}
+} -cleanup unplug -result {2 2 {100.0 200.0} {waiting Off} running 0 {} 1 2}
 
 # ---- A fault
 
@@ -294,5 +294,5 @@ test source-19 {the fourth fault in five minutes is the end, and a fault after f
     after 200 {set ::go 1}; vwait ::go
     # The core has other words for the last one.
     lappend all [lmap c [core::calls {guest close *}] { lindex $c end }]
-    lappend all [dict exists $guest::works $source] [regexp {stopped and does not start again} [.note.text cget -text]]
+    lappend all [dict exists $guest::works $source] [regexp {stopped and stays off} [.note.text cget -text]]
 } -cleanup { set guest::pauses $was; set guest::tries {}; set guest::stopped {}; screen::note ""; unplug } -result {1 1 1 1 1 {1 1 1 1 1 1 2} 0 1}

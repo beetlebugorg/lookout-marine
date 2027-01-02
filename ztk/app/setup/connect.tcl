@@ -51,7 +51,7 @@ proc connect::Page {} {
 proc connect::Position {linked} {
     switch [dict get [::lookout::boat position] state] {
         live { return {"Your boat is on the chart" good} }
-        lost { return {"It came, and then it stopped" bad} }
+        lost { return {"The position of your boat is lost" bad} }
     }
     list [expr {$linked ? "Connected, waiting for a position" : "Nothing connected yet"}] none
 }

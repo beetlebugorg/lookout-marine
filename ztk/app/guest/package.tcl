@@ -57,16 +57,16 @@ proc package::start {where} {
         } why options]} {
             puts stderr "plugin [file tail $path]: $why"
             # An error of the disk is no sentence for a person.
-            dict set faults [file normalize $path] [expr {[lindex [dict get $options -errorcode] 0] in {NONE ""} ? $why : "The app cannot read its file."}]
+            dict set faults [file normalize $path] [expr {[lindex [dict get $options -errorcode] 0] in {NONE ""} ? $why : "Lookout can't read its file."}]
         }
     }
     # The person said yes to each one in `agreed`, and trusts that it runs.
     foreach id [dict keys $::guest::agreed] {
         set path [file join $folder $id.lkplug]
         if {[dict exists $::guest::all $id] || [dict exists $changed $path]} continue
-        set why [expr {[file exists $path] ? [dict getdef $faults [file normalize $path] "The app cannot read its file."] : "Its file is gone."}]
+        set why [expr {[file exists $path] ? [dict getdef $faults [file normalize $path] "Lookout can't read its file."] : "Its file is gone."}]
         dict set lost $id [list [dict getdef $::guest::named $id $id] $why]
-        record::did $id stops "" [expr {[file exists $path] ? "the app could not use its file" : "its file is gone"}]
+        record::did $id stops "" [expr {[file exists $path] ? "Lookout could not use its file" : "its file is gone"}]
     }
 }
 
@@ -164,7 +164,7 @@ proc package::Check {plugin} {
     foreach key {version api} { if {![regexp {^\d{1,6}\.\d{1,6}\.\d{1,6}$} [dict get $plugin $key]]} { Wrong "\"$key\" has three numbers, such as 1.0.0" } }
     set wants [dict get $plugin api]
     if {[lindex [split $wants .] 0] != [lindex [split $api .] 0] || [::package vcompare $wants $api] > 0} {
-        return -code error "It is for version $wants of the plugin interface, and this app has $api."
+        return -code error "It needs version $wants of the plugin interface. This Lookout has $api."
     }
     set rights [dict getdef $plugin rights {}]
     if {![string is list $rights]} { Wrong "\"rights\" is a list" }
@@ -253,7 +253,7 @@ proc package::install {path} {
     set id [dict get $plugin id]
     set own [expr {[file tail $path] eq "manifest.json"}]
     if {!$own} {
-        if {$folder eq ""} { return -code error "This app has no folder for plugins." }
+        if {$folder eq ""} { return -code error "Lookout has no folder for plugins on this device." }
         file mkdir $folder
         set f [::open [file join $folder $id.new] wb]
         try { puts -nonewline $f $bytes } finally { close $f }

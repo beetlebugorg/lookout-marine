@@ -378,7 +378,7 @@ proc kept::Row {} {
 proc kept::Page {} {
     variable room
     variable most
-    page::say "The parts of online charts that you have seen stay on this device. They load faster, and they show without a network."
+    page::say "The parts you have seen stay on this device. They load faster, and show without a network."
     page::state "On this device" "At most [charts::Size $most]. The oldest parts go first." [Shown] none
     if {$room ni {"" 0}} { page::buttons {{"Remove them" {kept::Tell empty}}} }
 }

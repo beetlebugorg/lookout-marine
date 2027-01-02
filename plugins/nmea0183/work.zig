@@ -33,7 +33,7 @@ const max_line = 128;
 
 const Links = lookout.Links(struct {
     pub const list = "connections";
-    pub const none = "It has no connection yet";
+    pub const none = "No connection yet";
     pub const State = Stream;
 
     pub fn changed(link: *Links.Link) void {

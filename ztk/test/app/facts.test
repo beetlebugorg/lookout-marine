@@ -65,7 +65,7 @@ test facts.show-1 {a press shows what is known, and the way back leads to the ca
     set out [list [says] [.goto.view.facts.word cget -text] [winfo exists .goto.view.facts.web]]
     drive::click Back
     lappend out [choose::shown]
-} -result {{{Made for} 1:12,000 Edition {12, update 3} Issued {14 November 2025} {On this device} {since 17 December 2025} {Newer one} None} {Checked on 17 December 2025} 1 1}
+} -result {{Scale 1:12,000 Edition {12, update 3} Issued {14 November 2025} {On this device} {since 17 December 2025} {New edition} None} {Checked on 17 December 2025} 1 1}
 
 test facts.show-2 {a chart of a person says only what is known, and that nobody checked it} -body {
     bar 1280x800 $mine
@@ -79,10 +79,10 @@ test facts.show-3 {a chart shown larger than it was made for says so, and a newe
     foreach {scale newer} {6000 here 4800 behind 12000 none 40000 {}} {
         bar 1280x800 [dict replace $checked newer $newer] scale $scale
         facts::show
-        lappend out [dict get [says] "Made for"] [dict getdef [says] "Newer one" -]
+        lappend out [dict get [says] Scale] [dict getdef [says] "New edition" -]
     }
     set out
-} -result {{1:12,000, shown 2 times larger now} {Yes, load it under Charts} {1:12,000, shown 2.5 times larger now} {NOAA has one. You can load it here soon} 1:12,000 None 1:12,000 -}
+} -result {{1:12,000, shown 2 times larger now} {Yes, download it in Charts} {1:12,000, shown 2.5 times larger now} {NOAA has one. You can download it here soon} 1:12,000 None 1:12,000 -}
 
 test facts.show-4 {it stands on the bar, in the window, and no line is cut, on each screen} -body {
     set out {}
@@ -184,7 +184,7 @@ test facts.other-5 {news of NOAA with the same answer moves nothing, and a newer
     set ::core::origin [dict replace $checked newer here]
     core::tell Noaa
     drive::Settle
-    lappend out [dict get [says] "Newer one"]
-} -result {.goto.close {Checked on 17 December 2025} {Yes, load it under Charts}}
+    lappend out [dict get [says] "New edition"]
+} -result {.goto.close {Checked on 17 December 2025} {Yes, download it in Charts}}
 
 cleanupTests

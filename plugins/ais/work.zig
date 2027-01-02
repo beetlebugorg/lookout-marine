@@ -370,7 +370,7 @@ fn say() void {
     // The person trusts an alarm that cannot ring.
     if (refused) {
         now = .notice;
-        words = "Ships cannot raise an alarm";
+        words = "No collision alarm: AIS may not raise alarms";
     }
     if (now == said_state and std.mem.eql(u8, words, said_buf[0][0..said_len])) return;
     said_state = now;

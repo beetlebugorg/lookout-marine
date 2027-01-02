@@ -141,7 +141,7 @@ test record-9 {with no room to write, the plugins go on and the page says it} -s
     record::did org.example.a did draw ""
     page::open Record org.example.a
     drive::Settle
-    list [expr {$::record::fault ne ""}] [says "The app cannot write the record"]
+    list [expr {$::record::fault ne ""}] [says "Lookout can't save the record"]
 } -cleanup { page::close; drive::reset } -result {1 1}
 
 test record-10 {what a plugin writes names what it uses, and never a value or a password} -setup fresh -body {
@@ -197,7 +197,7 @@ test record-12 {the page has what was not allowed first, in the words of a sailo
     while {$::record::found eq "" && [clock milliseconds] < $::until} { after 5; update }
     drive::Settle
 } -body {
-    list [lmap text {"The record is whole" "It wanted this, and the app said no" "Connect to instruments" "Read: speed over ground" "Got data from the network of your boat" "Drew on the chart"} { says $text }]
+    list [lmap text {"The record is whole" "Refused by Lookout" "Connect to instruments" "Read: speed over ground" "Got data from the network of your boat" "Drew on the chart"} { says $text }]
 } -cleanup { page::close; drive::reset } -result {{1 1 1 1 1 0}}
 
 file delete -force $folder

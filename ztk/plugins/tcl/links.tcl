@@ -70,7 +70,7 @@ proc lookout::LinksSet {} {
         }
         LinkCall -changed $id
         if {$same} continue
-        if {$on} { LinkDial $id } else { status $id waiting [expr {$known ? "It is off" : "It has no address"}] }
+        if {$on} { LinkDial $id } else { status $id waiting [expr {$known ? "Off" : "No address yet"}] }
     }
     foreach id [dict keys $links] {
         if {$id in $items} continue

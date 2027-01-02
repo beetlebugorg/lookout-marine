@@ -54,7 +54,7 @@ test online.example-1 {a chart of the app always has its drawn picture, and the 
     set look {
         set w [winfo parent [drive::find "Example picture of a chart"]]
         lappend out [asks] [image width [$w.picture cget -image]] [$w.picture cget -anchor]
-        foreach more {{} { The true chart loads when you choose it.}} { lappend out [drive::sees "The picture is a made-up harbor.$more"] }
+        foreach more {{} { The real chart loads when you choose it.}} { lappend out [drive::sees "The picture is an example, not a real harbor.$more"] }
     }
     set out {}
     eval $look

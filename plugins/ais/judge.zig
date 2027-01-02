@@ -360,8 +360,9 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
         pub const Report = struct { state: State, text: []const u8 };
 
         /// One line about the picture. Silence that a mariner chose has to look different from
-        /// silence that is broken, so it says "alarms off" while the switch is off. No own position
-        /// outranks both: there is no CPA to be silent about.
+        /// silence that is broken, so it says "collision alarm off" while the switch is off. No own
+        /// position outranks both: there is no CPA to be silent about. A ship that had its alarm
+        /// before keeps it, so the line then says that no new one can come.
         ///
         /// `heard` is how many ships Lookout has, and `all` the ones that came here. A `notice`
         /// stands on the chart, and not only on the page of the plugin.
@@ -375,9 +376,9 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
                     if (known(t)) hidden += 1;
                     continue;
                 }
-                if (!g.placed) continue;
                 // The line is about ships. A beacon has an alarm of its own, or is in a test.
-                if (!t.aton and g.in_gate and distress.kind(t.mmsi) == null) danger += 1;
+                if (!g.placed or t.aton or distress.kind(t.mmsi) != null) continue;
+                if (g.in_gate) danger += 1;
                 drawn += 1;
             }
             const own = boat.state();
@@ -388,22 +389,23 @@ pub fn Judge(comptime Target: type, comptime Host: type) type {
             // that something is left out.
             var room: [32]u8 = undefined;
             const rest = if (hidden > 0) std.fmt.bufPrint(&room, ", {d} slow hidden", .{hidden}) catch "" else "";
+            const ships = if (drawn == 1) "ship" else "ships";
+            const none = if (danger > 0) "No new collision alarm" else "No collision alarm";
+            const lacks = if (boat.at != null) "course" else "position";
             // Silence that nobody chose comes before all: the picture is as it was minutes ago.
             if (silence(all)) |minutes| return say(buf, .notice, "No ships heard for {d} min", .{minutes});
             // Ships that are left out come next: one that the mariner sees from the boat and not
             // here is the same silence. A slow ship that the mariner hides is not one of them.
             const kept = all.len - left_out;
-            if (heard > kept) return say(buf, .notice, "Only {d} of {d} ships shown{s}{s}", .{
-                kept,
-                heard,
-                rest,
-                if (lost) ", no own course: no collision alarm" else if (own == null) ", no own position: no CPA" else if (!set.cpa_alarm) ", alarms off" else "",
-            });
-            if (lost) return say(buf, .notice, "No own course: no collision alarm", .{});
-            if (own == null) return say(buf, .degraded, "{d} targets, no own {s}: no CPA{s}", .{ drawn, if (boat.at != null) "course" else "position", rest });
-            if (!set.cpa_alarm) return say(buf, .running, "{d} targets, alarms off{s}", .{ drawn, rest });
-            if (boat.sog_mps == null) return say(buf, .degraded, "{d} targets, {d} in CPA alarm, no own speed: we count as at rest{s}", .{ drawn, danger, rest });
-            return say(buf, .running, "{d} targets, {d} in CPA alarm{s}", .{ drawn, danger, rest });
+            if (heard > kept) {
+                if (own == null) return say(buf, .notice, "Only {d} of {d} ships shown{s}. {s}: your boat has no {s}", .{ kept, heard, rest, none, lacks });
+                return say(buf, .notice, "Only {d} of {d} ships shown{s}{s}", .{ kept, heard, rest, if (set.cpa_alarm) "" else ", collision alarm off" });
+            }
+            if (lost) return say(buf, .notice, "{s}: your boat has no course", .{none});
+            if (own == null) return say(buf, .degraded, "{d} {s}{s}. {s}: your boat has no {s}", .{ drawn, ships, rest, none, lacks });
+            if (!set.cpa_alarm) return say(buf, .running, "{d} {s}{s}, collision alarm off", .{ drawn, ships, rest });
+            if (boat.sog_mps == null) return say(buf, .degraded, "{d} {s}, {d} with an alarm{s}. Your boat sends no speed, so it counts as lying still", .{ drawn, ships, danger, rest });
+            return say(buf, .running, "{d} {s}, {d} with an alarm{s}", .{ drawn, ships, danger, rest });
         }
 
         fn say(buf: []u8, state: State, comptime fmt: []const u8, args: anytype) Report {
