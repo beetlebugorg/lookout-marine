@@ -5,6 +5,8 @@ source [file join [file dirname [file normalize [info script]]] screen.tcl]
 
 proc live {value} { dict create value $value age 0.4 state live }
 set all [dict create navigation.speedOverGround [live 2.7] navigation.courseOverGroundTrue [live 335] navigation.headingTrue [live 331] environment.depth.belowTransducer [live 6.9] environment.wind.speedTrue [live 6.2] environment.wind.directionTrue [live 240] navigation.speedThroughWater [live 2.4] environment.water.temperature [live 294.2]]
+# A vessel in alarm with the longest words
+set person [list id 9 at {-76.45 38.95} cells [list "" 972899001 18000 45 0 "" "" unknown alarm 840]]
 proc bar {size args} { screen_on computer {*}$args; set ::core::values $::all; wm geometry . $size; core::tell Boat; drive::Settle; focus .chart }
 proc box {w} { list [winfo rootx $w] [winfo rooty $w] [expr {[winfo rootx $w] + [winfo width $w]}] [expr {[winfo rooty $w] + [winfo height $w]}] }
 proc middle {w} { lassign [box $w] x y r b; list [expr {($x + $r) / 2}] [expr {($y + $b) / 2}] }
@@ -819,6 +821,91 @@ test bar.sides-4 {north that a person took out comes back on a turned chart, and
     drive::Settle
     lappend out [winfo ismapped .compass]
 } -cleanup { hud::chosen {} } -result {0 1 {} 0}
+test bar.sides-5 {in a small window with a ship, the zoom buttons at a side wait for one of 768 points, so nothing is cut or lies on another part, and the speed stays} -body {
+    set out {}
+    foreach width {680 700 740 768 820} {
+        foreach value {2.7 old} {
+            bar ${width}x560 table [list $::person]
+            set ::ships::patience 0
+            dict set ::core::values ais.reports {value 3 age 4 state live}
+            if {$value eq "old"} { dict set ::core::values navigation.speedOverGround {value 2.7 age 75 state lost} }
+            foreach mine {{r-zoom ships} {l-zoom ships} {speed r-zoom ships} {speed depth light l-zoom ships chart} {speed light l-north l-zoom r-goto r-boat ships chart} {speed goto boat r-zoom ships} {speed r-zoom ships nowords}} {
+                hud::chosen $mine
+                core::tell Boat
+                ships::Look
+                drive::Settle
+                foreach x [crowded] { lappend out "$width $value $mine: $x" }
+                if {"speed" ni [signs] || [lindex [signs] end] ne "settings"} { lappend out "$width $value $mine: [signs]" }
+                if {[winfo ismapped .bar.numbers.zoom] != ($width >= 768) || [change::Waits zoom] != ($width < 768)} { lappend out "$width $value $mine: the zoom is [winfo ismapped .bar.numbers.zoom] and waits [change::Waits zoom]" }
+            }
+        }
+    }
+    join $out \n
+} -cleanup { hud::chosen {} } -result {}
+test bar.sides-6 {zoom buttons that wait for a wider window are in the tray, keep their side when another button moves, and come back there} -body {
+    bar 690x560 table [list $::person] setup_bar l-zoom,ships
+    set ::ships::patience 0
+    dict set ::core::values ais.reports {value 3 age 4 state live}
+    core::tell Boat
+    ships::Look
+    drive::Settle
+    change::show
+    drive::Settle
+    set out [list [change::Waits zoom] [change::In zoom] [winfo ismapped .tray.all.zoom]]
+    hud::put boat l 0
+    drive::Settle
+    change::done
+    wm geometry . 1280x800
+    drive::Settle
+    lappend out [change::Waits zoom] [change::In zoom] [expr {[lsearch -exact [signs] zoom] in {0 1}}] [crowded]
+} -cleanup { change::done; hud::chosen {} } -result {1 0 1 0 1 1 {}}
+test bar.sides-7 {north that is back for a turned chart only goes again, also when a person moved another button in between} -body {
+    set out {}
+    foreach size {390x844 1280x800} {
+        bar $size
+        change::Take north
+        set ::core::view {-76.4767 38.9763 14 40}
+        core::tell View
+        drive::Settle
+        lappend out [winfo ismapped .compass]
+        hud::put boat l 0
+        drive::Settle
+        lappend out [winfo ismapped .compass]
+        set ::core::view {-76.4767 38.9763 14 0}
+        core::tell View
+        drive::Settle
+        lappend out [winfo ismapped .compass] [lindex [hud::sides] 0 0]
+        hud::chosen {}
+    }
+    set out
+} -cleanup { set ::core::view {-76.4767 38.9763 14 0}; core::tell View; hud::chosen {} } -result {1 1 0 boat 1 1 0 boat}
+test bar.sides-8 {a button between two numbers is there again after another one moved in a narrow window, and a bar that an older version wrote has no hole} -body {
+    bar 390x844
+    hud::chosen {speed goto depth}
+    hud::put boat l 0
+    drive::Settle
+    set out [list [::lookout::setup bar]]
+    wm geometry . 1280x800
+    drive::Settle
+    lappend out [lsearch -all -inline -regexp [signs] {^(speed|goto|depth)$}] [crowded]
+    hud::chosen {speed goto depth l-goto l-north r-boat}
+    drive::Settle
+    lappend out $::hud::cells [hud::sides]
+} -cleanup { hud::chosen {} } -result {speed,goto,depth,l-boat,r-north {speed goto depth} {} {speed depth} {{goto north} boat}}
+test bar.sides-9 {a button between two numbers keeps its place when a person puts a number into a narrow window, moves it, or takes it out} -body {
+    bar 390x844
+    hud::chosen {goto speed boat depth}
+    change::show
+    drive::Settle
+    set out {}
+    foreach step {{Add wind} {Add wind 0} {Take speed} {Take wind} {Add boat 0}} {
+        change::[lindex $step 0] {*}[lrange $step 1 end]
+        drive::Settle
+        lappend out [hud::chosen]
+    }
+    change::Keep {}
+    lappend out [hud::chosen]
+} -cleanup { change::done; hud::chosen {} } -result {{goto speed boat depth wind} {goto wind speed boat depth} {goto wind boat depth} {goto boat depth} {goto boat depth} {}}
 test bar.right-1 {the position is at the left edge and the settings at the right one at each width, whatever a person put in the bar, and the zoom buttons stand beside "Go to" when they are last} -body {
     set bad {}
     foreach size {700x700 1000x800 1400x900 2560x1300} {
@@ -916,7 +1003,6 @@ proc heights {sizes} {
     }
     return $out
 }
-set person [list id 9 at {-76.45 38.95} cells [list "" 972899001 18000 45 0 "" "" unknown alarm 840]]
 test bar.high-1 {no widget changes the height of the bar in a wide window: alone and all together, with no value and with the longest} -body {
     heights {800x480 820x1180 1024x600 1024x768 1280x800 1450x900 1920x1080}
 } -result {}

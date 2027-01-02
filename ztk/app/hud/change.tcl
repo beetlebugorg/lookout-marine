@@ -170,6 +170,15 @@ proc change::free {} { variable rested; expr {![on] && !$rested} }
 proc change::Now {} { return $::hud::cells }
 proc change::Keep {ids {marks -}} {
     if {$marks eq "-"} { set marks [expr {$ids eq "" ? "" : [hud::marks]}] }
+    # In a narrow window a button from between the numbers is at the foot, and no cell. It keeps
+    # its place behind the part that it follows.
+    if {$::hud::narrow && $ids ne ""} {
+        set last ""
+        foreach id [hud::chosen] {
+            if {$id in $::hud::moves && $id ni $ids} { set ids [linsert $ids [expr {[lsearch -exact $ids $last] + 1}] $id] }
+            if {$id in $ids} { set last $id }
+        }
+    }
     hud::chosen [concat $ids $marks]
     ships::Look
     after idle change::Fill
@@ -191,7 +200,7 @@ proc change::Push {id} {
     if {$id in $::hud::waits} { Keep [concat [lrange [Now] 0 end-1] $id [lindex [Now] end] [lsearch -all -inline -exact -not $::hud::waits $id]] }
 }
 # 1 when a person chose it and this window has no room for it
-proc change::Waits {id} { expr {$id in $::hud::waits || ($id eq "chart" && $::hud::nochart && "chart" in [hud::marks]) || ($id eq "scale" && "scale" in [hud::marks] && [winfo manager .bar.scale] eq "")} }
+proc change::Waits {id} { expr {$id in $::hud::waits || ($id eq "chart" && $::hud::nochart && "chart" in [hud::marks]) || ($id eq "zoom" && $::hud::zoomless) || ($id eq "scale" && "scale" in [hud::marks] && [winfo manager .bar.scale] eq "")} }
 proc change::Mark {id on} {
     set marks [lsearch -all -inline -not -regexp [hud::marks] "^(no)?$id$"]
     Keep [hud::chosen] [concat $marks [expr {!$on ? "no$id" : $id eq "fix" ? "" : $id}]]
