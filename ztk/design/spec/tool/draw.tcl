@@ -43,7 +43,7 @@ proc draw::device {z H ink} {
         }
     }
     # The clock and the battery, where the system shows them
-    if {[dict get $z clock]} { set clock [switch $what { island { list 62 39 [expr {$W - 62}] 17 } notch { list [expr {$x / 2 + 4}] 31 [expr {$W - $x / 2 - 4}] 15 } tablet { list 40 17 [expr {$W - 36}] 13 } default { list 44 [expr {$it / 2.0 + 5}] [expr {$W - 44}] 13 } }] }
+    if {[dict get $z clock]} { set clock [switch $what { island { list 62 39 [expr {$W - 62}] 17 } notch { list [expr {$x / 2 + 4}] 31 [expr {$W - $x / 2 - 4}] 15 } tablet { list 40 17 [expr {$W - 36}] 13 } default { list [expr {$what eq "hole" && $x < $W / 4 ? $x + $w + 24 : 44}] [expr {$it / 2.0 + 5}] [expr {$W - 44}] 13 } }] }
     if {[llength $clock]} {
         lassign $clock x y bx size
         append s "<text x='$x' y='$y' text-anchor='middle' style='font:600 ${size}px I;fill:$ink'>9:41</text><path stroke='$ink' stroke-width='1.5' d='M[expr {$bx - 12}] [expr {$y - 11}]h22a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3h-22a3 3 0 0 1 -3 -3v-5a3 3 0 0 1 3 -3z'/><path fill='$ink' d='M[expr {$bx - 12}] [expr {$y - 8}]h16v5h-16z'/>"

@@ -154,7 +154,7 @@ proc real::page {out name p kids size hand W H has} {
     set full [expr {[dict exists $p full] && [on $size [dict get $p full]]}]; set y 0; set foot $H
     if {[dict exists $p between]} {
         lassign [dict get $p between] top low
-        if {$full} { dict for {n b} $out { if {$n in [list $top $top-tab] || [dict get $b in] in [list $top $top-tab]} { dict unset out $n } }
+        if {$full} { dict for {n b} $out { if {$n eq $top || [dict get $b in] eq $top} { dict unset out $n } }
         } elseif {[dict exists $out $top]} { set y [dict get $out $top h] }
         if {[dict exists $out $low]} { set foot [dict get $out $low y] }
     }
@@ -255,7 +255,7 @@ proc real::mark {out name p kids size hand W H has} {
     lassign [dict get $p at] x y
     if {$hand ne "mouse"} {
         set top 0; set foot $H
-        dict for {n b} $out { if {[dict get $b kind] eq "bar"} { if {[dict get $b y]} { set foot [dict get $b y] } else { set top [expr {[dict get $b h] - ([dict exists $b fills] ? [dict get $b fills] : 0)}] } } }
+        dict for {n b} $out { if {[dict get $b kind] eq "bar"} { if {[dict get $b y]} { set foot [dict get $b y] } else { set top [dict get $b h] } } }
         set x [expr {$W / 2}]; set y [expr {($top + $foot) / 2}]
     }
     set in {}; set mid [expr {$all / 2}]

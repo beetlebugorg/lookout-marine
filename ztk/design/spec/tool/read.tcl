@@ -1,8 +1,8 @@
 # Reads the .spec files. A file is plain text: a line with no space before it begins a
 # part, and the lines with two spaces below it belong to it. Nothing in a file is run.
 namespace eval spec {
-    variable known {sign words more ink text side not only state when unless below belowink value end endink press then switch steps least choice at field done first second label unit age room width lines picture lead}
-    variable look {}; variable kinds {button row label card pair answers note number strip tag time battery}
+    variable known {sign words more ink text side not only state when unless below belowink value end endink press then switch steps least choice at field done first second label unit age room width lines picture lead fill}
+    variable look {}; variable kinds {button row label card pair answers note number strip tag}
 }
 
 proc spec::fail {file n why} { error "$file, line $n: $why" }

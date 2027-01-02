@@ -27,7 +27,7 @@ proc lookRules {} {
 # Is NAME a part of a bar, or of what hangs from one? It may use the glass beside the notch.
 proc onBar {boxes name} {
     set b [dict get $boxes $name]; set in [dict get $b in]
-    expr {[dict get $b kind] in {bar tab tag strip hang} && ![dict exists $b calm] || [dict exists $boxes $in] && [dict get $boxes $in kind] in {bar tab}}
+    expr {[dict get $b kind] in {bar tag strip hang} && ![dict exists $b calm] || [dict exists $boxes $in] && [dict get $boxes $in kind] eq "bar"}
 }
 # One picture of one moment: {FILE BOXES TEXTS W H}, and the rules that it must keep
 # With TALL the window is as high as its page needs, so that nothing of it is hidden.
@@ -41,7 +41,8 @@ proc take {screen size moment scheme {tall 0}} {
     lassign [real::build $want $W $H [expr {$moment eq "" || !$::chart ? "" : $scheme eq "day" ? "map-day" : "map-night"}]] boxes texts
     set png $::out/shots/$::base-[string map {{ } -} [dict get $screen name]]-$size-$moment-$scheme[expr {$tall ? "-tall" : ""}].png
     real::picture $png
-    set inset [dict get $z inset]; lassign $inset it ir ib il; set draw::over(shots/[file tail $png]) [draw::device $z $H [spec::color ink $scheme]]
+    # The system draws its clock in black or white, also at night. An app can't dim it.
+    set inset [dict get $z inset]; lassign $inset it ir ib il; set draw::over(shots/[file tail $png]) [draw::device $z $H [expr {$scheme eq "day" ? "#000000" : "#ffffff"}]]
     # What stays free of buttons: below the clock, and from each side to the first button of the bar.
     set off [expr {$il || $ir ? [lindex [lmap b [dict values $want] { if {![dict exists $b from]} continue; dict get $b from }] 0] : 0}]
     set draw::safe(shots/[file tail $png]) [list [expr {[dict get $z clock] ? $it : 0}] $off $ib $off]
@@ -89,7 +90,7 @@ proc everywhere {screen} {
             incr n; set boxes [real::layout $screen $size $moment]
             # A button with a fixed width never moves, whatever its neighbors say. On the narrowest
             # phone it may give up 4, when there is only one chart and so one button less.
-            dict for {- p} [dict get $screen parts] { dict for {c k} [dict get $p children] { if {[dict get $p kind] eq "bar" && [dict exists $k width] && [dict exists $boxes $c]} {
+            dict for {- p} [dict get $screen parts] { dict for {c k} [dict get $p children] { if {[dict get $p kind] eq "bar" && ([dict exists $k width] || [dict exists $k fill]) && [dict exists $boxes $c]} {
                 set x [dict get $boxes $c x]
                 if {![info exists still($size,$c)]} { set still($size,$c) $x } elseif {abs($still($size,$c) - $x) > 4} { lappend bad "$c on $size at $moment moves from $still($size,$c) to $x" }
             } } }
@@ -104,10 +105,10 @@ proc everywhere {screen} {
             }
             # The words of a row that hangs, as the row itself goes to the edge
             dict for {a b} $boxes { if {[dict get $b kind] eq "strip"} { foreach p [dict get $b inside] { set why [real::blocked [expr {[dict get $b x] + [lindex $p 1]}] [expr {[dict get $b y] + 8}] [lindex $p 2] [expr {[dict get $b h] - 16}] [onBar $boxes $a]]; if {$why ne ""} { lappend bad "a word of $a on $size at $moment $why" } } } }
-            # What floats stands between the two bars. A window may cover the tab, as it is gone soon, and a row may not.
+            # What floats stands between the two bars.
             dict for {a b} $boxes {
                 if {[dict get $b kind] ni {float hang window}} continue
-                dict for {c d} $boxes { if {([dict get $d kind] in {bar float} || [dict get $d kind] eq "tab" && [dict get $b kind] eq "hang") && $c ne $a && [dict get $b y] < [dict get $d y] + [dict get $d h] && [dict get $d y] < [dict get $b y] + [dict get $b h] && [dict get $b x] < [dict get $d x] + [dict get $d w] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
+                dict for {c d} $boxes { if {[dict get $d kind] in {bar float} && $c ne $a && [dict get $b y] < [dict get $d y] + [dict get $d h] && [dict get $d y] < [dict get $b y] + [dict get $b h] && [dict get $b x] < [dict get $d x] + [dict get $d w] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
             }
         }
     }
