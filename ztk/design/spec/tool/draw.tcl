@@ -64,7 +64,7 @@ proc draw::tags {box start zoom at} {
 proc draw::whole {png boxes W H zoom} {
     set s ""; set edge [expr {$W * $zoom}]; set foot [expr {$H * $zoom}]
     dict for {name b} $boxes {
-        if {[dict get $b kind] ne "window"} continue
+        if {[dict get $b kind] ni {window page}} continue
         dict with b { append s [chain x [expr {$foot + 14}] 1 [run 0 $zoom [list $x gap $w size [expr {$W - $x - $w}] gap]]]
             append s [chain y [expr {$edge + 14}] 1 [run 0 $zoom [list $y size $h size [expr {$H - $y - $h}] gap]]]
             append s "<path stroke='#b3131b' stroke-width='.6' stroke-dasharray='3 3' d='M[expr {$x*$zoom}] [expr {($y+$h)*$zoom}]V[expr {$foot+10}]M[expr {($x+$w)*$zoom}] [expr {($y+$h)*$zoom}]V[expr {$foot+10}]M[expr {($x+$w)*$zoom}] [expr {($y+$h)*$zoom}]H[expr {$edge+10}]M[expr {($x+$w)*$zoom}] [expr {$y*$zoom}]H[expr {$edge+10}]'/>" }
@@ -109,6 +109,57 @@ proc draw::near {png boxes texts name W H zoom} {
         append s [string map "#b3131b $line" [chain y -14 -1 [list [list [expr {([dict get $b y] - $Y) * $zoom}] $ly [n [expr {$y - [dict get $b y]}]] size]]]]
     }
     return [figure $png $W $H $X $Y $w $h $zoom {44 54 84 84} $s]
+}
+# The heights of boxes that stand below each other, with the free space between them
+proc draw::stack {boxes from to} {
+    set v {}; set at $from
+    foreach b $boxes { lappend v [expr {[dict get $b y] - $at}] gap [dict get $b h] size; set at [expr {[dict get $b y] + [dict get $b h]}] }
+    return [lappend v [expr {$to - $at}] gap]
+}
+# A whole page: the title, the labels, and the cards at its right, and each row one step out.
+proc draw::column {png boxes name W H zoom} {
+    set me [dict get $boxes $name]; set X [dict get $me x]; set Y [dict get $me y]; set w [dict get $me w]; set h [dict get $me h]
+    set R [expr {$w * $zoom}]; set F [expr {$h * $zoom}]; set parts {}; set s ""
+    dict for {n b} $boxes { if {[dict get $b in] eq $name && [dict get $b kind] in {head item card}} { lappend parts $b; if {[dict get $b kind] eq "card"} { set card $b } } }
+    append s [chain y [expr {$R + 14}] 1 [run 0 $zoom [stack $parts $Y [expr {$Y + $h}]]]]
+    dict for {n b} $boxes {
+        if {[dict get $b kind] ne "card"} continue
+        set rows {}; dict for {m c} $boxes { if {[dict get $c in] eq $n && [dict get $c kind] eq "item"} { lappend rows $c } }
+        set v {}; foreach c $rows { lappend v [list [expr {([dict get $c y] - $Y) * $zoom}] [expr {([dict get $c y] + [dict get $c h] - $Y) * $zoom}] [n [dict get $c h]] size] }
+        append s [chain y [expr {$R + 58}] 1 $v]
+    }
+    set in [expr {[dict get $card x] - $X}]
+    append s [chain x [expr {$F + 14}] 1 [run 0 $zoom [list $in gap [dict get $card w] size [expr {$w - $in - [dict get $card w]}] gap]]][chain x [expr {$F + 50}] 1 [list [list 0 $R [n $w] size]]]
+    return [figure $png $W $H $X $Y $w $h $zoom {4 4 90 74} $s]
+}
+# One row near: the lines of its text at the left, its buttons at the right, and every width below.
+proc draw::one {png boxes texts name W H zoom} {
+    variable line
+    set me [dict get $boxes $name]; set X [dict get $me x]; set Y [dict get $me y]; set w [dict get $me w]; set h [dict get $me h]
+    set R [expr {$w * $zoom}]; set F [expr {$h * $zoom}]; set s ""; set base 0; set v {}; set wide {}; set tags {}
+    foreach t $texts {
+        lassign $t box x y tw words style
+        if {$box ne $name} continue
+        set ly [expr {($y - $Y) * $zoom}]; set x0 [expr {$x - $X}]
+        append s "<path stroke='$line' d='M[expr {$x0 * $zoom}] ${ly}h[expr {$tw * $zoom}]'/>"
+        if {$y - $Y > $base} { lappend v [list [expr {$base * $zoom}] $ly [n [expr {$y - $Y - $base}]] size]; set base [expr {$y - $Y}] }
+        if {![dict exists $wide $x0] || [dict get $wide $x0] < $tw} { dict set wide $x0 $tw }
+        set k [dict get $::spec::look text $style]; set tag "[dict get $k size]/[dict get $k weight]"
+        dict lappend tags $x0 $tag
+    }
+    # The text, the bar of progress, and then each thing at the right end, in one chain
+    foreach p [dict get $me inside] { if {[lindex $p 0] eq "fill"} { dict set wide [lindex $p 1] [expr {max([lindex $p 2], [dict exists $wide [lindex $p 1]] ? [dict get $wide [lindex $p 1]] : 0)}]; break } }
+    set kids {}; dict for {n b} $boxes { if {[dict get $b in] eq $name} { lappend kids $b; dict set wide [expr {[dict get $b x] - $X}] [dict get $b w] } }
+    set at 0; set c {}
+    foreach x [lsort -integer [dict keys $wide]] { lappend c [expr {$x - $at}] gap [dict get $wide $x] size; set at [expr {$x + [dict get $wide $x]}] }
+    lappend c [expr {$w - $at}] gap
+    append s [chain x [expr {$F + 14}] 1 [run 0 $zoom $c]]
+    dict for {x t} $tags { append s "<text x='[expr {($x + [dict get $wide $x] / 2.0) * $zoom}]' y='[expr {$F + 46}]' fill='$line' text-anchor='middle'>[join [lsort -unique -decreasing $t] { and }]</text>" }
+    foreach b $kids { if {[dict get $b kind] eq "action"} { append s [chain x -12 -1 [run [expr {([dict get $b x] - $X) * $zoom}] $zoom [inner $b]]] } }
+    append s [string map "#b3131b $line" [chain y -12 -1 $v]]
+    if {[llength $kids]} { append s [chain y [expr {$R + 12}] 1 [run 0 $zoom [stack [list [lindex $kids 0]] $Y [expr {$Y + $h}]]]] }
+    append s [chain y [expr {$R + ([llength $kids] ? 46 : 12)}] 1 [list [list 0 $F [n $h] size]]]
+    return [figure $png $W $H $X $Y $w $h $zoom {34 38 78 54} $s]
 }
 proc draw::page {title sub body} { return "<section><h1>[esc $title]</h1><p class='sub'>[esc $sub]</p>$body</section>" }
 proc draw::html {title pages font foot} {

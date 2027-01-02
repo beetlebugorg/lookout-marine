@@ -1,7 +1,7 @@
 # Makes the PDF of one screen file, or of the look: see README.md.
 #     ztk --headless --scale 2 --allow file,exec,channels,env tool/make.tcl FILE.spec FOLDER CHROMIUM FONT
 set here [file dirname [file normalize [info script]]]
-foreach f {read real draw} { source [file join $here $f.tcl] }
+foreach f {read real page draw} { source [file join $here $f.tcl] }
 lassign $argv file out chrome font
 set file [file normalize $file]; set out [file normalize $out]; set dir [file dirname $file]; set base [file rootname [file tail $file]]
 file mkdir $out/shots
@@ -23,33 +23,45 @@ proc lookRules {} {
     }
 }
 # One picture of one moment: {FILE BOXES TEXTS W H}, and the rules that it must keep
-proc take {screen size moment scheme} {
-    if {[info exists ::taken($size,$moment,$scheme)]} { return $::taken($size,$moment,$scheme) }
+# With TALL the window is as high as its page needs, so that nothing of it is hidden.
+proc take {screen size moment scheme {tall 0}} {
+    set id [dict get $screen name],$size,$moment,$scheme,$tall
+    if {[info exists ::taken($id)]} { return $::taken($id) }
     real::style $scheme
     set z [dict get $screen sizes $size]; set hand [dict get $z hand]; set W [dict get $z w]; set H [dict get $z h]
     set want [real::layout $screen $size $moment]
+    if {$tall} { dict for {n b} $want { if {[dict exists $b need]} { set H [expr {max($H, $H + [dict get $b need] - [dict get $b h])}] } }; set want [real::layout $screen $size $moment $H] }
     lassign [real::build $want $W $H [expr {$moment eq "" ? "" : $scheme eq "day" ? "map-day" : "map-night"}]] boxes texts
-    set png $::out/shots/$::base-$size-$moment-$scheme.png
+    set png $::out/shots/$::base-[string map {{ } -} [dict get $screen name]]-$size-$moment-$scheme[expr {$tall ? "-tall" : ""}].png
     real::picture $png
-    set at [join [lsearch -all -inline -not -exact [list $size $moment $scheme] ""] ", "]; set bad {}; set least [lindex [lindex [lsearch -inline -index 0 [dict get $::spec::look rules] {touch *}] 0] 1]
+    set at [join [lsearch -all -inline -not -exact [list $size $moment $scheme] ""] ", "]; set bad {}; set scrolls {}; set least [lindex [lindex [lsearch -inline -index 0 [dict get $::spec::look rules] {touch *}] 0] 1]
     dict for {n b} $boxes {
         foreach k {x y w h} { if {[dict get $b $k] != [dict get $want $n $k]} { lappend bad "$n has $k [dict get $b $k] and not [dict get $want $n $k]" } }
-        if {[dict get $b x] < 0 || [dict get $b y] < 0 || [dict get $b x] + [dict get $b w] > $W || [dict get $b y] + [dict get $b h] > $H} { lappend bad "$n leaves the window" }
-        if {$hand eq "finger" && [dict get $b kind] in {button row} && min([dict get $b w], [dict get $b h]) < $least} { lappend bad "$n is too small for a finger" }
+        # What a page has below its end comes by scrolling. Its width has to fit always.
+        if {[dict exists $b need] && [dict get $b need] > [dict get $b h]} { lappend scrolls "the page is [dict get $b need] high and [dict get $b h] are seen, so it scrolls" }
+        set paged [expr {[llength $scrolls] && [dict get $b kind] ni {bar window page}}]
+        if {[dict get $b x] < 0 || [dict get $b y] < 0 || [dict get $b x] + [dict get $b w] > $W || !$paged && [dict get $b y] + [dict get $b h] > $H} { lappend bad "$n leaves the window" }
+        if {$hand eq "finger" && [dict get $b kind] in {button row action} && min([dict get $b w], [dict get $b h]) < $least} { lappend bad "$n is too small for a finger" }
         dict for {m c} $boxes { if {$m ne $n && [dict get $c in] eq [dict get $b in] && [dict get $c in] ne "" && [dict get $b x] < [dict get $c x] && [dict get $b y] == [dict get $c y] && [dict get $b x] + [dict get $b w] > [dict get $c x]} { lappend bad "$n covers $m" } }
     }
-    set lines {}; set last ""; set end 0
+    set lines {}; set last ""; set end 0; set firsts {}; set texted {}
+    foreach t $texts { if {![dict exists $firsts [lindex $t 0]]} { dict set firsts [lindex $t 0] [lindex $t 2] } }
+    # The value of a row stands on the first line of its name.
+    foreach t $texts { if {[lindex $t 5] eq "sub" && [dict get $firsts [lindex $t 0]] == [lindex $t 2]} { dict set texted [lindex $t 0] [lindex $t 2] } }
     foreach t $texts {
         lassign $t box x y wide words
         set b [dict get $boxes $box]
-        if {$box eq $last && $x < $end + [spec::size small $hand]} { lappend bad "\"$words\" has no room beside the words of $box" }
-        set last $box; set end [expr {$x + $wide}]
+        set item [expr {[dict get $b kind] eq "item"}]
+        if {$item && [dict exists $texted $box] && [dict get $texted $box] != $y && [lindex $t 5] eq "body"} { lappend bad "the name of $box has no room beside its value" }
+        if {$item} { dict for {n c} $boxes { if {[dict get $c in] eq $box && $x + $wide + [spec::size small $hand] > [dict get $c x]} { lappend bad "\"$words\" runs into $n" } } }
+        if {$box eq $last && (!$item || $y == $lasty) && $x < $end + [spec::size small $hand]} { lappend bad "\"$words\" has no room beside the words of $box" }
+        set last $box; set lasty $y; set end [expr {$x + $wide}]
         if {$x + $wide > [dict get $b x] + [dict get $b w]} { lappend bad "\"$words\" is cut" }
-        dict lappend lines [dict get $b in],[dict get $b y] $y
+        if {!$item} { dict lappend lines [dict get $b in],[dict get $b y] $y }
     }
     dict for {row y} $lines { if {[llength [lsort -unique $y]] > 1} { lappend bad "the texts of $row stand on the lines $y" } }
-    say [expr {![llength $bad]}] "$at: place, size, text on one line, nothing cut[expr {[llength $bad] ? ": [join $bad {; }]" : ""}]"
-    return [set ::taken($size,$moment,$scheme) [list shots/[file tail $png] $boxes $texts $W $H]]
+    say [expr {![llength $bad]}] "$at: place, size, text on one line, nothing cut[expr {[llength $bad] ? ": [join $bad {; }]" : [llength $scrolls] ? ". [join $scrolls]" : ""}]"
+    return [set ::taken($id) [list shots/[file tail $png] $boxes $texts $W $H]]
 }
 proc pdf {title pages} {
     set f [open $::out/$::base.html w]; fconfigure $f -encoding utf-8
@@ -63,6 +75,48 @@ proc pdf {title pages} {
 }
 
 # --- The look ---
+# One screen with each control in each state
+proc partsText {L} {
+    set t "screen Parts\nsize mouse 432 900 mouse\nsize finger 432 900 finger\nmoment open \"All\"\npage page: title \"Parts\"\n  card a\n"
+    foreach s {rest pointer pressed focus main off} { append t "  row a$s: words \"[dict get $L control action states $s for]\", press b$s \"Check now\", state $s\n" }
+    append t "  card b\n  row value: words \"Theme\", value \"Original\", end next\n  row switch-on: words \"Lights\", below \"Such as Fl G 4s\", switch on\n  row switch-off: words \"Simple symbols\", switch off\n  row switch-keys: words \"Has the keys\", switch on, state focus\n"
+    append t "  row choice: words \"Colors\", choice Day Dusk Night, at Day\n  row steps: words \"Symbols and text\", steps \"100 %\"\n  row progress: words \"2,310 of 6,840 charts\", below \"0.6 of 1.9 GB\", done 34\n  card c\n"
+    foreach {s v} {rest "Annapolis" focus "38° 58.2" wrong "98° 58.2" off "None"} {
+        append t "  row field-$s: words \"[expr {$s eq "rest" ? "A field" : $s eq "focus" ? "While typing" : $s eq "wrong" ? "Latitude" : "Off"}]\", [expr {$s eq "wrong" ? "below \"Up to 90\", belowink warn, " : ""}]field \"$v\", state $s\n"
+    }
+    return $t
+}
+# What lies over the chart: the window of a button, a pop-up, and a message
+proc floatText {} {
+    return {screen Float
+size mouse 900 360 mouse
+moment open "All" colors chosen, day chosen, night-row pointer
+bar top: at top
+  button search: sign search, words "Go to a place", ink soft, text sub
+  button colors: sign day, words "Day", side right
+  button settings: sign settings, words "Settings", side right
+window menu: under colors, width 200
+  row day: words "Day"
+  row dusk: words "Dusk"
+  row night-row: words "Night"
+popup pop: at 40 66, title "Marker"
+  row where: words "38° 58.212' N  76° 27.978' W", below "1.2 nautical miles, 048°"
+  pair what: first rename "Rename", second remove "Remove"
+message said: at 40 294, words "The marker is removed.", press undo "Undo"
+}
+}
+# A pop-up is one card: its rows count as parts of it, for the measures.
+proc floatCard {boxes} {
+    dict for {n b} $boxes { if {[dict get $b in] eq "pop" && [dict get $b kind] eq "item"} { lappend rows $n } }
+    dict set boxes all [real::box card [dict get $boxes pop x] [dict get $boxes [lindex $rows 0] y] [dict get $boxes pop w] [expr {[dict get $boxes pop y] + [dict get $boxes pop h] - [dict get $boxes [lindex $rows 0] y]}] pop rest {}]
+    foreach n $rows { dict set boxes $n in all }
+    return $boxes
+}
+proc figurePair {day night W H part zoom} {
+    lassign $part x y w h; set t "<div style='display:grid;grid-template-columns:1fr 1fr;gap:18px'>"
+    foreach p [list $day $night] { append t "<div>[draw::figure $p $W $H $x $y $w $h $zoom {0 0 0 0} ""]</div>" }
+    return "$t</div>"
+}
 proc lookPages {} {
     set L $::spec::look; set pages {}
     set t "<table><tr><th>Name<th>Day<th>Dusk<th>Night<th>For</tr>"
@@ -83,12 +137,12 @@ proc lookPages {} {
         append t "<td>[draw::esc $why]</tr>"
     }
     lappend pages [draw::page "Colors" "Each color has one name and one job. At dusk the app takes the colors of the night, as today." "$t</table>"]
-    set t "<table>"
-    dict for {n c} [dict get $L text] { append t "<tr style='height:44px'><td style='width:90px'><b>$n</b><td class=r style='width:60px'>[dict get $c size]<td class=r style='width:60px'>[dict get $c weight]<td style='width:220px;font-size:[dict get $c size]px;font-weight:[dict get $c weight]'>Severn River 5.4<td>[draw::esc [dict get $c for]]</tr>" }
+    set t "<table><tr><th>Name<th class=r>Size<th class=r>Weight<th class=r>Line<th>As it looks<th>For</tr>"
+    dict for {n c} [dict get $L text] { append t "<tr style='height:38px'><td style='width:90px'><b>$n</b><td class=r style='width:60px'>[dict get $c size]<td class=r style='width:60px'>[dict get $c weight]<td class=r style='width:60px'>[dict get $c line]<td style='width:200px;font-size:[dict get $c size]px;font-weight:[dict get $c weight]'>Severn River 5.4<td>[draw::esc [dict get $c for]]</tr>" }
     append t "</table><h2>Sizes <span>with a mouse, and with a finger</span></h2><table><tr><th>Name<th class=r>Mouse<th class=r>Finger<th>At this size<th>For</tr>"
     dict for {n c} [dict get $L sizes] {
         set f [dict get $c finger]; set m [dict get $c mouse]
-        append t "<tr><td><b>$n</b><td class=r>$m<td class=r>$f<td><div style='display:flex;gap:8px;align-items:flex-end'><div style='width:${m}px;height:${m}px;background:#0b5cad'></div>[expr {$f != $m ? "<div style='width:${f}px;height:${f}px;background:#8ab4dc'></div>" : ""}]</div><td>[draw::esc [dict get $c for]]</tr>"
+        append t "<tr><td><b>$n</b><td class=r>$m<td class=r>$f<td><div style='display:flex;gap:8px;align-items:flex-end[expr {$m > 52 ? ";display:none" : ""}]'><div style='width:${m}px;height:${m}px;background:#0b5cad'></div>[expr {$f != $m ? "<div style='width:${f}px;height:${f}px;background:#8ab4dc'></div>" : ""}]</div><td>[draw::esc [dict get $c for]]</tr>"
     }
     lappend pages [draw::page "Text and sizes" "Five sizes of text, and few steps of space. A screen takes them by name." "$t</table>"]
     # The button: real controls, each state in a row of its own
@@ -115,6 +169,33 @@ proc lookPages {} {
         append t "<h2>With a $hand <span>under the pointer, so that its edge shows</span></h2>[draw::near $png $boxes $texts pointer $W $H 1.75]"
     }
     lappend pages [draw::page "The button" [dict get $L control button for] $t]
+    # Each other control: one row for each state, by day and at night, and then its measures
+    set f [open $::out/parts.txt w]; fconfigure $f -encoding utf-8; puts $f [partsText $L]; close $f
+    set screen [spec::readScreen $::out/parts.txt]; file delete $::out/parts.txt
+    lassign [take $screen mouse open day 1] png boxes - W H; lassign [take $screen mouse open night 1] night
+    set y 56; set b [dict get $boxes page]; set body [figurePair $png $night $W $H [list [dict get $b x] $y [dict get $b w] [expr {[dict get $b need] - $y}]] [expr {min(0.8, 640.0 / ([dict get $b need] - $y))}]]
+    set t ""
+    foreach k {action switch choice steps field progress} { append t "<tr><td style='width:90px'><b>$k</b><td>[draw::esc [dict get $L control $k for]].</tr>" }
+    lappend pages [draw::page "What stands in a row" "Real controls, by day and at night. The words say the state." "$body<table style='margin-top:14px'>$t</table>"]
+    foreach {title rows} {"Measures of a row" {switch-on steps choice field-focus}} {
+        foreach hand {mouse finger} {
+            lassign [take $screen $hand open day 1] png boxes texts W H; set t ""
+            foreach r $rows { append t "<div style='margin-bottom:6px'>[draw::one $png $boxes $texts $r $W $H 1.3]</div>" }
+            lappend pages [draw::page "$title with a $hand" "16 from the left edge to the words, 12 from the right edge, 12 above and below." "[draw::key]$t"]
+        }
+    }
+    set f [open $::out/float.txt w]; fconfigure $f -encoding utf-8; puts $f [floatText]; close $f
+    set screen [spec::readScreen $::out/float.txt]; file delete $::out/float.txt
+    set t ""
+    foreach s {day night} { lassign [take $screen mouse open $s] png boxes texts W H; append t "<h2>[string totitle $s]</h2>[draw::figure $png $W $H 0 0 $W $H [expr {700.0 / $W}] {0 0 0 0} ""]" }
+    append t "<table style='margin-top:14px'>"
+    foreach k {window page popup message} { append t "<tr><td style='width:90px'><b>$k</b><td>[draw::esc [dict get $L control $k for]].</tr>" }
+    lappend pages [draw::page "What lies over the chart" "A list and a menu are the same window, and touch their button. Only what floats has a shadow: 4 down, 16 soft, 25 of 100." "$t</table>"]
+    lassign [take $screen mouse open day] png boxes texts W H
+    lappend pages [draw::page "Pop-up and message" "For a mouse." "[draw::key][draw::column $png [floatCard $boxes] pop $W $H 1.5]<div style='height:20px'></div>[draw::near $png $boxes $texts said $W $H 1.5]"]
+    set t "<table><tr>[join [lmap h {"" Ember Lookout Why} { string cat <th> $h }] ""]</tr>"
+    foreach d [dict get $L differ] { append t "<tr>"; foreach c $d { append t "<td[expr {$c eq [lindex $d 0] ? " style='width:110px;font-weight:600'" : ""}]>[draw::esc $c]" }; append t "</tr>" }
+    lappend pages [draw::page "Lookout and Ember" "Ember is the look of ztk for a desk. Lookout is for a deck, and differs in these points only." "$t</table>"]
     return $pages
 }
 
@@ -135,6 +216,16 @@ proc screenPages {screen} {
     set shots ""
     foreach c [dict get $screen compare] {
         set on [lsearch $c on]; set size [lindex $c [expr {$on + 1}]]
+        if {[string match *: [lindex $c 0]]} {
+            # One card of a page, in each of these moments
+            set card [string trimright [lindex $c 0] :]; set two {}
+            foreach moment [lrange $c 1 [expr {$on - 1}]] {
+                lassign [take $screen $size $moment day 1] png boxes texts W H
+                set b [dict get $boxes $card]; set g 12
+                lappend cards [list [dict get $b h] "<div><h2 style='margin:0 0 6px'>[draw::esc [dict get $screen moments $moment for]]</h2>[draw::figure $png $W $H [expr {[dict get $b x] - $g}] [expr {[dict get $b y] - 3}] [expr {[dict get $b w] + 2 * $g - 1}] [expr {[dict get $b h] + 6}] 0.8 {0 0 0 0} ""]</div>"]
+            }
+            continue
+        }
         foreach moment [lrange $c 0 [expr {$on - 1}]] {
             lassign [take $screen $size $moment day] png boxes texts W H
             if {![info exists crop]} {
@@ -145,11 +236,39 @@ proc screenPages {screen} {
         }
     }
     lappend pages [draw::page $name [dict get $screen for] "[draw::key]$wide"]
+    # Two columns of cards on each page, filled from the top as long as there is room
+    if {[info exists cards]} {
+        set cols {"" ""}; set col 0; set used 0; set n 0
+        foreach c [linsert $cards end {}] {
+            set h [expr {$c eq "" ? 9999 : ([lindex $c 0] + 6) * 0.8 + 48}]
+            if {$used + $h > 880} { incr col; set used 0
+                if {$col == 2 || $c eq ""} { lappend pages [draw::page "$name in each state" [expr {[incr n] == 1 ? "Only this card changes. Each picture is the whole card, as it is then." : "The same card, further states."}] "<div class='grid' style='grid-template-columns:1fr 1fr;align-items:start'><div class='grid'>[lindex $cols 0]</div><div class='grid'>[lindex $cols 1]</div></div>"]; set cols {"" ""}; set col 0 }
+            }
+            if {$c ne ""} { lset cols $col "[lindex $cols $col][lindex $c 1]"; set used [expr {$used + $h}] }
+        }
+    }
     if {$shots ne ""} { lappend pages [draw::page "$name, step by step" "What a person sees, one after the other." "<div class='grid' style='grid-template-columns:repeat(3,1fr)'>$shots</div>"] }
     for {set i 0} {$i < [llength $tall]} {incr i 4} { lappend pages [draw::page "$name, where it stands" "The same file at the other sizes. At night only the colors change." "[draw::key]<div class='grid' style='grid-template-columns:1fr 1fr'>[join [lrange $tall $i $i+3] ""]</div>"] }
     foreach d [dict get $screen draw] {
-        lassign $d part - size
-        lassign [take $screen $size open day] png boxes texts W H
+        set on [lsearch $d on]; set size [lindex $d [expr {$on + 1}]]; set part [lindex $d 0]; set hand [dict get $screen sizes $size hand]
+        lassign [take $screen $size open day 1] png boxes texts W H
+        if {$on > 1 || ![dict exists $boxes $part] || [dict get $boxes $part kind] eq "item"} {
+            set t ""
+            foreach part [lrange $d 0 [expr {$on - 1}]] {
+                # A row that the first moment has not is taken from the first moment that has it.
+                set m open
+                dict for {- p} [dict get $screen parts] { if {[dict exists $p children $part when]} { set m [lindex [dict get $p children $part when] 0] } }
+                lassign [take $screen $size $m day 1] png boxes texts W H
+                append t "<div style='margin-bottom:14px'>[draw::one $png $boxes $texts $part $W $H [expr {590.0 / [dict get $boxes $part w]}]]</div>"
+            }
+            lappend pages [draw::page "$name: rows on a $size" "For a $hand. A row has 12 above and below its text." "[draw::key]$t"]
+            continue
+        }
+        if {[dict get $boxes $part kind] eq "page"} {
+            set b [dict get $boxes $part]; set zoom [expr {min(1.3, 620.0 / [dict get $b w], 790.0 / [dict get $b h])}]
+            lappend pages [draw::page "$name: the page on a $size" "All of it, for a $hand. [expr {[dict get $b need] > [dict get $screen sizes $size h] - 100 ? "It is longer than the window, so it scrolls below its title." : ""}]" "[draw::key][draw::column $png $boxes $part $W $H $zoom]"]
+            continue
+        }
         set b [dict get $boxes $part]; set zoom [expr {min(590.0 / [dict get $b w], 420.0 / [dict get $b h], 2.2)}]
         set t "<h2>The numbers <span>x and y from the top left corner of the window</span></h2><table><tr><th>Part<th class=r>x<th class=r>y<th class=r>Width<th class=r>Height<th>Text<th class=r>Size<th class=r>Weight<th class=r>Line at y</tr>"
         dict for {n c} $boxes {

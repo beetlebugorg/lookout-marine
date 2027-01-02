@@ -17,12 +17,12 @@ colors      day      dusk     night    for
   bad       #b3131b  #7a1216  #7a1216  "An alarm"
   badink    #ffffff  #f0c4bc  #f0c4bc  "Words on bad"
 
-text        size  weight  for
-  number    24    700     "The numbers of the boat"
-  title     20    700     "The title of a page"
-  body      16    600     "A row, a button, a position"
-  sub       14    400     "A unit, and the line below a name"
-  label     12    600     "The name of a group"
+text        size  weight  line  for
+  number    24    700     28    "The numbers of the boat"
+  title     20    700     28    "The title of a page"
+  body      16    600     20    "A row, a button, a position"
+  sub       14    400     18    "A unit, and the line below a name"
+  label     12    600     16    "The name of a group"
 
 sizes       mouse  finger  for
   bar       44     52      "The height of a bar"
@@ -37,6 +37,8 @@ sizes       mouse  finger  for
   stroke    1      1       "A line"
   ring      3      3       "The focus ring"
   corner    6      6       "Every corner"
+  least     60     60      "The least width of a word in a choice"
+  page      432    432     "The width of a page"
 
 control bar       "Stands at an edge of the window, and never covers the chart more than it must"
   height bar, pad hair, fill card, edge line
@@ -56,10 +58,73 @@ control button    "One button for the whole app, with a sign, with words, or wit
 control row       "One line of a list. It is a button as wide as its window"
   as button
 
+control action    "A button on a card. It has an edge, because nothing else shows that it is a button"
+  height touch, pad normal, gap small, corner corner, text body
+  state rest     "At rest"        fill card,  ink ink,   edge line
+  state pointer  "Pointer on it"  fill press, ink ink,   edge line
+  state pressed  "Pressed"        fill line,  ink ink,   edge line
+  state focus    "Has the keys"   fill card,  ink ink,   edge line, ring keys
+  state main     "The answer to a question"  fill go, ink goink, edge go
+  state off      "Off"            fill card,  ink soft,  edge line, fade 60
+
+control page      "Comes from the right side, as high as the chart. On a phone it takes the whole width"
+  width page, fill ground, edge line
+
+control card      "Holds the rows that belong together. A row is as high as what is in it, and has 12 above and below"
+  fill card, edge line, corner corner
+
+control switch    "On or off. A press anywhere on its row turns it"
+  width 40, height 24, knob 18
+  state on       "On"             fill go,    ink goink
+  state off      "Off"            fill soft,  ink card
+
+control choice    "Two to four words, and one of them is chosen"
+  fill press, pad hair, width least
+
+control steps     "Less, the value, more. At its end a button is off"
+  width 64
+
+control field     "For words or a number. What is wrong with it stands below the name of the row"
+  width 176, pad normal, corner corner
+  state rest     "At rest"        fill card,  ink ink,   edge soft
+  state pointer  "Pointer on it"  fill press, ink ink,   edge soft
+  state focus    "Has the keys"   fill card,  ink ink,   edge keys, ring keys
+  state wrong    "Something is wrong"  fill card, ink ink, edge warn
+  state off      "Off"            fill card,  ink soft,  edge line, fade 60
+
+control progress  "How much is done. It never moves when nobody knows how much there is"
+  height 6, fill press, done go
+
+control scroll    "Shows only on a page that is longer than the window"
+  width 4, fill soft
+
+control popup     "Floats over the chart, beside the thing that was pressed"
+  width 320, fill card, edge line, corner corner, shadow 4 16 25
+
+control message   "One sentence over the chart, with one button. It goes after 8 seconds, but never when it is about safety"
+  fill card, edge line, corner corner, shadow 4 16 25
+
+differ      Ember Lookout Why
+  "Corners"          "3"                                   "6"                          "Most parts of today's Lookout have 6"
+  "Color"            "Warm gray, with an orange accent"    "White and blue by day, dark with amber at night"  "The chart has the colors. At night a white or a blue light blinds"
+  "A button"         "Always an edge and an inner shade"   "An edge only on a card, no shade"  "In a bar all parts are buttons, and edges would be noise over the chart"
+  "The main button"  "Green"                               "The color of what is chosen"  "Green and red are the colors of the buoys"
+  "Height"           "27, for a mouse"                     "40 with a mouse, 48 with a finger"  "A boat moves, and a hand can be wet"
+  "Text"             "13"                                  "16, and 14 for the line below"  "It is read from a step away"
+  "A switch"         "The same kind"                       "40 by 24"                   "It fits the higher row"
+  "A menu"           "A ring of 4 around it"               "Touches the bar that it came from"  "So it is clear which button opened it"
+  "Shadows"          "Inside each button"                  "Only below what floats over the chart"  "The chart is full of lines, and an edge alone gets lost in them"
+
 rules
   contrast ink card 4.5       "Words can be read on a card, in sun and at night"
   contrast soft card 4.5      "So can units"
   contrast goink go 4.5       "So can words on a chosen part"
+  contrast ink ground 4.5     "So can the title of a page"
+  contrast soft ground 4.5    "So can the name of a group"
+  contrast ink press 4.5      "Words under the pointer stay readable"
+  contrast warn card 4.5      "A warning can be read"
+  contrast badink bad 4.5     "So can an alarm"
+  contrast soft card 3        "The edge of a field and a switch that is off can be seen"
   contrast keys card 3        "The ring of the keys can be seen"
   touch 44                    "A finger finds each button"
   one-line                    "All text of one row stands on one line"

@@ -1,6 +1,9 @@
 # Reads the .spec files. A file is plain text: a line with no space before it begins a
 # part, and the lines with two spaces below it belong to it. Nothing in a file is run.
-namespace eval spec { variable look {}; variable kinds {button row} }
+namespace eval spec {
+    variable known {sign words more ink text side not only state when unless below belowink value end endink press then switch steps least choice at field done first second}
+    variable look {}; variable kinds {button row label card pair answers note}
+}
 
 proc spec::fail {file n why} { error "$file, line $n: $why" }
 
@@ -37,7 +40,7 @@ proc spec::lines {file} {
 }
 
 proc spec::readLook {file} {
-    set look [dict create name "" colors {} text {} sizes {} control {} rules {}]
+    set look [dict create name "" colors {} text {} sizes {} control {} differ {} rules {}]
     set part ""
     foreach line [lines $file] {
         lassign $line n deep text
@@ -46,7 +49,7 @@ proc spec::readLook {file} {
             set part [lindex $w 0]
             switch $part {
                 look { dict set look name [lrange $w 1 end] }
-                colors - text - sizes - rules {}
+                colors - text - sizes - differ - rules {}
                 control { set control [lindex $w 1]; dict set look control $control [dict create for [lindex $w 2] props {} states {}] }
                 default { fail $file $n "\"$part\" is no part of a look" }
             }
@@ -58,8 +61,9 @@ proc spec::readLook {file} {
                 foreach c [lrange $w 1 3] { if {![regexp {^#[0-9a-f]{6}$} $c]} { fail $file $n "\"$c\" is no color" } }
                 dict set look colors $name [dict create day [lindex $w 1] dusk [lindex $w 2] night [lindex $w 3] for [lindex $w 4]]
             }
-            text { dict set look text $name [dict create size [lindex $w 1] weight [lindex $w 2] for [lindex $w 3]] }
+            text { dict set look text $name [dict create size [lindex $w 1] weight [lindex $w 2] line [lindex $w 3] for [lindex $w 4]] }
             sizes { dict set look sizes $name [dict create mouse [lindex $w 1] finger [lindex $w 2] for [lindex $w 3]] }
+            differ { dict lappend look differ $w }
             rules { dict lappend look rules [list [lrange $w 0 end-1] [lindex $w end]] }
             control {
                 if {$name eq "state"} {
@@ -76,7 +80,7 @@ proc spec::readLook {file} {
 }
 
 proc spec::readScreen {file} {
-    variable kinds
+    variable kinds; variable known
     set s [dict create file [file tail $file] name "" look look.spec for "" sizes {} parts {} moments {} show {} draw {} compare {}]
     set top ""
     foreach line [lines $file] {
@@ -84,14 +88,15 @@ proc spec::readScreen {file} {
         set w [words $text]; set first [lindex $w 0]
         if {$deep && $top eq "screen"} { dict set s $first [lindex $w 1]; continue }
         if {$deep} {
-            if {![regexp {^([a-z]+) ([a-z0-9-]+):\s*(.*)$} $text -> kind name rest] || $kind ni $kinds} { fail $file $n "write KIND NAME: what it has. KIND is one of $kinds" }
+            if {![regexp {^([a-z]+) ([a-z0-9-]+)(?::\s*(.*))?$} $text -> kind name rest] || $kind ni $kinds} { fail $file $n "write KIND NAME: what it has. KIND is one of $kinds" }
+            foreach k [dict keys [props $rest]] { if {$k ni $known} { fail $file $n "\"$k\" is nothing that a $kind can have" } }
             dict set s parts $top children $name [dict create kind $kind {*}[props $rest]]
             continue
         }
         switch $first {
             screen { dict set s name [lrange $w 1 end]; set top screen }
             size { dict set s sizes [lindex $w 1] [dict create w [lindex $w 2] h [lindex $w 3] hand [lindex $w 4]] }
-            bar - window - plain {
+            bar - window - plain - page - popup - message {
                 if {![regexp {^[a-z]+ ([a-z0-9-]+):\s*(.*)$} $text -> top rest]} { fail $file $n "write $first NAME: where it stands" }
                 dict set s parts $top [dict create kind $first {*}[props $rest] children {}]
             }
@@ -100,6 +105,9 @@ proc spec::readScreen {file} {
             default { fail $file $n "\"$first\" is no part of a screen" }
         }
     }
+    # A name that is spelled wrong would show nothing, and nobody would see why.
+    set all [dict keys [dict get $s moments]]
+    dict for {- p} [dict get $s parts] { dict for {n c} [dict get $p children] { foreach k {when unless} { if {[dict exists $c $k]} { foreach m [dict get $c $k] { if {$m ni $all} { error "$file: $n names the moment \"$m\", and there is none" } } } } } }
     return $s
 }
 

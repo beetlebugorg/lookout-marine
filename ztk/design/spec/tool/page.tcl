@@ -1,0 +1,210 @@
+# The parts of a page: cards with rows, labels, notes, and the two small windows that
+# float over the chart. Each proc takes the boxes so far and gives them back with its own.
+
+# The lines of a text that has a width, broken between words.
+proc real::wrap {style words width} {
+    set out {}; set line ""
+    foreach w [split $words " "] {
+        set try [expr {$line eq "" ? $w : "$line $w"}]
+        if {$line ne "" && [text $style $try] > $width} { lappend out $line; set line $w } else { set line $try }
+    }
+    return [lappend out $line]
+}
+proc real::box {kind x y w h in state inside} { dict create kind $kind x $x y $y w $w h $h in $in state $state inside $inside }
+proc real::high {style} { dict get $::spec::look text $style line }
+
+# What stands at the right end of a row: {NAME KIND WIDTH HEIGHT STATE INSIDE} from left to right.
+proc real::ends {n c hand has} {
+    set touch [spec::size touch $hand]; set out {}
+    set mine [expr {[dict exists $c state] ? [dict get $c state] : "rest"}]
+    foreach k {press then} {
+        if {![dict exists $c $k]} continue
+        lassign [dict get $c $k] name words
+        lassign [inside [dict create words $words] $hand 0 action] w in
+        lappend out [list $name action $w $touch [expr {[dict exists $has $name] ? [dict get $has $name] : $mine}] $in]
+    }
+    if {[dict exists $c steps]} {
+        set w [dict get $::spec::look control steps props width]; set v [dict get $c steps]; set t [text body $v]
+        lappend out [list $n-less button $touch $touch [expr {[dict exists $c least] ? "off" : $mine}] [lindex [inside {sign minus} $hand 0] 1]]
+        lappend out [list $n-value frame $w $touch rest [list [list text [expr {($w - $t) / 2}] $t $v body ink [line $touch body]]]]
+        lappend out [list $n-plus button $touch $touch $mine [lindex [inside {sign plus} $hand 0] 1]]
+    }
+    if {[dict exists $c choice]} {
+        set hair [spec::size hair $hand]; set at $hair; set words {}
+        foreach v [dict get $c choice] {
+            set t [text body $v]; set w [expr {max($t + 2 * [spec::size small $hand], [spec::size least $hand])}]
+            lappend words [list $v $at $w [expr {($w - $t) / 2}] $t]; incr at $w
+        }
+        lappend out [list $n-choice choice [expr {$at + $hair}] $touch $mine $words]
+    }
+    if {[dict exists $c switch]} {
+        set p [dict get $::spec::look control switch props]; set w [dict get $p width]; set h [dict get $p height]; set k [dict get $p knob]
+        set st [dict get $::spec::look control switch states [dict get $c switch]]; set in [expr {($h - $k) / 2}]
+        lappend out [list $n-switch frame $w $h $mine [list \
+            [list fill 0 $w [dict get $st fill] [list r-12 {*}[expr {$mine eq "focus" ? "ring" : ""}]] "" 0 $h] \
+            [list fill [expr {[dict get $c switch] eq "on" ? $w - $k - $in : $in}] $k [dict get $st ink] r-9 "" $in $k]]]
+    }
+    if {[dict exists $c field]} {
+        set st [dict get $::spec::look control field states $mine]; set w [dict get $::spec::look control field props width]; set pad [spec::size normal $hand]
+        set v [dict get $c field]; set t [text body $v]
+        set in [list [list fill 0 $w [dict get $st fill] [list e-[dict get $st edge] r-6 {*}[expr {[dict exists $st ring] ? "ring" : ""}]] "" 0 $touch] [list text $pad $t $v body [dict get $st ink] [line $touch body]]]
+        if {[dict exists $st ring]} { lappend in [list fill [expr {$pad + $t + 2}] 2 ink "" "" [expr {($touch - 20) / 2}] 20] }
+        lappend out [list $n-field frame $w $touch $mine $in]
+    }
+    if {[dict exists $c end]} {
+        set s [spec::size sign $hand]
+        lappend out [list $n-end frame $s $s $mine [list [list sign 0 $s [dict get $c end] "" [expr {[dict exists $c endink] ? [dict get $c endink] : "soft"}]]]]
+    }
+    return $out
+}
+
+# One row of a card, as {HEIGHT BOXES}. Its height comes from what is in it.
+proc real::item {n c x y w hand has card} {
+    set pad [spec::size wide $hand]; set right [spec::size normal $hand]; set gap [spec::size small $hand]; set touch [spec::size touch $hand]
+    set ends [ends $n $c $hand $has]; set sum 0; set tallest 0
+    foreach e $ends { incr sum [expr {[lindex $e 2] + ($sum ? ([string match *-less [lindex $e 0]] || [string match *-value [lindex $e 0]] || [string match *-plus [lindex $e 0]] ? 0 : $gap) : 0)}]; set tallest [expr {max($tallest, [lindex $e 3])}] }
+    set room [expr {$w - $pad - $right - ($sum ? $sum + $right : 0)}]
+    set value [expr {[dict exists $c value] ? [dict get $c value] : ""}]
+    set vw [expr {$value eq "" ? 0 : [text sub $value]}]
+    set lines {}; set T 0
+    foreach {key style ink} {words body ink below sub soft} {
+        if {![dict exists $c $key]} continue
+        foreach l [wrap $style [dict get $c $key] [expr {$room - ($key eq "words" && $vw ? $vw + $right : 0)}]] { lappend lines [list $l $style $ink $T]; incr T [high $style] }
+    }
+    if {[dict exists $c belowink]} { set lines [lmap l $lines { if {[lindex $l 1] eq "sub"} { lset l 2 [dict get $c belowink] }; set l }] }
+    set done [dict exists $c done]; set ph [dict get $::spec::look control progress props height]
+    if {$done} { incr T [expr {$gap + $ph}] }
+    set h [expr {max($T + 2 * $right, $tallest + ($tallest >= $touch ? 2 * $gap : 0), $touch)}]
+    set top [expr {($h - $T) / 2}]; set in {}
+    set state [expr {[dict exists $has $n] ? [dict get $has $n] : "rest"}]
+    set t [spec::size tiny $hand]
+    switch $state {
+        pointer { lappend in [list fill $t [expr {$w - 2 * $t}] press r-6 "" $t [expr {$h - 2 * $t}]] }
+        pressed { lappend in [list fill $t [expr {$w - 2 * $t}] line r-6 "" $t [expr {$h - 2 * $t}]] }
+        focus   { lappend in [list fill $t [expr {$w - 2 * $t}] card {r-6 ring} "" $t [expr {$h - 2 * $t}]] }
+    }
+    foreach l $lines { lassign $l words style ink at; lappend in [list text $pad [text $style $words] $words $style $ink [expr {$top + $at + [line [high $style] $style]}]] }
+    if {$vw} { lappend in [list text [expr {$pad + $room - $vw}] $vw $value sub soft [expr {$top + [line [high body] body]}]] }
+    if {$done} {
+        set at [expr {$top + $T - $ph}]
+        lappend in [list fill $pad $room press r-3 "" $at $ph] [list fill $pad [expr {round($room * [dict get $c done] / 100.0)}] go r-3 "" $at $ph]
+    }
+    set out [list $n [box item $x $y $w $h $card rest $in]]
+    set ex [expr {$x + $w - $right - $sum}]; set first 1
+    foreach e $ends {
+        lassign $e name kind ew eh st inside
+        if {!$first && ![regexp -- {-(value|plus)$} $name]} { incr ex $gap }
+        set first 0; set ey [expr {$y + ($h - $eh) / 2}]
+        if {$kind eq "choice"} {
+            lappend out $name [box frame $ex $ey $ew $eh $n rest [list [list fill 0 $ew press [list r-6 {*}[expr {$st eq "focus" ? "ring" : ""}]] "" 0 $eh]]]
+            set hair [spec::size hair $hand]
+            foreach v $inside {
+                lassign $v words vx ww tx tw
+                set on [expr {[dict get $c at] eq $words}]
+                lappend out $n-[string tolower $words] [box button [expr {$ex + $vx}] [expr {$ey + $hair}] $ww [expr {$eh - 2 * $hair}] $name [expr {$on ? "chosen" : "rest"}] [list [list text $tx $tw $words body ""]]]
+            }
+        } else { lappend out $name [box $kind $ex $ey $ew $eh $n $st $inside] }
+        incr ex $ew
+    }
+    return [list $h $out]
+}
+# Two buttons in a row: as wide as the card (pair), or as wide as their words (answers).
+proc real::two {n c x y w hand has card} {
+    set pad [spec::size wide $hand]; set right [spec::size normal $hand]; set gap [spec::size small $hand]; set touch [spec::size touch $hand]
+    set pair [expr {[dict get $c kind] eq "pair"}]
+    set h [expr {$touch + ($pair ? 2 * $right : $right)}]; set by [expr {$y + ($pair ? $right : 0)}]
+    set out [list $n [box item $x $y $w $h $card rest {}]]; set bx [expr {$x + $pad}]; set half [expr {($w - $pad - $right - $gap) / 2}]
+    foreach k {first second} {
+        lassign [dict get $c $k] name words
+        set tw [text body $words]; set bw [expr {$pair ? $half : $tw + 2 * $right}]
+        set st [expr {[dict exists $has $name] ? [dict get $has $name] : !$pair && $k eq "first" ? "main" : "rest"}]
+        lappend out $name [box action $bx $by $bw $touch $n $st [list [list text [expr {($bw - $tw) / 2}] $tw $words body ""]]]
+        incr bx [expr {$bw + $gap}]
+    }
+    return [list $h $out]
+}
+# The rows of one card, with a line between two of them. Gives {HEIGHT BOXES}.
+proc real::rows {kids x y w hand has card} {
+    set at $y; set out {}; set last ""; set pad [spec::size wide $hand]; set l [spec::size stroke $hand]
+    foreach {n c} $kids {
+        set kind [dict get $c kind]
+        if {$last ne "" && $kind ne "answers"} {
+            lappend out $n-line [box frame [expr {$x + $pad}] $at [expr {$w - $pad - $l}] $l $card rest [list [list fill 0 [expr {$w - $pad - $l}] line "" "" 0 $l]]]; incr at $l
+        }
+        lassign [[expr {$kind eq "row" ? "item" : "two"}] $n $c $x $at $w $hand $has $card] h more
+        lappend out {*}$more; incr at $h; set last $n
+    }
+    return [list [expr {$at - $y}] $out]
+}
+# The title of a page or of a pop-up, with its buttons.
+proc real::head {out name p x y w hand has small} {
+    set touch [spec::size touch $hand]; set gap [spec::size small $hand]; set style [expr {$small ? "body" : "title"}]
+    set h [expr {$touch + 2 * ($small ? [spec::size tiny $hand] : $gap)}]; set by [expr {$y + ($h - $touch) / 2}]
+    set t [dict get $p title]; set tx [expr {[dict exists $p back] ? $gap + $touch : $small ? [spec::size wide $hand] : 2 * [spec::size normal $hand] + [spec::size tiny $hand]}]
+    dict set out $name-head [box head $x $y $w $h $name rest [list [list text $tx [text $style $t] $t $style ink [line $h $style]]]]
+    if {[dict exists $p back]} { dict set out back [box button [expr {$x + $gap}] $by $touch $touch $name [state $has back {}] [lindex [inside {sign back} $hand 0] 1]] }
+    dict set out close [box button [expr {$x + $w - ($small ? [spec::size tiny $hand] : $gap) - $touch}] $by $touch $touch $name [state $has close {}] [lindex [inside {sign close} $hand 0] 1]]
+    return $out
+}
+
+# A page from the right side, full height. `between TOP FOOT` names the two bars, and
+# `full SIZE` the sizes on which it takes the whole width and covers the bar at the top.
+proc real::page {out name p kids size hand W H has} {
+    set full [expr {[dict exists $p full] && $size in [dict get $p full]}]; set y 0; set foot $H
+    if {[dict exists $p between]} {
+        lassign [dict get $p between] top low
+        if {$full} { dict for {n b} $out { if {$n eq $top || [dict get $b in] eq $top} { dict unset out $n } }
+        } elseif {[dict exists $out $top]} { set y [dict get $out $top h] }
+        if {[dict exists $out $low]} { set foot [dict get $out $low y] }
+    }
+    set w [expr {$full ? $W : [spec::size [dict get $::spec::look control page props width] $hand]}]; set x [expr {$W - $w}]
+    set side [spec::size normal $hand]; set cw [expr {$w - 2 * $side}]; set cx [expr {$x + $side}]
+    dict set out $name [box page $x $y $w [expr {$foot - $y}] "" "" {}]
+    set at $y
+    if {[dict exists $p title]} { set out [head $out $name $p $x $y $w $hand $has 0]; incr at [dict get $out $name-head h] } else { incr at $side }
+    set list {}; dict for {n c} $kids { lappend list [list $n $c] }
+    set last ""
+    for {set i 0} {$i < [llength $list]} {} {
+        lassign [lindex $list $i] n c; incr i; set kind [dict get $c kind]
+        if {$last ne ""} { incr at [spec::size [expr {$last eq "label" ? "tiny" : $kind eq "note" ? "small" : "normal"}] $hand] }
+        set last $kind; set pad [spec::size wide $hand]
+        if {$kind in {label note}} {
+            set style [expr {$kind eq "label" ? "label" : "sub"}]; set in {}; set h 0
+            foreach l [wrap $style [dict get $c words] [expr {$cw - 2 * $pad}]] { lappend in [list text $pad [text $style $l] $l $style soft [expr {$h + [line [high $style] $style]}]]; incr h [high $style] }
+            dict set out $n [box item $cx $at $cw $h $name rest $in]; incr at $h; continue
+        }
+        if {$kind ne "card"} { error "$n stands on no card" }
+        set rows {}
+        while {$i < [llength $list] && [dict get [lindex $list $i 1] kind] in {row pair answers}} { lappend rows {*}[lindex $list $i]; incr i }
+        lassign [rows $rows $cx $at $cw $hand $has $n] h more
+        dict set out $n [box card $cx $at $cw $h $name rest {}]
+        foreach {k b} $more { dict set out $k $b }
+        incr at $h
+    }
+    set need [expr {$at + $side - $y}]; dict set out $name need $need
+    if {$need > $foot - $y} {
+        set hh [dict get $out $name-head h]; set see [expr {$foot - $y - $hh}]; set tw [dict get $::spec::look control scroll props width]
+        set th [expr {round($see * double($see) / ($need - $hh))}]
+        dict set out $name-scroll [box frame [expr {$x + $w - ($side + $tw) / 2}] [expr {$y + $hh}] $tw $th $name rest [list [list fill 0 $tw soft r-3 "" 0 $th]]]
+    }
+    return $out
+}
+# A small window that floats over the chart: `at X Y`.
+proc real::popup {out name p kids size hand W H has} {
+    lassign [dict get $p at] x y; set w [dict get $::spec::look control popup props width]; set list {}
+    dict for {n c} $kids { lappend list $n $c }
+    set inner [head {} $name $p $x $y $w $hand $has 1]; set hh [dict get $inner $name-head h]
+    lassign [rows $list $x [expr {$y + $hh}] $w $hand $has $name] h more
+    dict set out $name [box popup $x $y $w [expr {$hh + $h}] "" "" {}]
+    return [dict merge $out $inner $more]
+}
+# One sentence at the foot of the chart, with one button: `at X Y, words "...", press NAME "..."`.
+proc real::message {out name p kids size hand W H has} {
+    lassign [dict get $p at] x y; set pad [spec::size wide $hand]; set t [spec::size tiny $hand]; set touch [spec::size touch $hand]
+    set tw [text body [dict get $p words]]; lassign [dict get $p press] n words
+    lassign [inside [dict create words $words] $hand 0] bw in
+    set h [expr {$touch + 2 * $t}]; set w [expr {$pad + $tw + $pad + $bw + $t}]
+    dict set out $name [box message $x $y $w $h "" rest [list [list text $pad $tw [dict get $p words] body ink [line $h body]]]]
+    dict set out $n [box button [expr {$x + $w - $t - $bw}] [expr {$y + $t}] $bw $touch $name [state $has $n {}] $in]
+    return $out
+}
