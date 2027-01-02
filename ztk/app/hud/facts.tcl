@@ -137,16 +137,16 @@ proc facts::Lines {} {
         set text "1:[Thousands $scale]"
         set now [::lookout::chart scale]
         if {$now > 0 && $scale / double($now) >= 1.5} { append text ", shown [string map {.0 ""} [format %.1f [expr {$scale / double($now)}]]] times larger now" }
-        lappend out Scale $text
+        lappend out "Made for" $text
     }
     set edition [dict get $known edition]
     if {$edition > 0} { lappend out Edition "$edition[expr {[dict get $known update] > 0 ? ", update [dict get $known update]" : ""}]" }
     if {![catch { clock scan [dict get $known issued] -format %Y%m%d } day] && [dict get $known issued] ne ""} { lappend out Issued "[Day $day], [Old $day]" }
     if {[dict get $known loaded] > 0} { lappend out "On this device" "since [Day [dict get $known loaded]]" }
     switch [dict get $known newer] {
-        none { lappend out "New edition" None }
-        here { lappend out "New edition" "Yes, download it in Charts" }
-        behind { lappend out "New edition" "NOAA has one. You can download it here soon" }
+        none { lappend out "Newer version" None }
+        here { lappend out "Newer version" "Yes, download it in Charts" }
+        behind { lappend out "Newer version" "NOAA has one. You can download it here soon" }
     }
     return $out
 }

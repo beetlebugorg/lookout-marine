@@ -858,8 +858,8 @@ test guest-40 {a plugin with no right to raise an alarm says so on the chart} -s
     under_way
 } -body {
     hear_ships $::comes
-    list [soon "No collision alarm: AIS may not raise alarms" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang] [found]
-} -cleanup unplug -result {{No collision alarm: AIS may not raise alarms} notice {} {}}
+    list [soon "No alarms: AIS may not raise them" says_ships] [lindex [dict get $::guest::statuses org.beetlebug.ais main] 0] [rang] [found]
+} -cleanup unplug -result {{No alarms: AIS may not raise them} notice {} {}}
 
 test guest-41 {what a plugin did, and what it was not allowed, goes into the record} -setup {
     set ::record::counts {}
