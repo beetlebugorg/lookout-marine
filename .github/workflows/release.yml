@@ -186,16 +186,27 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - env:
+      # The files of a public release never change. Somebody who publishes a
+      # draft of scripts/draft-release.sh makes its tag, which starts this
+      # workflow, and the files of the draft are the ones that we tested.
+      - name: Release
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -eu
           case "$GITHUB_REF_NAME" in *-*) PRE=--prerelease ;; *) PRE= ;; esac
           # The notes of a release are the file with the name of its tag. The
           # job `notes` stopped the release before the builds if it is missing.
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || \
-            gh release create "$GITHUB_REF_NAME" $PRE --verify-tag \
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::the release $GITHUB_REF_NAME is public: its files do not change. Make a new version."
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* $PRE --verify-tag \
               --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
-          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          fi
 
   homebrew:
     name: Homebrew cask

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checks of scripts/draft-release.sh, with made-up files, a false Zig, and a
+# The checks of scripts/draft-release.sh and of the last step of release.yml, with made-up files, a false Zig, and a
 # false gh. It sends nothing:
 #
 #   scripts/draft-release-test.sh
@@ -21,12 +21,13 @@ echo 'puts "The notes."' > "$t/repo/tools/changelog.tcl"
 echo 'The notes.' > "$t/repo/docs/releases/v$v.md"
 cd "$t/repo"
 git init -q; git add -A; git -c user.name=t -c user.email=t -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm one
-# TAG and RELEASE say what GitHub has. Each call goes into the log.
+# TAG, RELEASE, and COMMIT say what GitHub has. Each call goes into the log.
 cat > "$t/bin/gh" <<'END'
 #!/bin/sh
 echo "$*" >> "$LOG"
 case "$*" in
   *git/ref/tags*) case ${TAG:-} in yes) exit 0 ;; broken) echo 'HTTP 502' >&2; exit 1 ;; *) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;; esac ;;
+  *"/commits/"*) case ${COMMIT:-} in no) echo 'gh: No commit found (HTTP 422)' >&2; exit 1 ;; other) echo 0123456789 ;; *) git rev-parse HEAD ;; esac ;;
   *releases?per_page*) [ "${RELEASE:-}" = broken ] && exit 1; echo "${RELEASE:-}" ;;
 esac
 END
@@ -67,13 +68,34 @@ is "the tag is there already" 1 "is on GitHub already" env TAG=yes scripts/draft
 is "GitHub gives no answer about the tag" 1 "did not say" env TAG=broken scripts/draft-release.sh send $v 7
 is "GitHub gives no list" 1 "did not give the list" env RELEASE=broken scripts/draft-release.sh send $v 7
 is "a public release stays as it is" 1 "that is public" env RELEASE=false scripts/draft-release.sh send $v 7
+is "the commit is not on GitHub" 1 "Push it first" env COMMIT=no scripts/draft-release.sh send $v 7
+is "GitHub names another commit" 1 "Push it first" env COMMIT=other scripts/draft-release.sh send $v 7
 is "until here nothing went out" 1 "" grep '^release' "$LOG"
 is "the draft" 0 ">>7" draft send $v 7
-is "it is a draft, with all files" 0 "release create v$v" grep '^release create.*SHA256SUMS --draft --prerelease' "$LOG"
+is "it is a draft, with all files" 0 "release create v$v" grep '^release create.*SHA256SUMS .*--draft --prerelease' "$LOG"
+is "its tag will be on the commit of the files" 0 "--target $commit" grep '^release create' "$LOG"
 : > "$LOG"
 is "a second try" 0 ">>7" env RELEASE=true scripts/draft-release.sh send $v 7
 is "fills the same draft" 0 "--draft" grep '^release edit' "$LOG"
+is "for the commit of the files" 0 "--target $commit" grep '^release edit' "$LOG"
 is "and makes no second one" 1 "" grep '^release create' "$LOG"
+
+# The step "Release" of release.yml: it makes a release, fills a draft, and never touches a public one.
+mkdir -p "$t/step/bin" "$t/step/dist"; echo x > "$t/step/dist/x"
+awk '/^      - name: Release$/ {f = 1} f && /^  [a-z]/ {exit} r {sub(/^          /, ""); print} f && /^        run: \|$/ {r = 1}' "$here/../.github/workflows/release.yml" > "$t/step/run.sh"
+cat > "$t/step/bin/gh" <<'END'
+#!/bin/sh
+echo "$*" >> "$LOG"
+if [ "$1 $2" = "release view" ]; then [ -n "$DRAFT" ] || exit 1; echo "$DRAFT"; fi
+END
+chmod +x "$t/step/bin/gh"
+step() { : > "$LOG"; (cd "$t/step" && DRAFT=$1 GITHUB_REF_NAME=v$v PATH="$t/step/bin:$PATH" bash -e run.sh); }
+is "the workflow makes a release" 0 "" step ""
+is "with its files" 0 "dist/x --prerelease --verify-tag" grep '^release create' "$LOG"
+is "the workflow fills a draft" 0 "" step true
+is "and makes no other one" 0 "release upload v$v dist/x --clobber" grep -v '^release view' "$LOG"
+is "the workflow stops at a public release" 1 "is public" step false
+is "and writes nothing there" 1 "" grep -v '^release view' "$LOG"
 
 # The build, with a false Zig and false packages, on a made-up x86-64 Linux. A note that
 # is in no commit lies in the folder.
