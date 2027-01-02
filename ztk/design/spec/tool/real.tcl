@@ -9,7 +9,7 @@ foreach {name data} {
     close "M6 6l12 12M18 6L6 18" back "M15 5l-7 7l7 7" next "M9 5l7 7l-7 7" check "M6 12.5l4 4l8-9"
     warning "M12 3.500l9.500 16.500h-19zM12 10v4.500M12 17.300v.2" boat "M12 2.5c3.5 4 4.5 8 4.5 12v6.5h-9v-6.5c0-4 1-8 4.5-12z"
     clock "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3.5 2"
-    ships "M3 14h18l-2.5 6h-13zM7 14v-5h7l3 5M10 9v-4.5" cross "M12 3v6M12 15v6M3 12h6M15 12h6"
+    ships "M3 14h18l-2.5 6h-13zM7 14v-5h7l3 5M10 9v-4.5" cross "M12 3v6M12 15v6M3 12h6M15 12h6" noships "M3 14h18l-2.5 6h-13zM7 14v-5h7l3 5M10 9v-4.5M3 3l18 18"
     chart "M3 6l6-2.5l6 2.5l6-2.5v14.5l-6 2.5l-6-2.5l-6 2.5zM9 3.5v14.5M15 6v14.5"
     turned "M17.2 4.6l-5.1 16l-2.1-5.7l-6.1-.1z"
 } { set real::signs($name) $data }
@@ -23,7 +23,7 @@ proc real::style {scheme} {
         append css "Frame.s-$k { background: [spec::color [dict get $p fill] $scheme]; border: 0 solid [spec::color [dict get $p edge] $scheme]; box-shadow: none; }\n"
     }
     set l [spec::size stroke mouse]px; set r [spec::size corner mouse]px
-    append css "Frame.s-top { border-width: 0 0 $l 0; }\nFrame.s-foot { border-width: $l 0 0 0; }\nFrame.s-window { border-width: 0 $l $l $l; border-radius: 0 0 $r $r; }\nFrame.s-plain { background: var(--c-card); border: 0; }\n"
+    append css "Frame.s-top { border-width: 0 0 $l 0; }\nFrame.s-foot { border-width: $l 0 0 0; }\nFrame.s-window { border-width: 0 $l $l $l; border-radius: 0 0 $r $r; }\nFrame.s-up { border-width: $l $l 0 $l; border-radius: $r $r 0 0; }\nFrame.s-plain { background: var(--c-card); border: 0; }\n"
     append css "Label.s-t { background: transparent; padding: 0; }\nButton.s-b { border: 0; padding: 0; min-width: 0; min-height: 0; box-shadow: none; outline: 0 solid transparent; }\n"
     dict for {n t} [dict get $::spec::look text] { append css "Label.t-$n { font-size: [dict get $t size]px; font-weight: [dict get $t weight]; }\n" }
     dict for {n -} [dict get $::spec::look colors] { append css "Label.i-$n { color: var(--c-$n); }\n" }
@@ -43,6 +43,7 @@ proc real::style {scheme} {
         append css "Frame.s-$k { background: var(--c-[dict get $p fill]); [expr {$k eq "page" ? "border: 0; border-left: $e" : "border: $e; border-radius: $r"}]; [shadow $p $scheme] }\n"
     }
     append css "Frame.s-strip { background: var(--c-card); border: 0 solid var(--c-line); border-width: 0 $l $l 0; }\n"
+    append css "Frame.s-strip.s-alarm { background: var(--c-bad); border-color: var(--c-bad); }\n"
     append css "Frame.s-tag { background: var(--c-go); border: 0; border-radius: $r $r 0 0; }\n"
     append css "Frame.s-float { background: var(--c-card); border: $l solid var(--c-line); border-radius: $r; [shadow [dict get $::spec::look control popup props] $scheme] }\n"
     append css "Frame.s-calm { background: var(--c-calm); border: 0; border-radius: $r; }\n"
@@ -102,6 +103,13 @@ proc real::inside {p hand width {control button} {square ""}} {
     if {[dict exists $p picture]} { lappend out [list picture $x 64 [dict get $p picture] "" ""]; incr x [expr {64 + $gap}] }
     if {[dict exists $p sign]} { lappend out [list sign $x $sign [dict get $p sign] "" $ink]; incr x [expr {$sign + $gap}] }
     set w [text $style [dict get $p words]]; lappend out [list text $x $w [dict get $p words] $style $ink]; incr x $w
+    # The value of a row stands at its right end, in the letters of a button.
+    if {[dict exists $p value] && $width} { set w [text body [dict get $p value]]; set at [expr {$width - $pad - $w}]; lappend out [list text $at $w [dict get $p value] body ""]; set x [expr {$at + $w}] }
+    if {[dict exists $p switch]} {
+        set s [dict get $::spec::look control switch props]; set w [dict get $s width]; set k [dict get $s knob]; set at [expr {$width - $pad - $w}]; set on [expr {[dict get $p switch] eq "on"}]
+        set mid [expr {([tall $p $hand] - [dict get $s height]) / 2}]; set edge [expr {([dict get $s height] - $k) / 2}]
+        lappend out [list fill $at $w [expr {$on ? "go" : "soft"}] r-12 "" $mid [dict get $s height]] [list fill [expr {$at + ($on ? $w - $k - $edge : $edge)}] $k [expr {$on ? "goink" : "card"}] r-9 "" [expr {$mid + $edge}] $k]
+    }
     if {[dict exists $p more]} {
         set w [text sub [dict get $p more]]
         set at [expr {$width ? $width - $pad - $w : $x + $gap}]
@@ -163,19 +171,30 @@ proc real::layout {screen size moment {tall 0}} {
         if {[dict exists $has hide] && $name in [dict get $has hide]} continue
         if {[dict exists $p when] && $moment ni [dict get $p when] || [dict exists $p unless] && $moment in [dict get $p unless]} continue
         set kids [there $p $size $moment]
-        if {$kind in {page popup message hang float mark}} { set out [$kind $out $name $p $kids $size $hand $W $H $has]; continue }
+        if {$kind in {page popup message hang float mark ruler}} { set out [$kind $out $name $p $kids $size $hand $W $H $has]; continue }
         if {$kind eq "window"} {
             set pad [spec::size small $hand]; set w [dict get $p width]
             # The button that opens it can have another name on a phone: the first that is there.
-            foreach u [dict get $p under] { if {[dict exists $out $u]} { set b [dict get $out $u]; break } }
+            # `above` puts it over the bar at the foot, and a row with `spare NUMBER` is there only
+            # while the bar has no room for that number.
+            set up [dict exists $p above]
+            dict for {n c} $kids { if {[dict exists $c spare] && [dict exists $out [dict get $c spare]]} { dict unset kids $n } }
+            foreach u [dict get $p [expr {$up ? "above" : "under"}]] { if {[dict exists $out $u]} { set b [dict get $out $u]; break } }
             set h [expr {2 * $pad}]; dict for {n c} $kids { incr h [tall $c $hand] }
+            # Over the bar at the foot a list that is too high for the chart has two columns.
+            set half [dict size $kids]
+            if {$up} {
+                set bar [dict get $out [dict get $b in]]; set top 0; dict for {- o} $out { if {[dict get $o kind] eq "bar" && ![dict get $o y]} { set top [dict get $o h] } }
+                if {$h > [dict get $bar y] - $top} { set half [expr {($half + 1) / 2}]; set w [expr {$w * 3 / 2}]; set h [expr {2 * $pad + $half * $touch}] }
+            }
+            set each [expr {($w - 2 * $pad) / ($half < [dict size $kids] ? 2 : 1)}]; set i 0
             set x [expr {round([dict get $b x] + [dict get $b w] / 2.0 - $w / 2.0)}]; set x [expr {max($il, min($x, $W - $ir - $w))}]
-            set bar [dict get $out [dict get $b in]]; set y [expr {[dict get $bar y] + [dict get $bar h]}]
-            dict set out $name [dict create kind window x $x y $y w $w h $h in "" state "" inside {}]
+            set bar [dict get $out [dict get $b in]]; set y [expr {$up ? [dict get $bar y] - $h : [dict get $bar y] + [dict get $bar h]}]
+            dict set out $name [dict create kind window x $x y $y w $w h $h in "" state "" inside {} up $up]
             set cy [expr {$y + $pad}]
             dict for {n c} $kids {
-                dict set out $n [dict create kind row x [expr {$x + $pad}] y $cy w [expr {$w - 2 * $pad}] h [tall $c $hand] in $name state [state $has $n $c] inside [lindex [inside $c $hand [expr {$w - 2 * $pad}]] 1]]
-                incr cy [tall $c $hand]
+                dict set out $n [dict create kind row x [expr {$x + $pad + $i / $half * $each}] y $cy w $each h [tall $c $hand] in $name state [state $has $n $c] inside [lindex [inside $c $hand $each] 1]]
+                incr cy [tall $c $hand]; if {[incr i] == $half} { set cy [expr {$y + $pad}] }
             }
             continue
         }
@@ -228,7 +247,7 @@ proc real::layout {screen size moment {tall 0}} {
     }
     return $out
 }
-proc real::tall {c hand} { expr {max([spec::size touch $hand], [dict exists $c picture] ? 40 + 2 * [spec::size small $hand] : 0)} }
+proc real::tall {c hand} { expr {max([spec::size touch $hand], [dict exists $c picture] ? 40 + 2 * [spec::size [expr {$::real::long < 480 ? "tiny" : "small"}] $hand] : 0)} }
 # The parts of a bar that stand together: {KIND NAME WHAT WIDTH INSIDE ...}. With one number
 # among them all words stand on a line between that of a button and that of a number.
 proc real::group {kids side hand high two} {
@@ -327,8 +346,10 @@ proc real::build {boxes W H map} {
         set kind [dict get $b kind]; set w .b$name
         set ctl [expr {$kind eq "action" ? "action" : "button"}]
         if {$kind in {button row action}} { new button $w [list s-b $ctl-[dict get $b state]] } else {
-            new frame $w [expr {$kind in {item frame head number hang mark} ? "s-none" : [dict exists $b calm] ? "s-calm" : "s-$kind"}]
+            new frame $w [expr {$kind in {item frame head number hang mark ruler} ? "s-none" : [dict exists $b calm] ? "s-calm" : "s-$kind"}]
             if {$kind eq "bar"} { ztk::class $w add [expr {[dict get $b y] ? "s-foot" : "s-top"}] }
+            if {$kind eq "window" && [dict get $b up]} { ztk::class $w add s-up }
+            if {$kind eq "strip" && [dict get $b state] eq "alarm"} { ztk::class $w add s-alarm }
         }
         place $w -x [dict get $b x] -y [dict get $b y] -width [dict get $b w] -height [dict get $b h]
         foreach part [dict get $b inside] {
@@ -339,8 +360,11 @@ proc real::build {boxes W H map} {
                 set st [dict get $::spec::look control $ctl states [dict get $b state]]
                 if {$ink eq "" || [dict get $b state] in {chosen main off alarm}} { set ink [dict get $st ink] }
             }
+            if {$kind eq "strip" && [dict get $b state] eq "alarm"} { set ink badink }
             if {$ink eq ""} { set ink ink }
             if {[dict exists $b calm] && $ink ne "warn"} { set ink calmink }
+            # The edge of the letters that stand on the chart with no card: eight copies around them
+            if {$what eq "edge"} { foreach {dx dy} {-1 -1 0 -1 1 -1 -1 0 1 0 -1 1 0 1 1 1} { place [new label $w.p[incr n] [list s-t t-$style i-$ink] -text $value] -x [expr {$x + $dx}] -y [expr {$top + $dy - $foot($style)}] }; continue }
             if {$what eq "picture"} { place [new label $l s-t -image pic-$value] -x $x -y [expr {([dict get $b h] - 40) / 2}]; continue }
             if {$what eq "sign"} {
                 set img sign-$value-$wide

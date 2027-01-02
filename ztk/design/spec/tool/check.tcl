@@ -108,7 +108,7 @@ proc everywhere {screen} {
             # What floats stands between the two bars.
             dict for {a b} $boxes {
                 if {[dict get $b kind] ni {float hang window}} continue
-                dict for {c d} $boxes { if {[dict get $d kind] in {bar float} && $c ne $a && [dict get $b y] < [dict get $d y] + [dict get $d h] && [dict get $d y] < [dict get $b y] + [dict get $b h] && [dict get $b x] < [dict get $d x] + [dict get $d w] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
+                dict for {c d} $boxes { if {([dict get $d kind] in {bar float} || [dict get $d kind] eq "ruler" && [dict get $b kind] ne "window") && $c ne $a && [dict get $b y] < [dict get $d y] + [dict get $d h] && [dict get $d y] < [dict get $b y] + [dict get $b h] && [dict get $b x] < [dict get $d x] + [dict get $d w] && [dict get $d x] < [dict get $b x] + [dict get $b w]} { lappend bad "$a on $size at $moment covers $c" } }
             }
         }
     }
