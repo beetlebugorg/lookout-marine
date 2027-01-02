@@ -4,7 +4,7 @@
 screen Two bars
   state "Planned. Not in Lookout yet."
   look  look.spec
-  for   "The bar at the top is for the chart. The bar at the foot is for the boat. With no GPS it has the position of the crosshairs."
+  for   "The bar at the top is for the chart, and the bar at the bottom is for the boat. Each thing has one fixed place, and no button moves when a number or a name gets longer."
 
 # An inset is what the device takes at the edge of its screen: top, right, foot, left. A notch is
 # the island, the notch, or the hole itself: x, y, width, height. Round is the corner of the glass.
@@ -20,7 +20,7 @@ size android-corner  360 780    finger  "Android with a hole in the corner, and 
 size phone-side      874 402    finger  "iPhone with an island, on its side": like tablet, inset 0 62 21 62, notch 14 138 37 126, round 55, device island side
 size android-side    915 412    finger  "Android with a hole, on its side": like tablet, inset 0 0 24 48, notch 13 195 22 22, round 36, device hole side
 size plain-side      667 375    finger  "iPhone with a home button, on its side": like phone
-size mac             1512 982   mouse   "MacBook with a notch, in a full screen of our own": like desktop, inset 32 0 0 0, notch 663 0 186 32, round 10, device mac
+size mac             1512 982   mouse   "MacBook with a notch, full screen": like desktop, inset 32 0 0 0, notch 663 0 186 32, round 10, device mac
 
 bar top: at top, two phone, unless rest
   button search: sign search, words "Go to a place", ink soft, text sub, not phone
@@ -112,23 +112,23 @@ hang calm-over: above calm, calm, when rest
 moment open     "Under way, with a GPS and an AIS"
 moment pass     "A ship will pass close"
 moment alarm    "A ship comes too close"
-moment silent   "No word from any ship for 4 minutes"
+moment silent   "No reports from any ship for 4 minutes"
 moment lost     "The position is lost for 40 seconds"   follow off, follow-sign off
 moment gone     "The position is lost for 3 minutes"    follow off, follow-sign off
 moment yet      "A GPS is set up, and has not found its position yet"  follow off, follow-sign off
-moment ais      "An AIS, and no GPS"
+moment ais      "Ships, but no GPS"
 moment none     "Nothing is connected"
 moment warning  "A warning"
 moment two      "Two warnings"
-moment cross    "The crosshairs: C is held, or a finger moved the chart"  follow-sign rest
+moment cross    "The crosshairs, while you hold C or after you move the chart"  follow-sign rest
 moment blind    "The crosshairs, while the position is lost"  follow off, follow-sign off
 moment tiles    "An online chart loads"
 moment load     "Charts download"
-moment missing  "Parts of an online chart did not come"
-moment one      "Only one chart, so no chart button. Charts download"
+moment missing  "Parts of an online chart are missing"
+moment one      "Only one chart, and charts download"
 moment turned   "The chart is turned"
-moment choose   "A press on the chart"   chart chosen, chart-sign chosen, chart-phone chosen, c-noaa chosen
-moment rest     "Lookout rests"
+moment choose   "The list of charts is open"   chart chosen, chart-sign chosen, chart-phone chosen, c-noaa chosen
+moment rest     "The screen rests"
 
 show open on desktop tablet phone by day
 show lost on desktop by day
@@ -166,61 +166,61 @@ draw boat on desktop at cross
 draw boat on phone at cross
 
 table "The crosshairs" "What" "What the app does"
-  "How they look" "The position turns to the color of what is on, with the sign of a cross, and the word Crosshairs stands on it. The same cross stands on the chart. Without all of these it is the boat"
-  "With no GPS" "The boat bar has the position of the crosshairs all the time, and Connect a GPS at its right end"
-  "With a GPS, on a computer" "Hold C and move the mouse. Let go, and it is the boat. C does nothing while a person writes in a field, and a window that loses the keys lets go too"
-  "With a GPS, by finger" "Move the chart. The cross comes in the middle, and the bar has its position. 10 seconds after the last touch, or with a press on Follow, it is the boat"
-  "The mouse leaves the chart" "The cross and its position stay where the mouse left the chart. Before the first move they are in the middle"
-  "The row at the top" "It names what lies under the cross, and how far it is from the boat. The position stands only in the boat bar. With a mouse the row comes with C"
-  "All other numbers" "Speed, depth, course, ships, and alarms stay those of the boat"
-  "The position is lost" "The warning takes the place of the crosshairs at once. C or a finger brings them back, and the warning stands above them"
-  "A press on the position" "It does what it does today, for the position that the bar shows"
+  "How they look" "The position is blue, or orange at night. It has the symbol of a cross, and the word Crosshairs above it. The same cross is on the chart. Without these, it is the position of the boat"
+  "With no GPS" "The boat bar always shows the position of the crosshairs, with Connect a GPS at its right end"
+  "With a GPS, on a computer" "The crosshairs show while you hold C and move the mouse. When you let go, the boat bar shows the boat again. C does nothing while you type in a field. Changing to another window ends the crosshairs too"
+  "With a GPS, by finger" "When you move the chart, the cross appears in the middle, and the boat bar shows its position. 10 seconds after the last touch, or when you press Follow, it shows the boat again"
+  "The mouse leaves the chart" "The cross stays where the mouse left the chart. Before the mouse first moves, the cross is in the middle"
+  "The row below the chart bar" "It names what is under the cross, and says how far that is from the boat and in which direction. With a mouse, it shows while you hold C"
+  "All other numbers" "Speed, depth, course, ships, and alarms are always those of the boat"
+  "The position is lost" "The warning replaces the crosshairs at once. Hold C or move the chart to bring them back. The warning then stays above them"
+  "A press on the position" "It works as it does today, for the position that the bar shows"
 
 table "When something is lost" "What" "What the app does"
-  "The position" "The boat bar stays. A warning with the time stands in the place of the position, and never an old position. A position that a person took out of the bar comes back for that time"
-  "Speed and course" "They come from the GPS too. They turn soft, with a clock and their age. After 2 minutes two dashes stand in their place"
-  "Depth" "It goes on, as it does not need the GPS"
-  "Follow" "It is off, and follows again by itself when the position is back"
-  "The ships" "Their number stays. No distance is shown, as nobody knows it"
+  "The position" "A warning replaces the position and says for how long it has been lost. The bar never shows an old position. If you took the position out of the bar, the warning appears there anyway"
+  "Speed and course" "They come from the GPS too. They turn gray, with a clock and their age. After 2 minutes, two dashes replace them"
+  "Depth" "It stays, as it does not need the GPS"
+  "Follow" "It turns off, and turns on again when the position is back"
+  "The ships" "The bar still says how many there are. It shows no distance, as Lookout cannot know it without a position"
 
 table "The edge of the screen" "Where" "What the app does"
-  "Everywhere" "The chart and the color of a bar go to the edge of the glass. Buttons and words keep clear of the notch, the line at the foot, and the round corners. No corner cuts a button"
-  "A phone upright" "The phone keeps its own clock and battery at the top, and nothing of ours stands there. The chart bar stands below them, from edge to edge. Nothing hangs below it but a warning"
-  "A row below the bar" "It hangs from the bar and covers the chart. No button moves"
-  "On its side" "An iPhone shows no clock there, and Lookout shows none either. Both bars go above and below the notch to the edge, and only the round corners keep the buttons away. Both ends are the same, so nothing moves when the phone is turned the other way"
-  "One line or two" "From 710 points between the corners on, the boat bar has one line, as on a tablet. With less it has two, as on a phone"
-  "A very narrow phone" "Only the name of the chart gets less room. It is then cut, and ends with three dots. All else stays as it is"
-  "An iPhone with a home button" "The same, and the clock of the phone takes only 20"
-  "A tablet" "The clock stays. Nothing is in the way there, and it takes only 24"
-  "A MacBook with a notch" "In full screen the chart bar stands beside the notch, and the scale left of it. macOS has no such full screen of its own, so Lookout would need one. In a window nothing changes"
-  "At rest" "The chart fills the glass. The card goes to and fro only inside what the device leaves free"
+  "Everywhere" "The chart and the bars reach the edge of the screen. Buttons and words keep clear of the notch, the line at the bottom, and the round corners"
+  "An upright phone" "The clock and the battery of the phone stay at the top. The chart bar is below them, from edge to edge. Only a row with a message, such as a warning, can appear below it"
+  "A row below the bar" "It covers part of the chart. No button moves"
+  "On its side" "An iPhone shows no clock there, and neither does Lookout. Both bars reach the edge, and their buttons keep clear of the round corners. Both ends have the same space, so nothing moves when you turn the phone the other way"
+  "One line or two" "With 710 points or more between the corners, the boat bar has one line, as on a tablet. With less, it has two, as on a phone"
+  "A very narrow phone" "Only the name of the chart gets less room. If it does not fit, it ends with three dots"
+  "An iPhone with a home button" "The same. The clock of the phone takes only 20 points"
+  "A tablet" "The clock stays, and takes only 24 points"
+  "A MacBook with a notch" "In full screen, the chart bar uses the space beside the notch, and the scale is to the left of it. macOS has no such full screen, so Lookout would need its own. In a window, nothing changes"
+  "At rest" "The chart fills the screen. The card moves slowly, and keeps clear of the notch and the corners"
 
 table "Warnings" "What" "What the app does"
-  "Where" "Each hangs from the chart bar in a row of its own, so none hides another"
-  "How long" "It can't be closed. It goes when its reason goes"
-  "A press" "The one about old charts opens the page Charts"
-  "An alarm of a ship" "Its banner stays as it is today, and is not in this file"
+  "Where" "Each warning has its own row below the chart bar, so none hides another"
+  "How long" "You can't close it. It disappears when its reason is gone"
+  "A press" "The warning about old charts opens the page Charts"
+  "An alarm of a ship" "Its banner stays as it is today, and is not on this page"
 
 table "The boat bar" "What" "What the app does"
-  "How many numbers" "As many as have room: speed, then depth, then course. An old one leaves first. Each keeps the room of its longest value"
-  "A press" "Ships opens the list of the ships. The numbers are no buttons"
-  "No room for Follow" "On a tablet and a phone it is a sign without its word"
-  "Connect a GPS" "With no GPS it stands at the right end of the boat bar, also when nothing at all is connected. It opens Settings, Boat data"
-  "At rest" "The chart bar goes. The boat bar becomes a card that goes slowly to and fro"
+  "How many numbers" "As many as fit: speed, then depth, then course. If there is too little room, an old number disappears first. Each number has room for its longest value"
+  "A press" "Ships opens the list of ships. The numbers are not buttons"
+  "No room for Follow" "On a tablet and a phone, it is a symbol without a word"
+  "Connect a GPS" "With no GPS, it is at the right end of the boat bar, also when nothing is connected. It opens Settings, Boat data"
+  "At rest" "The chart bar disappears. The boat bar becomes a card that moves slowly"
 
 table "The chart bar" "What" "What the app does"
-  "The chart" "Its button is there only with two or more charts to choose from"
-  "The scale" "Its button is 184 wide for every scale, so minus and plus never move. On a phone it is 88 wide, with the name above the number"
-  "The name of the chart" "On a phone it stands in two lines and has all the room that the other buttons leave, at most 180. So a person sees which chart it is without a press. A name that fits in one line stands in the middle"
-  "A phone" "Two fingers zoom, so it has no minus and no plus. Day, Dusk, and Night are in Settings. With only one chart, Go to a place stands in the room of its name"
+  "The chart" "Its button is there only when there are two or more charts to choose from"
+  "The scale" "Its button is always 184 points wide, so minus and plus never move. On a phone, it is 88 points wide, with the name above the number"
+  "The name of the chart" "On a phone, it can have two lines, and is up to 180 points wide. So you see which chart it is without a press"
+  "A phone" "You zoom with two fingers, so there is no minus and no plus. Day, Dusk, and Night are in Settings. With only one chart, Go to a place replaces its name"
 
 table "What loads" "What" "What the app does"
-  "When" "After half a second, so a short wait shows nothing. At the end it goes without a word"
-  "An online chart" "The tiles that are still to come, such as 12 tiles, stand before the sign in the chart button, and count down. The line at its foot grows"
-  "Charts download or get ready" "The share, such as 40 %, stands there, and the line grows. The page Charts says which chart it is"
-  "Nobody knows the share" "No line. While the chart is only drawn, nothing shows"
-  "Nothing moves" "The words come in the free place at the left, so the sign, the name, and each other button stay"
-  "A phone" "The name goes to the first line, and 12 tiles or 40 % stands below it, with the line at the foot. The button keeps its width"
-  "A tablet" "Only the line, as the button has no words there"
-  "Parts are missing" "A warning hangs from the chart bar, and stays until they are there. With no network it says No network first"
-  "Only one chart" "There is no chart button, so a row says it. A press opens the page Charts"
+  "When" "After half a second, so you don't see it for a short wait. It disappears when the chart is complete"
+  "An online chart" "The chart button shows how many tiles are still to come, such as 12 tiles. The number counts down, and the line at the bottom of the button grows"
+  "Charts are downloading, or Lookout prepares them" "The chart button shows how much is done, such as 40 %, and the line grows. The page Charts says which charts they are"
+  "Lookout can't tell how much is done" "There is no line. While Lookout only draws the chart, the button shows nothing"
+  "No button moves" "The words use the free space at the left, so the symbol, the name, and all other buttons stay where they are"
+  "A phone" "The name is in the first line, with 12 tiles or 40 % below it, and the line at the bottom. The button keeps its width"
+  "A tablet" "Only the line shows, as the button has no words there"
+  "Parts are missing" "A warning below the chart bar stays until they are there. With no network, its first line says No network"
+  "Only one chart" "There is no chart button, so a row below the chart bar shows it. It opens the page Charts"

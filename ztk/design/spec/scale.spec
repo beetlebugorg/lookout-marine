@@ -3,7 +3,7 @@
 screen Scale
   state "Planned. Not in Lookout yet."
   look  look.spec
-  for   "A press on the scale in the bar at the top opens this window. The row in use shows the scale of now, and each other row the scale where a press goes. A second press, a press on the chart, or Escape closes it."
+  for   "Press the scale in the chart bar to open this window. The chosen row is the kind of chart that you see, with its scale now. Press another row to go to its scale. To close the window, press the scale again, press the chart, or press Escape."
 
 size desktop  1280 800   mouse
 size tablet   820 1180   finger
@@ -28,11 +28,11 @@ window scales: under scale, width 240
   row general: words "General", more "1:700,000"
   row other: words "Another scale…"
 
-moment closed  "Before the press"     hide scales
+moment closed  "The window is closed"     hide scales
 moment open    "The window is open"   scale chosen, harbor chosen
-moment pointer "The pointer is on a name"  scale chosen, harbor chosen, approach pointer
-moment pressed "A name is pressed"    scale chosen, harbor chosen, approach pressed
-moment keys    "The arrow keys"       scale chosen, harbor chosen, approach focus
+moment pointer "The pointer is on Approach"  scale chosen, harbor chosen, approach pointer
+moment pressed "Approach is pressed"    scale chosen, harbor chosen, approach pressed
+moment keys    "Approach is selected with the keyboard"       scale chosen, harbor chosen, approach focus
 
 show open on desktop tablet phone by day
 show open on phone by night

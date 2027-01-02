@@ -162,10 +162,10 @@ VIEWER = '''<noscript><p class="warn">The pictures need JavaScript. The tables b
 <section id="viewer" hidden aria-label="The pictures, with their measures">
 <form class="choose" id="choose">
 <label class="field">Device<select name="device"></select></label>
-<div class="field moment"><label for="moment">Moment</label><span><button type="button" id="before" aria-label="The moment before">←</button><select name="moment" id="moment"></select><button type="button" id="after" aria-label="The next moment">→</button></span></div>
-<fieldset><legend>Light</legend><span class="chips"><label class="chip"><input type="radio" name="light" value="day"><span>Day</span></label><label class="chip"><input type="radio" name="light" value="night"><span>Dusk, Night</span></label></span></fieldset>
+<div class="field moment"><label for="moment">Moment</label><span><button type="button" id="before" aria-label="Previous moment">←</button><select name="moment" id="moment"></select><button type="button" id="after" aria-label="Next moment">→</button></span></div>
+<fieldset><legend>Light</legend><span class="chips"><label class="chip"><input type="radio" name="light" value="day"><span>Day</span></label><label class="chip"><input type="radio" name="light" value="night"><span>Dusk and Night</span></label></span></fieldset>
 <fieldset><legend>Size</legend><span class="chips"><label class="chip"><input type="radio" name="zoom" value="fit"><span>Fit</span></label><label class="chip"><input type="radio" name="zoom" value="real"><span>Real</span></label></span></fieldset>
-<label class="check" id="whole" hidden><input type="checkbox" name="whole"> Show all of the page, also what is below its window</label>
+<label class="check" id="whole" hidden><input type="checkbox" name="whole"> Show the whole page, also the part that you would scroll to</label>
 <button type="button" id="copy">Copy a link to this view</button>
 </form>
 <p id="said" class="said" role="status"></p>
@@ -210,7 +210,7 @@ def make(out, raw, screens):
     pages.page("index", "Design of the app", "Here you see how each screen of Lookout should look: on a phone, a tablet, and a computer, by day and by night. Choose a screen to see its parts and their measures. Most of this is a plan, and each page says what is already built.",
                f'<p class="after">If you write a plugin, begin with <a href="look.html">Colors and text</a>. Your window then fits the rest of the app.</p><h2>Screens</h2><ul class="cards">{"".join(cards)}</ul>')
     pages.page("look", "Colors and text", "Each screen takes its colors, its text sizes, and its spaces from here, by name. All lengths are in points, so they are the same on each device.", look_page(raw, look, img))
-    pages.page("check", "How it is checked", "The pictures show real controls, which a program puts in place and measures. It stops when one of the rules below is not kept.", check_page(look, passed, [(s, *name(s)) for s in order]))
+    pages.page("check", "How it is checked", "The pictures show real buttons and rows. A program places and measures them, and it stops if one of the rules below is broken.", check_page(look, passed, [(s, *name(s)) for s in order]))
     return passed
 
 
@@ -218,7 +218,7 @@ def look_page(raw, look, img):
     color = {c[0]: c for c in look["colors"]}
     swatch = lambda value: f'<span class="swatch"><i style="background:{value}"></i><code>{value}</code></span>'
     same = all(c[2] == c[3] for c in look["colors"])
-    light = ["Day", "Dusk, Night"] if same else ["Day", "Dusk", "Night"]
+    light = ["Day", "Dusk and Night"] if same else ["Day", "Dusk", "Night"]
     pick = lambda c, at: [c[at], *c[at + 1 + same:at + 3]]
     body = "<h2>Colors</h2>" + table(["Name", *light, "For"], [[f"<b>{T(c[0])}</b>", *map(swatch, pick(c, 1)), words(c[4])] for c in look["colors"]], "colors")
     pair = lambda a, b, at: f'<span class="pair" style="color:{color[a][at]};background:{color[b][at]}">{{}}</span>'
@@ -228,34 +228,34 @@ def look_page(raw, look, img):
     body += "<h2>Text</h2><p>The font is Inter.</p>" + table(["Name", "Size", "Weight", "Line", "Sample", "For"], [[f"<b>{T(n)}</b>", size, weight, line, f'<span style="font-size:{size}px;line-height:{line}px;font-weight:{weight}">Harbor 1:25,000</span>', words(why)] for n, size, weight, line, why in look["text"]])
     body += "<h2>Sizes and spaces</h2><p>A finger needs more room than a mouse.</p>" + table(["Name", "Mouse", "Finger", "For"], [[f"<b>{T(n)}</b>", a, b, words(why)] for n, a, b, why in look["sizes"]], "sizes")
     body += "<h2>Controls</h2><dl class=\"facts\">" + "".join(f"<dt>{T(n.capitalize())}</dt><dd>{words(why)}</dd>" for n, why in look["controls"]) + "</dl>"
-    for stem, title, text in (("buttons", "Buttons", "From the top: at rest, with the pointer on it, pressed, with the keys, chosen, an alarm, and off."), ("rows", "Rows", "What a row on a card can have at its right end."), ("over", "Over the chart", "A window that opens from a button, a pop-up, and a message.")):
+    for stem, title, text in (("buttons", "Buttons", "From the top: at rest, with the pointer on it, pressed, selected with the keyboard, chosen, an alarm, and off."), ("rows", "Rows", "What a row on a card can have at its right end."), ("over", "Over the chart", "A window that opens from a button, a pop-up, and a message.")):
         body += f'<h3 class="group">{title}</h3><p>{text}</p><div class="shots {stem}">'
         for hand in ("mouse", "finger"):
             # A picture that is longer than its window is there in full
             for m in {m["scheme"]: m for m in sorted(load(raw / f"{stem}-{hand}.json"), key=lambda m: m["tall"])}.values():
                 night = m["scheme"] == "night"
                 shot = {"w": m["w"], "h": m["h"], "f": [img[pathlib.Path(m["file"]).name]] * 2, "o": ["", ""]}
-                label = f'{"Dusk, Night" if night else "Day"}, for a {hand}'
+                label = f'{"Dusk and Night" if night else "Day"}, for a {hand}'
                 body += f'<figure>{picture(shot, title + ", " + label, m["scheme"], "mini" if stem == "over" else "mini bare")}<figcaption>{label}</figcaption></figure>'
         body += "</div>"
     head = [h if h != "Why" else "The reason" for h in look["differ"][0]] if look["differ"] and look["differ"][0][0] in ("Ember", "") else ["What", "Ember", "Lookout", "The reason"]
-    body += "<h2>Lookout and Ember</h2><p>Lookout is made with ztk, and Ember is the look that ztk brings. This is where Lookout differs.</p>" + table(head, [[f"<b>{T(r[0])}</b>", *map(T, r[1:])] for r in look["differ"]], "words")
+    body += "<h2>Lookout and Ember</h2><p>Lookout is made with ztk, and Ember is the look that ztk brings. This table shows where Lookout differs.</p>" + table(head, [[f"<b>{T(r[0])}</b>", *map(T, r[1:])] for r in look["differ"]], "words")
     return body
 
 
 def check_page(look, passed, screens):
     rules = [("Contrast", "Each pair of colors on the page Colors and text has its contrast, by day, at dusk, and at night."),
-             ("Same as the file", "Each control has the place and the size that the file of its screen gives."),
-             ("On one line", "All words of one row stand on one line, or on one of the two lines of a bar with two. No word is cut."),
-             ("Clear of the glass", "No button, number, or word of a bar stands under the notch, under the clock, or in a round corner."),
-             ("Nothing covers", "Nothing leaves the window, nothing covers its neighbor, and no text runs into a button."),
-             ("A finger finds it", "Each button for a finger is at least 44 wide and 44 high."),
-             ("Nothing jumps", "A button with a fixed width stands at the same place in each moment, give or take 4.")]
-    marks = [("red", "Red", "The width and the height of the part."), ("green", "Green", "The free space from the part to its neighbor, or to the edge of what it stands in."),
+             ("Same as the file", "Each button and row has the place and the size that the design file gives."),
+             ("On one line", "The words of one row are on one line, or on one of the two lines of a bar with two. No word is cut, except a long name of a chart, which ends with three dots."),
+             ("Clear of the edge", "No button, number, or word of a bar is under the notch, under the clock, or in a round corner."),
+             ("Nothing covers", "Nothing is outside the window, no part covers the one beside it, and no text runs into a button."),
+             ("Easy to press", "For a finger, each button is at least 44 wide and 44 high."),
+             ("Nothing jumps", "A button with a fixed width is at the same place in each moment, within 4 points.")]
+    marks = [("red", "Red", "The width and the height of the part."), ("green", "Green", "The free space from the part to the next one, or to the edge around it."),
              ("violet", "Violet", "The line that the letters stand on, with the size and the weight of the text: 16 / 600 is 16 points high, and 600 is semibold.")]
     rows = [[f'<a href="{slug}.html">{T(title)}</a>', str(passed[s.stem])] for s, slug, title in screens]
     rows += [['<a href="look.html">Colors and text</a>', str(sum(passed[k] for k in ("look", "buttons", "rows", "over")))], ["<b>Together</b>", f"<b>{sum(passed.values())}</b>"]]
-    return ("<h2>How to read the measures</h2><p>Press a part of a picture, or its name in the list beside it. All lengths are in points, and not in the small dots of the glass.</p><dl class=\"facts\">"
+    return ("<h2>How to read the measures</h2><p>Press a part of a picture, or its name in the list beside it. All lengths are in points, and not in the pixels of the screen.</p><dl class=\"facts\">"
             + "".join(f'<dt><i class="key {c}"></i>{n}</dt><dd>{t}</dd>' for c, n, t in marks)
             + "</dl><h2>The rules</h2><dl class=\"facts\">" + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in rules)
             + "</dl><h2>What was checked</h2><p>Each device was checked in each moment, by day and at night. All of it passed, or these pages would not be there.</p>" + table(["Page", "Checks that passed"], rows, "numbers")

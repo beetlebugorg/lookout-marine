@@ -3,7 +3,7 @@
 // a text is [box, x, line, width, words, style], and all lengths are points.
 (() => {
   const S = window.SCREEN, $ = id => document.getElementById(id), form = $("choose"), stage = $("stage")
-  const STATES = { chosen: "Chosen", main: "The main button", alarm: "An alarm", off: "Off", pointer: "The pointer is on it", pressed: "Pressed", focus: "Has the keys" }
+  const STATES = { chosen: "Chosen", main: "The main button", alarm: "An alarm", off: "Off", pointer: "The pointer is on it", pressed: "Pressed", focus: "Selected with the keyboard" }
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
   const names = list => list.map(x => x.name)
   const devices = names(S.sizes), moments = S.moments.length ? names(S.moments) : [""]
@@ -36,7 +36,9 @@
   }
 
   // What a part is called: its first words, or else its name in the file
-  const label = (s, b) => s.t.filter((t, i, all) => t[0] === b[0] && t[5] === all.find(o => o[0] === b[0])[5]).map(t => t[4]).join(" ") || b[0].replace(/-(sign|phone)$/, "").replace(/-/g, " ").replace(/^./, c => c.toUpperCase())
+  // What a part is called that has no words of its own
+  const NAMES = { top: "Chart bar", boat: "Boat bar", less: "Zoom out", closer: "Zoom in", over: "Rows below the chart bar", says: "Above the boat bar" }
+  const label = (s, b) => s.t.filter((t, i, all) => t[0] === b[0] && t[5] === all.find(o => o[0] === b[0])[5]).map(t => t[4]).join(" ") || NAMES[b[0]] || b[0].replace(/-(sign|phone)$/, "").replace(/-/g, " ").replace(/^./, c => c.toUpperCase())
   const kind = b => S.kinds[b[1]] || b[1][0].toUpperCase() + b[1].slice(1)
   const shown = s => s.b.filter(b => b[4] > 1 && b[5] > 1)
   const overlap = (a, b, c, d) => Math.min(b, d) - Math.max(a, c) > 0
@@ -89,7 +91,7 @@
   function partWords(s, b) {
     if (!b) return "<p>Press a part to see its measures.</p>"
     const [name, , x, y, w, h, , state] = b, near = spaces(s, b), texts = s.t.filter(t => t[0] === name)
-    return `<h2 class="small">${esc(label(s, b))}</h2><p>${esc(kind(b))}${STATES[state] ? ". " + STATES[state] : ""}. In the file it is <code>${esc(name)}</code>.</p>
+    return `<h2 class="small">${esc(label(s, b))}</h2><p>${esc(kind(b))}${STATES[state] ? ". " + STATES[state] : ""}. Its name in the design file is <code>${esc(name)}</code>.</p>
 <dl><dt><i class="key red"></i>Size</dt><dd>${w} wide, ${h} high</dd><dt>Place</dt><dd>${x} from the left, ${y} from the top</dd>
 <dt><i class="key green"></i>Free space</dt><dd><ul>${[["left", "Left"], ["right", "Right"], ["top", "Above"], ["foot", "Below"]].map(([k, t]) => `<li>${t} ${near[k][0]} to ${esc(near[k][1])}</li>`).join("")}</ul></dd>
 ${texts.length ? `<dt><i class="key violet"></i>Text</dt><dd><ul>${texts.map(t => `<li>${esc(t[4])}: ${esc(S.styles[t[5]] || "")} (${esc(t[5])})</li>`).join("")}</ul></dd>` : ""}</dl>`
@@ -115,7 +117,7 @@ ${texts.length ? `<dt><i class="key violet"></i>Text</dt><dd><ul>${texts.map(t =
     $("whole").hidden = !S.shots[key(now.device, now.moment) + "/all"]
     const i = moments.indexOf(now.moment)
     $("before").disabled = i === 0; $("after").disabled = i === moments.length - 1
-    $("said").textContent = `${for_}. ${size.title}, ${size.w} by ${size.h}, for a ${size.hand}.` + (now.light === "night" ? " The app has the same colors at dusk and at night. The chart here is the one of the night." : "")
+    $("said").textContent = `${for_}. ${size.title}, ${size.w} by ${size.h}, for a ${size.hand}.` + (now.light === "night" ? " The app has the same colors at dusk and at night. The chart here is the one for the night." : "")
     stage.className = "stage " + now.zoom
     stage.tabIndex = now.zoom === "real" ? 0 : -1
     if (!s) { stage.innerHTML = "<p>This screen has no picture for this choice.</p>"; $("part").innerHTML = $("parts").innerHTML = "" } else {

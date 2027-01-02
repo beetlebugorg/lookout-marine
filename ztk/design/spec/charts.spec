@@ -3,7 +3,7 @@
 screen Charts
   state "Planned. Not in Lookout yet."
   look  look.spec
-  for   "It shows what is on this device, and one button gets everything. It opens from Settings. The arrow goes back there, and the cross or Escape closes it."
+  for   "This page shows the charts on this device, and one button downloads all NOAA charts. It opens from Settings. The arrow goes back there, and the X or Escape closes the page."
 
 # An inset is what the device takes at the edge of its screen: top, right, foot, left.
 # The numbers are examples: the app asks the device for them.
@@ -17,7 +17,7 @@ size android-corner  360 780    finger  "Android with a hole in the corner, and 
 size phone-side      874 402    finger  "iPhone with an island, on its side": like tablet, inset 0 62 21 62, notch 14 138 37 126, round 55, device island side
 size android-side    915 412    finger  "Android with a hole, on its side": like tablet, inset 0 0 24 48, notch 13 195 22 22, round 36, device hole side
 size plain-side      667 375    finger  "iPhone with a home button, on its side": like phone
-size mac             1512 982   mouse   "MacBook with a notch, in a full screen of our own": like desktop, inset 32 0 0 0, notch 663 0 186 32, round 10, device mac
+size mac             1512 982   mouse   "MacBook with a notch, full screen": like desktop, inset 32 0 0 0, notch 663 0 186 32, round 10, device mac
 
 bar top: at top
   button search: sign search, words "Go to a place", ink soft, text sub
@@ -81,18 +81,18 @@ page charts: between top boat, full phone, title "Charts", back
 
 moment open        "On most days"
 moment pointer     "The pointer is on a row"                 new pointer
-moment keys        "The arrow keys are on a row"             new focus
-moment view        "Charts come for what you look at"
-moment ask-all     "After a press on Download"
+moment keys        "A row is selected with the keyboard"             new focus
+moment view        "Charts download for the place you view"
+moment ask-all     "Download asks you to confirm"
 moment loading     "While everything downloads"
-moment paused      "A network that costs money"
+moment paused      "Paused on a network that may cost money"
 moment full        "The device is full"
-moment stopped     "After a press on Stop"
-moment ask-remove  "After a press on Remove"
-moment ask-remove-more  "Remove, while everything downloads"
-moment removed     "After the removal"
+moment stopped     "Stopped"
+moment ask-remove  "Remove asks you to confirm"
+moment ask-remove-more  "Remove asks you while everything downloads"
+moment removed     "All NOAA charts are removed"
 moment stopped-old "Stopped, with charts out of date"
-moment missed      "A chart that missed its update"
+moment missed      "An update could not be downloaded"
 moment offline     "No network"
 moment old         "Charts that are out of date"
 moment old-offline "Charts out of date, and no network"
