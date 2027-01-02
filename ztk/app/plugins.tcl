@@ -29,22 +29,20 @@ namespace eval plugin {
         org.beetlebug.signalk servers "Signal K on this device" {name "" host localhost port 3000 websocket 1 enabled 1}
     }
     # The pages that show the state of a plugin, and ask for it while they are open
-    variable live {Settings "Boat data" AIS Alarms Plugins Plugin Display}
+    variable live {Settings "Boat data" "Ships and alarms" Plugins Plugin Display}
 }
 
 page::define "Boat data" plugin::Boat {expr {[setup::on] ? "Connect" : "Boat data"}}
-page::define AIS plugin::Ships
-page::define Alarms {plugin::Section alarms}
+page::define "Ships and alarms" plugin::Ships
 page::define Connection plugin::Connection plugin::Title
 page::define Plugins plugin::List
 page::define Plugin plugin::One plugin::Name
 page::define Lost plugin::Lost plugin::LostName
 page::define Install plugin::Question plugin::Asks
 page::section "Boat data" plugin::Linked signal
-page::section AIS "" ships
+page::section "Ships and alarms" plugin::Alarm ships
 # Its page is in app/settings/bar.tcl.
 page::section "Boat bar" bar::Now list
-page::section Alarms plugin::Alarm alarm
 page::section Plugins plugin::Count plug
 
 # ---- What a plugin says for the mariner
@@ -124,7 +122,12 @@ proc plugin::Boat {} {
 
 proc plugin::Ships {} {
     page::to "Ships around you" "The closest pass first" "" {page::go Table}
+    variable quiet 1
+    Section alarms
     Section vessels
+    set quiet 0
+    page::group
+    page::buttons {{"Reset to defaults" ""}}
 }
 
 proc plugin::Section {section} {
@@ -148,7 +151,7 @@ proc plugin::Section {section} {
                 set group [dict get $s group]
                 # A switch with the name of its group needs no heading above it. A list
                 # shows no name of its own.
-                if {[dict get $s kind] eq "list" || $group ne [dict get $s label]} { page::head $group }
+                if {[dict get $s kind] eq "list" || $group ne [dict get $s label] } { page::head $group } else page::group
             }
             Row $p $s
             if {[dict get $s kind] eq "number"} { set numbers 1 }
@@ -174,7 +177,10 @@ proc plugin::Row {p s} {
 # changed: when it came with the first change, all that is below it jumped. A switch alone
 # needs none, as one press takes it back. A screen reader says the group too, as a page
 # can have two.
+namespace eval plugin { variable quiet 0 }
 proc plugin::Reset {p group keys} {
+    variable quiet
+    if {$quiet} return
     if {$group eq ""} { set group [dict get $p name] }
     page::buttons [list [list "Reset to defaults" [expr {$keys eq "" ? "" : [list plugin::Defaults [dict get $p id] $keys]}] "" "$group: reset to defaults"]]
 }
@@ -415,6 +421,7 @@ proc plugin::One {id} {
     if {![dict get $p live]} { page::buttons [list [list "Start it again" [list guest::Again $id] main]] }
     # Each one is on its page too, beside those of the other plugins.
     set group ""
+    if {[lsearch [lmap s [dict get $p settings] { dict get $s section }] vessels] >= 0} { page::to "Ships and alarms" "Its settings" "" {page::go "Ships and alarms"}; dict set p settings {} }
     foreach s [dict get $p settings] {
         set head [expr {[dict get $s group] eq "" ? "Settings" : [dict get $s group]}]
         if {$head ne $group} { page::head $head; set group $head }

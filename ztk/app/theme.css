@@ -5,7 +5,7 @@
 :root {
     --card: #ffffff; --ink: #14212b; --soft: #52616c; --line: #d9e0e5;
     --go: #0b5cad; --goink: #ffffff; --edge: #ffffff; --shade: rgba(10,25,40,0.28);
-    --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
+    --ground: #eaeff3; --group: #ffffff; --press: #e6ecf1; --warn: #8a4b00; --bad: #b3131b; --badink: #ffffff;
     --clear: rgba(255,255,255,0); --work: rgba(11,92,173,0.3); --badtext: #b3131b; --cross: #14212b; --halo: #ffffff; --aim: #9a3412;
     /* The scales from overview to berthing: BAND1 to BAND6 of the core */
     --part0: #e4f5ff; --part1: #c9edff; --part2: #a7d9fb; --part3: #82caff; --part4: #61b7ff; --part5: #2f8fe0;
@@ -16,7 +16,7 @@
 :root.night {
     --card: #0d1215; --ink: #a9a08f; --soft: #857d70; --line: #252b2f;
     --go: #7a4a12; --goink: #e0c9a6; --edge: #333a3e; --shade: rgba(0,0,0,0.6);
-    --press: #1b2226; --warn: #b98235; --bad: #7a1216; --badink: #f0c4bc;
+    --ground: #0d1215; --group: #161c20; --press: #1b2226; --warn: #b98235; --bad: #7a1216; --badink: #f0c4bc;
     --clear: rgba(13,18,21,0); --work: rgba(122,74,18,0.45); --badtext: #d8504c; --cross: #a9a08f; --halo: #05080a; --aim: #c98a5a;
     --part0: #0a131c; --part1: #0d1a27; --part2: #112234; --part3: #152b43; --part4: #1a3552; --part5: #1f3f63;
     background: #000000;
@@ -231,6 +231,8 @@ Entry.field:focus { border: 2px solid var(--go); padding: 0 11px; outline: none;
 Frame.view { background: transparent; display: flex; flex-direction: column; overflow-y: auto; }
 Frame.across { background: transparent; display: flex; flex-direction: row; overflow-x: auto; gap: 8px; padding: 0 19px 8px 19px; }
 /* In a card, which has a border of its own */
+/* In a white group of a page */
+Frame.group Frame.across { padding: 8px 16px 8px 12px; }
 Frame.across.near { padding: 0 19px 16px 19px; }
 Button.look { flex-shrink: 0; min-width: 110px; padding: 4px; font-size: 14px; font-weight: 600; border: 3px solid transparent; border-radius: 6px; }
 /* The line of the card that leads to the facts of the chart, and those facts */
@@ -243,7 +245,15 @@ Frame.facts { background: transparent; flex-shrink: 0; padding: 0 19px 19px 19px
 Label.fact { font-size: 16px; font-weight: 600; }
 Button.look.chosen { border-color: var(--go); color: var(--go); }
 Frame.foot { background: var(--card); border: 0; padding: 0; }
-Frame.rows { background: transparent; flex-shrink: 0; padding: 0 0 16px 0; }
+Frame.rows { background: transparent; flex-shrink: 0; padding: 0 0 24px 0; }
+/* The ground of a page, and a white group of rows that belong together on it */
+Frame.card.ground, Frame.foot.ground { background: var(--ground); }
+Frame.group { background: var(--group); border: 1px solid var(--line); border-width: 0 1px; }
+Frame.group.first { border-width: 1px 1px 0 1px; border-radius: 6px 6px 0 0; }
+Frame.group.last { border-width: 0 1px 1px 1px; border-radius: 0 0 6px 6px; }
+Frame.group.first.last { border-width: 1px; border-radius: 6px; }
+Frame.alone Button.press { background: var(--group); }
+Frame.group.lit { background: var(--press); }
 Frame.parts { background: transparent; border: 1px solid var(--soft); border-radius: 4px; }
 Frame.part0 { background: var(--part0); }
 Frame.part1 { background: var(--part1); }
@@ -251,8 +261,8 @@ Frame.part2 { background: var(--part2); }
 Frame.part3 { background: var(--part3); }
 Frame.part4 { background: var(--part4); }
 Frame.part5 { background: var(--part5); }
-Label.group { font-size: 14px; font-weight: 700; color: var(--soft); }
-Label.row { font-size: 17px; font-weight: 600; }
+Label.group { font-size: 15px; font-weight: 700; color: var(--ink); }
+Label.row { font-size: 17px; font-weight: 500; }
 Label.word { font-size: 14px; font-weight: 600; color: var(--soft); }
 Label.badtext, Button.to.badtext { color: var(--badtext); }
 Frame.box { background: transparent; border: 1px solid var(--line); border-radius: 6px; }
@@ -264,10 +274,11 @@ Frame.tile { background: transparent; border: 1px solid var(--line); border-radi
 Frame.tile.chosen { border: 3px solid var(--go); }
 Button.name { min-height: 48px; border-radius: 0; }
 Button.to.do { font-weight: 600; color: var(--ink); padding: 0 14px; border: 1px solid var(--line); }
-Frame.side { background: var(--press); border: 0; }
+Frame.side { background: var(--ground); border: 0; }
 Frame.rows.beside { max-width: 640px; }
 Label.sign, Button.section { color: var(--soft); }
 Button.section { flex-shrink: 0; min-height: 48px; min-width: 264px; padding: 0 16px; border-radius: 0; gap: 12px; color: var(--ink); }
+Button.begins { margin-top: 16px; }
 Button.section:hover { background: var(--line); }
 Button.picked, Button.picked:hover { background: var(--go); color: var(--goink); }
 Frame.side.tight Button.section { min-height: 44px; }
@@ -276,9 +287,10 @@ Label.worth.picked { color: var(--goink); }
 /* With a mouse (app::Mouse): the row, the words, and the signs of the large size of the Mac, and the
    list has three groups: the chart, the boat, and the app. */
 :root.mouse Frame.side Button.section { min-height: 32px; min-width: 232px; padding: 0 12px; margin: 0 8px; gap: 8px; border-radius: 6px; font-size: 15px; }
-:root.mouse Frame.side Button.begins { margin-top: 14px; }
+:root.mouse Frame.side Button.begins { margin-top: 16px; }
 :root.mouse Frame.rows Label.row, :root.mouse Frame.rows Label.now { font-size: 15px; }
-:root.mouse Frame.rows Label.sub, :root.mouse Frame.rows Label.group, :root.mouse Label.worth { font-size: 13px; }
+:root.mouse Frame.rows Label.group { font-size: 14px; }
+:root.mouse Frame.rows Label.sub, :root.mouse Label.worth { font-size: 13px; }
 :root.mouse Frame.rows Button.choice { min-height: 32px; font-size: 14px; }
 :root.mouse Frame.rows Button.to { min-height: 32px; min-width: 32px; font-size: 15px; }
 :root.mouse Frame.rows Checkbutton.switch { min-height: 32px; font-size: 20px; }

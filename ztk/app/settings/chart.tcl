@@ -8,11 +8,9 @@ namespace eval settings {}
 
 page::define Display settings::Display
 page::define Depths settings::Depths
-page::define Text settings::Text
 page::define Language settings::Languages {string cat "Language of the names"}
 page::section Display settings::Scheme day
 page::section Depths settings::Safety depth
-page::section Text "" text
 
 proc settings::get {name} { ::lookout::mariner get $name }
 proc settings::Set {name value} { ::lookout::mariner set $name $value }
@@ -36,18 +34,18 @@ proc settings::Display {} {
         standard "Right for most trips."
         other "Everything in the chart."
     } [get category]]
-    On "Small details when zoomed out" "The chart can get crowded" far-out
-    Size "Symbols and text" "How large they are" size
+    page::head Words
+    Text
     page::head Symbols
+    Size "Symbols and text" "How large they are" size
+    On "Small details when zoomed out" "The chart can get crowded" far-out
     On "Simple symbols" "Easy to see from far away" simple-symbols
     On "Long light sectors" "Drawn to the range of the light" sectors
     page::on "Symbols along boundaries" "" [expr {[get boundaries] eq "symbolized"}] settings::Boundaries
-    page::head Mouse
     page::on "Long lines at the cursor" "From the cross to the edges of the chart" [pointer::long] pointer::long
-    page::head "This view"
-    page::buttons {{"Scale…" {commands::run scale}} {"Add a picture…" {commands::run pictures}}}
-    if {[commands::can forget]} { page::buttons {{"Remove all pictures…" {commands::run forget}}} }
     plugin::Section display
+    page::group
+    page::to "More chart settings" "Warnings, seasons, and the date" "" {page::go Advanced}
 }
 
 proc settings::Boundaries {on} { Set boundaries [expr {$on ? "symbolized" : "plain"}] }
@@ -70,12 +68,12 @@ proc settings::Schemes {} {
             ztk::class $w.b$key add name
             ztk::accessible $w.$key -role image -name "$text colors"
             bind $w.$key <ButtonRelease-1> [list $w.b$key invoke]
-            set side [lindex {{20 4} {12 12} {4 20}} $n]
-            grid $w.t$key -row 0 -rowspan 2 -column $n -sticky nsew -padx $side -pady 8
+            set side [lindex {{16 4} {10 10} {4 16}} $n]
+            grid $w.t$key -row 0 -rowspan 2 -column $n -sticky nsew -padx $side -pady 12
             lassign $side left right
             set in [list [expr {$left + 3}] [expr {$right + 3}]]
-            grid $w.$key -row 0 -column $n -sticky ew -padx $in -pady {11 0}
-            grid $w.b$key -row 1 -column $n -sticky ew -padx $in -pady {0 11}
+            grid $w.$key -row 0 -column $n -sticky ew -padx $in -pady {15 0}
+            grid $w.b$key -row 1 -column $n -sticky ew -padx $in -pady {0 15}
             raise $w.$key
             raise $w.b$key
             grid columnconfigure $w $n -weight 1 -uniform one
@@ -141,6 +139,7 @@ proc settings::Depths {} {
     set four [expr {[get shades] == 4}]
     Water $four
     page::to "Your boat" "Sets all depths from its draft" [depths::Short] {page::go Boat}
+    page::head "Lines and colors"
     foreach {text sub name} {
         "Safety line" "Shallower is not safe" safety-contour
         "Shallow water" "Up to this depth" shallow-contour
@@ -152,8 +151,9 @@ proc settings::Depths {} {
         page::step $text $sub [Depth [get $name]] [list settings::Step $name]
     }
     page::say "Charts have lines only at some depths. If yours has no line at your number, Lookout uses the next deeper one."
+    page::head "How depths show"
     Pick Unit "" depth-unit {meters Meters feet Feet}
-    Pick "Colors of the water" "" shades {2 Two 4 Four}
+    Pick "Water colors" "" shades {2 Two 4 Four}
     page::head "Depth numbers"
     Pick "" "" soundings {category "In All" on Always off Never}
     if {[get soundings] eq "category"} { page::say "Shown when the page Display has All." }
@@ -165,7 +165,7 @@ proc settings::Water {four} {
     set c $w.c
     if {$new} {
         canvas $c -height 88 -width 200 -highlightthickness 0 -borderwidth 0
-        grid $c -sticky ew -padx $::screen::inside -pady {8 10}
+        grid $c -sticky ew -padx 16 -pady {16 12}
         grid columnconfigure $w 0 -weight 1
         bind $c <Configure> settings::Draw
         ztk::accessible $c -role image
@@ -212,7 +212,6 @@ proc settings::Ink {color} {
 # ---- Text
 
 proc settings::Text {} {
-    online::Note
     On "Names of places" "" names
     On Lights "Such as Fl G 4s" light-descriptions
     On "Other text" "" other-text

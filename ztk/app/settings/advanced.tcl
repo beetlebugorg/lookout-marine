@@ -1,9 +1,8 @@
 # The settings that few people change: the page "Advanced", and the date of the
 # chart.
 
-page::define Advanced settings::Advanced
+page::define Advanced settings::Advanced {string cat "More chart settings"}
 page::define Date settings::Date {string cat "Date of the chart"}
-page::section Advanced "" change
 
 proc settings::Advanced {} {
     page::head "Warnings"

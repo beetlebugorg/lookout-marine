@@ -273,18 +273,15 @@ proc noaa::Section {} {
     if {[dict get $s from] eq "tests"} { page::state "Test charts" "This is a test build. Do not use its charts." "" bad }
     if {[dict get [::lookout::library progress] state] ni {reading working}} { charts::Work }
     if {[here] && ![Busy $s]} {
-        Newer $s
         Lack $s behind
         if {[Lack $s unloaded]} { page::buttons {{"Try again" noaa::Rest}} }
         Gone $s
     }
+    page::on "Automatic download" "Free, U.S. waters only" 1 list
     foreach set [::lookout::library list] {
         if {![dict get $set noaa]} continue
-        set path [dict get $set path]
-        page::on "On this device" [charts::About $set 0] [dict get $set on] [list charts::Switch $path] noaa::open
-        page::parts [dict get $set bands]
+        page::to "On this device" [charts::About $set 0] "" noaa::open
     }
-    page::to [expr {[here] ? "Get more charts" : "Get charts"}] "Free, U.S. waters only" "" noaa::open
 }
 
 proc noaa::Looked {s} {
