@@ -1,6 +1,7 @@
 # The window of the scale, a first small screen for idea B.
 
 screen Scale
+  state "Planned. Not in Lookout yet."
   look  look.spec
   for   "A press on the scale in the bar at the top opens this window. The row in use shows the scale of now, and each other row the scale where a press goes. A second press, a press on the chart, or Escape closes it."
 

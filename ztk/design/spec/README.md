@@ -17,6 +17,16 @@ ZTK=ztk CHROMIUM=chromium FONT=../ztk/assets/fonts/InterVariable.ttf ./make.sh F
 
 `FOLDER` gets a PDF for each file, and the pictures. With a name, such as `./make.sh FOLDER scale.spec`, it makes only that one. It needs ztk, Chromium, and `pdfinfo` of Poppler.
 
+## Make the pages
+
+```sh
+ZTK=ztk tool/web.py FOLDER
+```
+
+Open `FOLDER/index.html`. Each screen has a page with each device, each moment, day and night, and the measures of each part. It needs ztk, and Python with Pillow. A full run takes about two minutes. `--pages` after `FOLDER` makes only the pages again, from what the last run measured. Nothing that it makes is committed.
+
+The words of a page come from its `.spec` file. The line `state` below `screen` says what is built: `state "Planned. Not in Lookout yet."`. The first page, the box at the top, and the page "How it is checked" have their words in `tool/web.py`. A new screen gets its address and its name in `PAGES` there.
+
 ## Change a file
 
 - A line that begins at the left starts a part, and the lines with two spaces belong to it. A `#` begins a remark.
@@ -47,4 +57,4 @@ It ends with 1 and the word FAIL when one of these is not true:
 
 ## How it works
 
-`tool/read.tcl` reads the files, `tool/real.tcl` places real controls of ztk and measures them, `tool/page.tcl` has the parts of a page, and `tool/draw.tcl` draws the measures. `tool/check.tcl` takes each picture and checks the rules, and `tool/parts.tcl` has the made-up screens for the look. `tool/make.tcl` puts them together.
+`tool/read.tcl` reads the files, `tool/real.tcl` places real controls of ztk and measures them, `tool/page.tcl` has the parts of a page, and `tool/draw.tcl` draws the measures. `tool/check.tcl` takes each picture and checks the rules, and `tool/parts.tcl` has the made-up screens for the look. `tool/make.tcl` puts them together. For the pages, `tool/web.tcl` writes the same measures as JSON with pictures on a clear ground, `tool/web.py` makes the pages from them, and `tool/web/` has their style and the viewer.

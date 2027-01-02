@@ -1,6 +1,7 @@
 # The page Charts, for idea B. The words are those of Marlowe in posts 25557 and 25637. All numbers are examples.
 
 screen Charts
+  state "Planned. Not in Lookout yet."
   look  look.spec
   for   "It shows what is on this device, and one button gets everything. It opens from Settings. The arrow goes back there, and the cross or Escape closes it."
 

@@ -2,6 +2,7 @@
 # The words are those of Marlowe in post 25586. All numbers are examples.
 
 screen Two bars
+  state "Planned. Not in Lookout yet."
   look  look.spec
   for   "The bar at the top is for the chart. The bar at the foot is for the boat. With no GPS it has the position of the crosshairs."
 
