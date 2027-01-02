@@ -85,9 +85,10 @@ bar boat: at foot, two phone, unless rest
   button ships-far: sign ships, words "14 ships", more "distance unknown", side right, not phone, when lost personlost gone yet blind
   button ships-only: sign ships, words "14 ships", more "distance unknown", side right, when ais
   button ships-empty: sign ships, words "No ships", more "heard by AIS", side right, not phone, when empty
-  button ships-empty-phone: lines "No ships" "heard", side right, only phone, when empty
+  button ships-empty-phone: lines "No" "ships", width 52, side right, only phone, when empty
   button ships-nodata: sign noships, words "No AIS data", ink soft, side right, not phone, when nodata none
-  button ships-nodata-phone: lines "No AIS" "data", ink soft, side right, only phone, when nodata none
+  button ships-nodata-phone: lines "No" "AIS", ink soft, width 44, side right, only phone, when nodata
+  button ships-none-phone: lines "No AIS" "data", ink soft, side right, only phone, when none
   button ships-silent: sign ships, words "AIS lost", more "4 min", ink warn, side right, when silent
 
   button follow: sign boat, words "Follow", side right, state chosen, only desktop, unless ais none
@@ -121,6 +122,7 @@ window charts: under chart chart-sign chart-phone chart-over chart-phone-over, w
   row c-all: words "All charts"
 
 window all: above speed, width 320, when numbers
+  row a-speed: words "Speed", value "5.2 kn", text sub, ink soft, spare speed
   row a-depth: words "Depth", value "5.4 m", text sub, ink soft, spare depth
   row a-course: words "Course", value "327°", text sub, ink soft, spare course
   row a-heading: words "Heading", value "322°", text sub, ink soft, spare heading
@@ -249,8 +251,8 @@ table "Somebody in need, and the ships" "What" "What the app does"
   "Other signals" "Rescue transmitter and Emergency beacon have the same row, with their own words. With more than one, the nearest stands there, and the list has all"
   "A ship comes too close at the same time" "It stays red in the place of the ships. Both are seen at once, and neither waits for the other"
   "A ship in the alarm goes silent" "It stays red in the place of the ships, with its last distance, and heard 4 min ago"
-  "No ships" "The AIS works, and it hears no ship. It says heard by AIS, and on a phone No ships heard, so nobody reads it as a free sea"
-  "No AIS data" "Nothing was heard since the start. It is soft, and its sign has a line through it. A press opens Settings, Boat data. Who has no AIS takes it out with Edit this bar"
+  "No ships" "The AIS works, and it hears no ship. It says heard by AIS, so nobody reads it as a free sea. A phone has room for No ships alone, so the depth stays, but for the narrowest, and a press says the rest"
+  "No AIS data" "Nothing was heard since the start. It is soft, and its sign has a line through it. On a phone it is No AIS, so the depth stays. A press opens Settings, Boat data. Who has no AIS takes it out with Edit this bar"
   "AIS lost" "Reports came, and then none for 3 minutes. It has the color of a warning. Ships can be there"
   "AIS off" "The plugin for the AIS does not run. It looks like AIS lost, and a press opens Settings, Plugins"
 
