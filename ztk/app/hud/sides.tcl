@@ -16,9 +16,13 @@
 # to them.
 #
 # North is out of the bar only while north is up. On a turned chart it comes back.
+#
+# In a small window a zoom at a side waits where the position, the ships, and one number need
+# its room (`zoomless`, from app/screen.tcl). Its word stays, so it comes back to its side.
 
 namespace eval hud {
     variable act {goto .bar.goto boat .follow north .compass zoom .bar.numbers.zoom}
+    variable zoomless 0
 }
 
 proc hud::act {id} { variable act; dict getdef $act $id "" }
@@ -33,6 +37,7 @@ proc hud::sides {{narrow ""}} {
     set right {}
     foreach word $words {
         if {![regexp {^([lr])-([a-z]+)$} $word -> side id] || $id ni [acts $narrow] || $id in [concat $left $right]} continue
+        if {$id eq "zoom" && $::hud::zoomless} continue
         if {$side eq "l"} { lappend left $id } else { lappend right $id }
     }
     foreach id {goto boat north} {
@@ -51,6 +56,9 @@ proc hud::put {id side {n end}} {
     foreach v {left right} { set $v [lsearch -all -inline -exact -not [set $v] $id] }
     switch $side { l { set left [linsert $left $n $id] } r { set right [linsert $right $n $id] } }
     set marks [marks]
+    # What is at a side only for now keeps its word: north on a turned chart, and in a narrow
+    # window a button from between the numbers.
+    foreach v {left right} { set $v [lmap x [set $v] { if {$x ne $id && ("no$x" in $marks || $x in [chosen])} continue; set x }] }
     foreach x [concat $left $right $id] { set marks [Sided $x $marks] }
     lappend marks {*}[lmap x $left { set _ l-$x }] {*}[lmap x $right { set _ r-$x }]
     if {$side eq ""} { lappend marks no$id }

@@ -191,7 +191,7 @@ proc change::Push {id} {
     if {$id in $::hud::waits} { Keep [concat [lrange [Now] 0 end-1] $id [lindex [Now] end] [lsearch -all -inline -exact -not $::hud::waits $id]] }
 }
 # 1 when a person chose it and this window has no room for it
-proc change::Waits {id} { expr {$id in $::hud::waits || ($id eq "chart" && $::hud::nochart && "chart" in [hud::marks]) || ($id eq "scale" && "scale" in [hud::marks] && [winfo manager .bar.scale] eq "")} }
+proc change::Waits {id} { expr {$id in $::hud::waits || ($id eq "chart" && $::hud::nochart && "chart" in [hud::marks]) || ($id eq "zoom" && $::hud::zoomless) || ($id eq "scale" && "scale" in [hud::marks] && [winfo manager .bar.scale] eq "")} }
 proc change::Mark {id on} {
     set marks [lsearch -all -inline -not -regexp [hud::marks] "^(no)?$id$"]
     Keep [hud::chosen] [concat $marks [expr {!$on ? "no$id" : $id eq "fix" ? "" : $id}]]

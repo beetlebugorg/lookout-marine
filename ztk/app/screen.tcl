@@ -755,6 +755,7 @@ proc screen::Bar {width h} {
     # Larger text of the system needs more room (`limited` in app/letters.tcl).
     set grown [expr {min(1.25, $::letters::now)}]
     # The settings and the buttons at both sides, each with a rule
+    set ::hud::zoomless 0
     lassign [hud::sides [expr {!$one}]] left right
     set ends [expr {13 + ([hud::words] ? $width < 1300 ? 62 : 66 : 44) + [tcl::mathop::+ {*}[lmap id [concat $left $right] { expr {[hud::own $id] + 1} }]]}]
     # The zoom at a side is no cell, and one that a person took out does not come by itself.
@@ -767,6 +768,18 @@ proc screen::Bar {width h} {
     # The least room of the position: a longitude from 100 degrees on has one more digit.
     set tight [expr {$::hud::hundred ? 181 : 172}]
     set free [expr {$one ? $width - ($fix ? $tight * $grown : 0) - $ends - [ships::shows] * [hud::across ships] : 0}]
+    # The position, the ships, the buttons, and one number are worth more than a zoom at a side.
+    # A bar with no number needs no room for one.
+    if {$one && "zoom" in [concat $left $right]} {
+        set mine [hud::chosen]
+        set need [expr {($mine ne "" && [hud::Counted $mine] eq "" ? 0 : $least * .95) + [tcl::mathop::+ {*}[lmap id $mine { if {$id ni $::hud::moves} continue; hud::own $id }]]}]
+        if {$free < $need} {
+            set ::hud::zoomless 1
+            lassign [hud::sides 0] left right
+            set ends [expr {$ends - [hud::own zoom] - 1}]
+            set free [expr {$free + [hud::own zoom] + 1}]
+        }
+    }
     set ::hud::charts [expr {[choose::maps] && (!$one || int(($free - [hud::across chart]) / ($least * .95)) >= 2)}]
     # A small window has no room for the chart that a person put beside the ships and one number.
     set ::hud::nochart [expr {$one && $free - [hud::across chart] < $least}]

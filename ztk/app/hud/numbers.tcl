@@ -85,9 +85,11 @@ proc hud::chosen {args} {
     variable order
     variable moves
     if {[llength $args]} { ::lookout::setup bar [join [lindex $args 0] ,]; set ::screen::form ""; screen::layout }
-    # A newer app can have written a number that this one does not know.
+    # A newer app can have written a number that this one does not know. An older one left a
+    # button among the numbers that has a side too: the side counts.
     set out {}
-    foreach id [split [::lookout::setup bar] ,] { if {($id in $order || $id in $moves) && $id ni $out} { lappend out $id } }
+    set words [split [::lookout::setup bar] ,]
+    foreach id $words { if {($id in $order || $id in $moves) && $id ni $out && "l-$id" ni $words && "r-$id" ni $words} { lappend out $id } }
     return $out
 }
 
